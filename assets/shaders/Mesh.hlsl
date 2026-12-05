@@ -16,7 +16,7 @@ cbuffer FrameConstants : register(b0)
     float ssaoEnabled;            // 1이면 ambient에 SSAO 결과를 곱한다
     float pbrEnabled;             // 1이면 PBR, 0이면 Lambert
     float normalMapping;          // 1이면 노멀맵을 읽는다
-    float framePadding0;
+    float shadowNormalOffset;     // 그림자 비교 위치를 노멀 쪽으로 미는 최대 거리 (월드 단위)
     float3 cameraPosition;        // 카메라 월드 위치 (반사광 계산)
     float framePadding1;
 };
@@ -103,10 +103,18 @@ PSInput VSInstanced(VSInput input, uint instanceId : SV_InstanceID)
 }
 
 // 이 월드 위치가 빛을 받는 비율 (0 = 완전히 그림자, 1 = 빛)
-float ComputeShadow(float3 worldPosition)
+// geometryNormal: 노멀맵을 적용하기 전의 면 노멀 (노멀맵의 울퉁불퉁함으로 위치를 밀면 그림자가 흔들린다)
+float ComputeShadow(float3 worldPosition, float3 geometryNormal)
 {
+    // 0. normal offset: 비교할 위치를 노멀 쪽으로 조금 띄운다.
+    //    빛이 비스듬히 닿는 면은 섀도우맵 텍셀 하나가 덮는 깊이 폭이 커서 고정 bias만으로는 acne가 남는다.
+    //    그렇다고 bias를 키우면 그림자가 물체에서 떨어진다(peter-panning). 그래서 비스듬할수록(1 - N·L) 더 민다.
+    //    빛을 정면으로 받는 면은 거의 밀지 않아서 물체와 그림자가 닿는 곳은 그대로다
+    float NdotL = saturate(dot(geometryNormal, -lightDirection));
+    float3 offsetPosition = worldPosition + geometryNormal * (shadowNormalOffset * (1.0f - NdotL));
+
     // 1. 월드 → 섀도우맵 공간. 직교 투영이라 w는 1이지만 규칙대로 나눈다
-    float4 lightClip = mul(float4(worldPosition, 1.0f), lightViewProjection);
+    float4 lightClip = mul(float4(offsetPosition, 1.0f), lightViewProjection);
     float3 lightNdc = lightClip.xyz / lightClip.w;
 
     // 2. NDC(-1 ~ 1, y 위쪽) → 텍스처 좌표(0 ~ 1, v 아래쪽)
@@ -215,6 +223,7 @@ float3 ApplyNormalMap(float3 normal, float3 tangent, float2 uv)
 float4 PSMain(PSInput input) : SV_TARGET
 {
     float3 normal = normalize(input.normal);
+    float3 geometryNormal = normal; // 그림자 normal offset은 노멀맵 적용 전 노멀로
     if (normalMapping > 0.5f && input.material.z > 0.5f)
     {
         normal = ApplyNormalMap(normal, input.tangent, input.uv);
@@ -225,7 +234,7 @@ float4 PSMain(PSInput input) : SV_TARGET
     float shadow = 1.0f;
     if (shadowEnabled > 0.5f)
     {
-        shadow = ComputeShadow(input.worldPosition);
+        shadow = ComputeShadow(input.worldPosition, geometryNormal);
     }
 
     // 2. SSAO: 주변이 막힌 곳일수록 ambient(간접광 대신 쓰는 고정 밝기)를 줄인다. 직접광은 그대로

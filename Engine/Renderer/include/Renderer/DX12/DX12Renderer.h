@@ -83,8 +83,8 @@ namespace le::renderer
         // 프레임 상수 두 벌(섀도우 패스용 빛 시점, 메인 패스용 카메라 시점)을 올린다. 업로드 영역이 모자라면 false
         bool PushFrameConstants(const core::Mat4& view, const core::Mat4& viewProjection,
                                 const core::Mat4& lightViewProjection,
-                                const core::Vec3& lightDirection, bool drawShadows, uint64_t& outShadowFrameAddress,
-                                uint64_t& outFrameAddress);
+                                const core::Vec3& lightDirection, bool drawShadows, float shadowTexelWorldSize,
+                                uint64_t& outShadowFrameAddress, uint64_t& outFrameAddress);
         // SSAO를 돌려야 하는지 (켜져 있거나, SSAO 디버그 화면을 보는 중)
         bool NeedsSsao() const;
         // 노멀 + 깊이 프리패스가 필요한지 (SSAO, 또는 프리패스 텍스처를 보여 주는 디버그 화면)

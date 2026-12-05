@@ -37,6 +37,8 @@ namespace le::renderer
 
     // 조명: ambient 밝기 (빛 방향은 RenderSettings의 lightYaw / lightPitch)
     const float kAmbient = 0.2f;
+    // 그림자 비교 위치를 노멀 방향으로 미는 거리 (섀도우맵 텍셀 몇 개 크기만큼). 화면을 보면서 정했다
+    const float kShadowNormalOffsetTexels = 1.5f;
     // 선택 하이라이트 색 (주황)
     const scene::Color kHighlightColor = { 1.0f, 0.6f, 0.1f, 1.0f };
 
@@ -291,16 +293,18 @@ namespace le::renderer
         core::AABB sceneBounds;
         bool drawShadows = m_settings.shadows && ComputeObjectsBounds(drawableObjects, meshes, sceneBounds);
         core::Mat4 lightViewProjection = core::Mat4::Identity();
+        float shadowTexelWorldSize = 0.0f;
         if (drawShadows)
         {
             lightViewProjection = MakeDirectionalLightViewProjection(lightDirection, sceneBounds);
+            shadowTexelWorldSize = ComputeShadowTexelWorldSize(sceneBounds, m_shadowMapPass->GetSize());
         }
 
         // 4. 프레임 상수 두 벌: 섀도우 패스(빛 시점)와 메인 패스(카메라 시점)
         uint64_t shadowFrameAddress = 0;
         uint64_t frameAddress = 0;
-        if (!PushFrameConstants(camera.view, viewProjection, lightViewProjection, lightDirection, drawShadows, shadowFrameAddress,
-                                frameAddress))
+        if (!PushFrameConstants(camera.view, viewProjection, lightViewProjection, lightDirection, drawShadows,
+                                shadowTexelWorldSize, shadowFrameAddress, frameAddress))
         {
             return;
         }
@@ -403,7 +407,8 @@ namespace le::renderer
     bool DX12Renderer::PushFrameConstants(const core::Mat4& view, const core::Mat4& viewProjection,
                                           const core::Mat4& lightViewProjection,
                                           const core::Vec3& lightDirection, bool drawShadows,
-                                          uint64_t& outShadowFrameAddress, uint64_t& outFrameAddress)
+                                          float shadowTexelWorldSize, uint64_t& outShadowFrameAddress,
+                                          uint64_t& outFrameAddress)
     {
         // 1. 섀도우 패스용: viewProjection 자리에 빛 행렬을 넣는다. 그림자 비교는 하지 않는다
         FrameConstantData shadowFrameData;
@@ -419,7 +424,7 @@ namespace le::renderer
         shadowFrameData.ssaoEnabled = 0.0f;
         shadowFrameData.pbrEnabled = 0.0f;
         shadowFrameData.normalMapping = 0.0f;
-        shadowFrameData.padding0 = 0.0f;
+        shadowFrameData.shadowNormalOffset = 0.0f;
         // 카메라 위치 = 뷰 행렬의 역행렬(카메라 → 월드)의 이동 부분 (4번째 행)
         core::Mat4 cameraToWorld = core::Mat4::Inverse(view);
         shadowFrameData.cameraPosition = core::Vec3(cameraToWorld.m[3][0], cameraToWorld.m[3][1], cameraToWorld.m[3][2]);
@@ -432,6 +437,8 @@ namespace le::renderer
         frameData.softShadows = m_settings.softShadows ? 1.0f : 0.0f;
         frameData.shadowBias = m_settings.shadowBias;
         frameData.shadowTexelSize = 1.0f / static_cast<float>(m_shadowMapPass->GetSize());
+        // normal offset: 텍셀 kShadowNormalOffsetTexels개만큼. PCF 3x3은 옆 텍셀까지 읽어서 1개보다 조금 더 민다
+        frameData.shadowNormalOffset = shadowTexelWorldSize * kShadowNormalOffsetTexels;
         // 프리패스 / SSAO 텍스처가 아직 없으면(첫 프레임) 읽지 않는다
         bool useSsao = m_settings.ssao && m_normalDepthPass->IsReady() && m_ssaoPass->IsReady();
         frameData.ssaoEnabled = useSsao ? 1.0f : 0.0f;
