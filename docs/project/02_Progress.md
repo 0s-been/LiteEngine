@@ -20,7 +20,7 @@
 | F3. 오브젝트 관리 | 완료 | 5/5 | M3, M6 | 권장 기준인 Command 단위 테스트는 `tests/CommandTests.cpp`로 했습니다. 지침 표의 DuplicateObjectCommand는 CreateObjectCommand로 합쳤고, SetActiveCommand를 더했습니다. |
 | F4. 픽킹 | 완료 | 5/5 | M5 | |
 | F5. 입력 처리 | 완료 | 4/4 | M4, M6 | M6에서 단축키 표에 Undo / Redo / Duplicate를 넣었습니다. Redo는 Ctrl+Y로 넣었다가 사용해 본 뒤 Ctrl+X로 바꿨습니다. F 포커스 거리는 M5에서 월드 AABB 크기로 바꿨습니다. |
-| F6. 그래픽스 기술 | 진행 중 | 4/6 | M7 ~ M10 | M2가 끝난 뒤 요청으로 추가된 기능입니다. M7에서 Render Settings 패널(설정 저장 포함), 절두체 컬링, GPU 인스턴싱, 깊이맵 보기를 끝냈고, M8에서 스카이박스와 섀도우맵(PCF, depth bias, 빛 방향 조절)을, M9에서 SSAO와 MSAA를 끝냈습니다. 통과한 기준은 컬링 수 반영, "같은 도형 100개 = 드로우콜은 도형 종류 수", 그림자 acne / peter-panning, 디버그 화면(깊이 / 섀도우맵 / SSAO / 노멀)입니다. "기술마다 켜고 끌 수 있다"와 "Debug Layer 0, 누수 0"은 M10까지 끝난 뒤에 한 번에 확인할 생각이라 아직 세지 않았습니다. |
+| F6. 그래픽스 기술 | 완료 | 6/6 | M7 ~ M10 | M2가 끝난 뒤 요청으로 추가된 기능입니다. M7에서 Render Settings 패널(설정 저장 포함), 절두체 컬링, GPU 인스턴싱, 깊이맵 보기를, M8에서 스카이박스와 섀도우맵(PCF, depth bias, 빛 방향 조절)을, M9에서 SSAO와 MSAA를, M10에서 노멀맵과 PBR을 끝냈습니다. 마지막 두 기준("기술마다 켜고 끌 수 있다", "Debug Layer 0, 누수 0")은 M10 체크리스트에서 모든 기술을 하나씩 껐다 켜 보고, 디버그 실행 후 종료할 때 Live 객체 보고를 확인했습니다. |
 
 ## 2. 계획 대비 실제 일정
 
@@ -108,3 +108,8 @@
 - 한 일: M8 리뷰에 적은 대로 먼저 `RenderScene`에서 프레임 상수 만들기와 디버그 화면 그리기를 함수로 뺐습니다. MSAA를 켜면 씬 깊이가 멀티샘플 텍스처가 돼서 셰이더가 바로 읽을 수 없습니다. 그래서 깊이를 읽는 쪽(깊이 화면, SSAO)은 항상 1x로 그리는 노멀 + 깊이 프리패스를 읽게 했습니다. 씬 뷰 크기를 따라가는 텍스처가 네 장(노멀, 프리패스 깊이, AO, 블러 AO) 생겨서 `RenderTexture` 클래스를 만들었습니다. 깊이만 보여 주던 `DepthViewPass`는 보여 줄 화면이 네 가지가 되어서 `DebugViewPass`로 이름을 바꿨습니다. MSAA는 4x 컬러 / 깊이 텍스처에 그리고 1x로 resolve 합니다. PSO는 1x와 4x를 처음에 다 만들어 둬서, 끄고 켤 때 다시 만들지 않습니다. SSAO는 반구 커널 16개와 4x4 노이즈로 AO를 구하고, 4x4 평균 블러를 한 뒤 ambient에만 곱합니다. Render Settings에는 MSAA, SSAO(Radius, Intensity), Debug View > Normal / SSAO를 넣었습니다.
 - 막힌 일: SSAO 화면에서 아무것도 없는 바닥의 먼 쪽이 회색 띠처럼 어둡게 나왔습니다. 비스듬히 멀리 보이는 바닥은 픽셀 하나가 덮는 깊이 폭이 비교 bias(0.02)보다 커서, 바닥이 자기 자신에게 가려진다고 계산된 것으로 봤습니다. bias를 거리에 비례하게 늘렸더니 띠가 사라졌습니다. 그리고 SSAO 셰이더에서 int 나머지 연산 때문에 FXC 경고(X3556)가 나와서 uint로 바꿨습니다. M8에서 셰이더 경고를 늦게 발견한 일이 있어서, 이번에는 실행할 때마다 로그의 Warn을 확인했습니다.
 - 다음에 할 일: 노멀맵, PBR (M10)
+
+### M10 노멀맵 + PBR
+- 한 일: 먼저 정점에 UV와 tangent를 넣고 도형 4개가 그 값을 만들게 했습니다. tangent 방향이 틀리면 노멀맵이 뒤집혀 보이는데 화면으로는 찾기 어려울 것 같아서, "cross(노멀, tangent)가 v가 커지는 방향과 같은지"를 SceneTests로 먼저 확인했습니다. 그다음 색 하나였던 `color`를 `Material`(색, metallic, roughness, 노멀맵)로 바꾸고 `SetColorCommand`를 `SetMaterialCommand`로 바꿨습니다. 노멀맵은 Scene에서는 번호와 이름만 알고, 파일은 Renderer의 `TextureCache`가 정합니다. PBR은 Cook-Torrance(GGX, Smith, Schlick)로 했고, 빛 세기를 맞춰서 비금속은 PBR을 꺼도(Lambert) 밝기가 비슷하게 했습니다. 노멀맵 이미지는 프로젝트에 없어서 Python 스크립트로 높이 함수에서 만들었고, PNG는 WIC로 읽습니다. 인스턴싱 묶음은 드로우콜 하나에 텍스처를 하나만 묶을 수 있어서 (메시, 노멀맵)별로 나눴습니다. 확인용으로 Create > Material Test (5x5) 메뉴를 넣었습니다.
+- 막힌 일: PBR 셰이더를 넣자마자 Debug 빌드가 시작하자마자 꺼졌습니다. 입력 레이아웃 배열은 4개로 늘렸는데 개수(`NumElements`)를 2로 적어 둔 걸 안 고쳤던 것이 원인이었습니다(DebugLog #3). 그리고 체크리스트를 확인하면서 구의 명암 경계에 그림자 acne가 조금 남아 있다는 말을 들었습니다. Depth Bias를 올리면 그림자가 떨어져서, 비교 위치를 노멀 쪽으로 미는 normal offset을 넣었습니다(DebugLog #4).
+- 다음에 할 일: F6까지 모든 기능을 끝냈습니다. 문서 정리와 리뷰가 남았습니다.

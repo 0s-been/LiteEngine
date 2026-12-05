@@ -188,7 +188,7 @@ sequenceDiagram
 | `DeleteObjectCommand` | 값과 목록 위치를 저장하고 지움 | 같은 ID, 같은 목록 위치로 되살림 |
 | `RenameCommand` | 새 이름 | 이전 이름 |
 | `SetTransformCommand` | 새 트랜스폼 | 이전 트랜스폼 |
-| `SetColorCommand` | 새 색 | 이전 색 |
+| `SetMaterialCommand` (M9까지는 `SetColorCommand`) | 새 머티리얼 (색, Metallic, Roughness, 노멀맵) | 이전 머티리얼 |
 | `SetActiveCommand` | 새 활성 여부 | 이전 활성 여부 |
 
 지침 표에는 `DuplicateObjectCommand`가 따로 있었습니다. 그런데 복제는 "원본 값을 복사해서 새로 만들기"라서 생성과 하는 일이 같았습니다. 그래서 `CreateObjectCommand`에 복사한 값을 넣고 이름만 "Duplicate"로 쓰게 했습니다. 반대로 `SetActiveCommand`는 지침에 없었지만 Inspector에 Active 체크가 있어서 추가했습니다.
@@ -345,7 +345,7 @@ sequenceDiagram
 
 ### 3.6 그래픽스 기술
 
-M6까지 만든 핵심 기능 위에 그래픽스 기술을 하나씩 얹고 있습니다. 기술마다 켜고 끄면서 차이를 볼 수 있게 하는 것이 목표입니다. M9까지 Render Settings 패널, 절두체 컬링, GPU 인스턴싱, 깊이맵 보기, 큐브맵 스카이박스, 섀도우맵, SSAO, MSAA를 넣었습니다. 노멀맵과 PBR(M10)은 해당 마일스톤에서 이 절에 더할 예정입니다.
+M6까지 만든 핵심 기능 위에 그래픽스 기술을 하나씩 얹고 있습니다. 기술마다 켜고 끄면서 차이를 볼 수 있게 하는 것이 목표입니다. M10까지 Render Settings 패널, 절두체 컬링, GPU 인스턴싱, 깊이맵 보기, 큐브맵 스카이박스, 섀도우맵, SSAO, MSAA, PBR, 노멀맵을 넣었습니다.
 
 #### 동작 방식
 
@@ -361,13 +361,19 @@ GPU 인스턴싱은 같은 메시를 쓰는 오브젝트들을 한 번에 그리
 
 섀도우맵은 두 번 그려서 만듭니다. 먼저 빛 위치에서 씬을 보고 깊이만 텍스처(2048x2048)에 그립니다. 그다음 보통 화면을 그릴 때 픽셀마다 "빛에서 이 점까지의 깊이"와 섀도우맵에 저장된 깊이를 비교합니다. 내 깊이가 더 크면 빛과 나 사이에 다른 물체가 있다는 뜻이라 그림자입니다. 방향광은 빛이 평행하게 오기 때문에 직교 투영을 쓰고, 범위는 씬 전체 상자를 감싸는 구에 맞췄습니다. 화면 밖 오브젝트도 화면 안에 그림자를 드리울 수 있어서 섀도우 패스는 카메라 컬링을 하지 않습니다. 그림자 안에서는 직접 빛(diffuse)만 줄이고 ambient는 남겨서 완전히 검게 되지 않게 했습니다.
 
-그림자에는 조절할 값이 두 개 있습니다. Depth Bias는 비교하기 전에 내 깊이에서 빼는 작은 값입니다. 0이면 면이 자기 자신에게 가려져서 줄무늬(shadow acne)가 생기고, 너무 크면 그림자가 물체에서 떨어져 보입니다(peter-panning). Soft Shadows(PCF 3x3)는 주변 텍셀 9개를 비교해서 평균을 내는 방법으로, 그림자 경계의 계단을 부드럽게 만듭니다. 빛 방향은 Yaw(수평 방향)와 Pitch(높이)로 바꿀 수 있습니다. Debug View > Shadow Map을 고르면 빛에서 본 깊이를 씬 뷰 가운데 정사각형에 보여 줍니다.
+그림자에는 조절할 값이 두 개 있습니다. Depth Bias는 비교하기 전에 내 깊이에서 빼는 작은 값입니다. 0이면 면이 자기 자신에게 가려져서 줄무늬(shadow acne)가 생기고, 너무 크면 그림자가 물체에서 떨어져 보입니다(peter-panning). Soft Shadows(PCF 3x3)는 주변 텍셀 9개를 비교해서 평균을 내는 방법으로, 그림자 경계의 계단을 부드럽게 만듭니다. 빛이 비스듬히 닿는 면은 Depth Bias만으로는 acne가 남아서, 비교하기 전에 위치를 면 노멀 쪽으로 조금 밀어서 비교합니다(normal offset). 비스듬할수록 많이 밀고 빛을 정면으로 받는 면은 거의 밀지 않아서, 그림자가 물체에서 떨어지지 않습니다. 빛 방향은 Yaw(수평 방향)와 Pitch(높이)로 바꿀 수 있습니다. Debug View > Shadow Map을 고르면 빛에서 본 깊이를 씬 뷰 가운데 정사각형에 보여 줍니다.
 
 노멀 + 깊이 프리패스는 메인 패스 전에 화면에 보이는 오브젝트의 뷰 공간 노멀과 깊이를 텍스처 두 장에 따로 그리는 단계입니다. SSAO와 디버그 화면(Depth, Normal)이 이 텍스처를 읽습니다. MSAA를 켜도 이 텍스처는 항상 1x라서 셰이더가 바로 읽을 수 있습니다. SSAO가 꺼져 있고 이 텍스처를 보여 주는 디버그 화면도 아니면 그리지 않습니다.
 
 SSAO(Screen Space Ambient Occlusion)는 구석이나 물체가 바닥에 닿는 곳처럼 주변이 막힌 곳을 어둡게 만드는 기술입니다. 픽셀마다 노멀 쪽 반구 안에 점 16개를 찍고, 각 점을 화면에 투영해서 그 자리에 보이는 표면이 점보다 카메라에 가까우면 "가려졌다"고 셉니다. 가려진 비율이 높을수록 AO가 어두워집니다. 점 16개만 쓰면 줄무늬가 생겨서 4x4 노이즈로 픽셀마다 반구를 돌리고, 그 얼룩은 4x4 평균 블러로 지웁니다. 결과는 ambient(간접광 대신 쓰는 고정 밝기)에만 곱하고 직접광에는 곱하지 않습니다. Radius는 반구 크기, Intensity는 진하기입니다. 화면에 보이는 깊이만 쓰기 때문에 화면 밖이나 다른 물체 뒤에 있는 물체의 영향은 들어가지 않습니다.
 
 MSAA(Multi-Sample Anti-Aliasing)는 픽셀 하나에 샘플을 4개씩 두고 그린 뒤, 마지막에 평균을 내서(resolve) 가장자리의 계단을 부드럽게 만드는 방법입니다. 켜면 4x 컬러 / 깊이 텍스처에 그리고, 스카이박스, 디버그 화면, 하이라이트까지 그린 다음 Scene 패널이 보여 주는 1x 텍스처로 resolve 합니다. 삼각형 가장자리에만 효과가 있고, 그림자 경계처럼 셰이더에서 정해지는 계단에는 효과가 없습니다.
+
+머티리얼은 오브젝트마다 Base Color, Metallic, Roughness, Normal Map 네 값을 가집니다. M9까지는 색 하나였는데 M10에서 머티리얼로 바꿨습니다. Inspector의 Material 구역에서 고치고, 다른 편집처럼 Undo / Redo가 됩니다(드래그 한 번 = Undo 한 번). 머티리얼은 씬 데이터라서 Command로 바꾸고, 렌더 설정은 화면을 보는 방법이라서 ini에 저장한다는 점이 다릅니다.
+
+PBR(Physically Based Rendering)은 빛 반사를 물리 공식에 가깝게 계산하는 방법입니다. 여기서는 Cook-Torrance 방식을 썼습니다. 반사광은 세 가지를 곱해서 구합니다. 표면의 작은 면들이 하이라이트 방향을 얼마나 보는지(D, GGX), 작은 면끼리 가려서 빛이 줄어드는 정도(G, Smith), 비스듬히 볼수록 반사가 세지는 정도(F, Schlick)입니다. Metallic이 1이면 확산광이 없어지고 반사광이 물체 색을 띱니다. Roughness가 크면 하이라이트가 넓고 흐려집니다. 반사광은 보는 방향에 따라 달라서 카메라를 돌리면 하이라이트도 움직입니다. 빛 세기를 맞춰 두어서, PBR을 끄면(Lambert) 비금속은 밝기가 비슷하고 하이라이트만 사라집니다. 환경맵이 없어서 간접광은 "ambient x 색" 하나로 대신합니다. 그래서 금속은 하이라이트 말고는 꽤 어둡게 보입니다.
+
+노멀맵은 텍스처에 "표면이 어느 쪽으로 기울어 있는지"를 색으로 담아 두고, 픽셀마다 노멀을 바꿔서 평평한 면이 울퉁불퉁해 보이게 하는 방법입니다. 텍스처의 노멀은 표면 기준(탄젠트 공간: u 방향, v 방향, 바깥 방향)이라서, 정점의 tangent와 노멀로 월드 방향으로 바꿉니다. 노멀맵은 Tiles, Bricks, Bumps 세 가지이고, `tools/make_normal_maps.py`로 높이 함수에서 만든 이미지입니다. 멀리 있는 바닥에서 무늬가 반짝이지 않게 밉맵을 만들어서 씁니다. 인스턴싱을 켜면 같은 메시라도 노멀맵이 다르면 다른 묶음이 됩니다. 드로우콜 하나에는 텍스처를 하나만 묶을 수 있기 때문입니다.
 
 #### 사용자 조작 흐름
 
@@ -380,7 +386,9 @@ MSAA(Multi-Sample Anti-Aliasing)는 픽셀 하나에 샘플을 4개씩 두고 �
 7. Debug View를 Shadow Map으로 바꾸면 빛에서 본 깊이가 나옵니다.
 8. MSAA 4x를 껐다 켜면서 가장자리 계단을 비교합니다.
 9. SSAO를 켜고 Debug View > SSAO에서 AO만 봅니다. Radius / Intensity로 범위와 진하기를 바꿉니다. Debug View > Normal은 뷰 공간 노멀을 색으로 보여 줍니다.
-10. Reset to Default로 처음 설정으로 돌아갑니다. 설정은 껐다 켜도 남아 있습니다.
+10. Create > Material Test (5x5)를 누르면 구 25개가 생깁니다. 가로로 갈수록 Metallic, 안쪽으로 갈수록 Roughness가 커집니다. Light > PBR 체크로 Lambert와 비교합니다.
+11. 오브젝트를 골라 Inspector > Material에서 Normal Map을 고르고, Light > Normal Mapping 체크로 켜고 끄며 비교합니다.
+12. Reset to Default로 처음 설정으로 돌아갑니다. 설정은 껐다 켜도 남아 있습니다.
 
 #### 주요 모듈
 
@@ -394,6 +402,10 @@ MSAA(Multi-Sample Anti-Aliasing)는 픽셀 하나에 샘플을 4개씩 두고 �
 | `NormalDepthPass` | Renderer (내부) | 프리패스 노멀 / 깊이 텍스처, 그리기 전후 상태 전환 |
 | `SsaoPass` | Renderer (내부) | 샘플 커널, 노이즈, SSAO / 블러 PSO, AO 텍스처 두 장 |
 | `SceneViewTarget` | Renderer (내부) | 씬 뷰 1x / 4x 텍스처, MSAA resolve |
+| `TextureCache` | Renderer (내부) | 노멀맵 번호 → 파일, 밉맵 만들기, 업로드, SRV. 노멀맵이 없으면 평평한 1x1 |
+| `LoadImageRgba8` (TextureLoader) | Renderer (내부) | WIC로 PNG를 RGBA 8비트로 읽기 |
+| `Material` | Scene | 색, Metallic, Roughness, 노멀맵 번호 (파일은 모름) |
+| `SetMaterialCommand` | Editor | 머티리얼 편집 Undo / Redo |
 | `SceneDrawing` | Renderer (내부) | 오브젝트 모으기, MeshId 묶기, 목록 그리기, 빛 행렬 계산 (메인 / 섀도우 패스가 같이 씀) |
 | `SkyboxPass` | Renderer (내부) | 큐브맵 만들기, 하늘 그리기 |
 | `ShadowMapPass` | Renderer (내부) | 섀도우맵 텍스처, 그리기 전후 상태 전환 |
@@ -417,7 +429,7 @@ sequenceDiagram
     P->>St: Save(settings, far)
     App->>R: SetSettings(P.GetSettings())
     App->>R: RenderScene(...)
-    Note over R: 1. 그릴 오브젝트 고르기 (컬링)<br/>2. 섀도우 패스 (컬링 전 목록)<br/>3. 프리패스 + SSAO (필요할 때)<br/>4. 메인 패스 (1x / 4x, 인스턴싱이면 MeshId별로 묶기)<br/>5. 스카이박스 / 디버그 화면 / 하이라이트 / resolve
+    Note over R: 1. 그릴 오브젝트 고르기 (컬링)<br/>2. 섀도우 패스 (컬링 전 목록)<br/>3. 프리패스 + SSAO (필요할 때)<br/>4. 메인 패스 (1x / 4x, 인스턴싱이면 메시 + 노멀맵별로 묶기)<br/>5. 스카이박스 / 디버그 화면 / 하이라이트 / resolve<br/>(메인 패스는 오브젝트 / 묶음마다 노멀맵 t3을 바꿔 넣는다)
     App->>P: SetStats(R.GetLastStats())
     V->>P: GetStats() 다음 프레임에 표시
 ```

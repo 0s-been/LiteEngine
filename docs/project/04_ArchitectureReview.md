@@ -46,12 +46,12 @@ flowchart TB
 
 이 그림에서 볼 점은 화살표가 전부 바깥에서 안쪽(Core 방향)으로만 간다는 것입니다. Core와 Scene에서 나가는 화살표에는 외부 라이브러리가 없습니다. 그리고 DX12 라이브러리는 PRIVATE으로 연결해서, Renderer를 쓰는 Editor에는 d3dx12 include 경로가 넘어가지 않습니다.
 
-| 모듈 | 하는 일 | 현재 상태 (M9) |
+| 모듈 | 하는 일 | 현재 상태 (M10) |
 |---|---|---|
-| Core | 수학, 로그, 이벤트, ID, 기하 같은 순수 계산 | `Log`, `ILogSink`, `LE_ASSERT`, `Math`(Vec3, Quat, Mat4), `Geometry`(Ray, AABB 포함), `Intersect`, `Frustum`, `Primitives`(큐브, 구, 평면, 실린더), `ObjectId`, `EventBus` |
-| Scene | 오브젝트, 트랜스폼, 메시 저장소, 레이캐스트 | `MeshLibrary`, `Scene`, `SceneObject`, `Transform` |
+| Core | 수학, 로그, 이벤트, ID, 기하 같은 순수 계산 | `Log`, `ILogSink`, `LE_ASSERT`, `Math`(Vec2, Vec3, Quat, Mat4), `Geometry`(Vertex, Ray, AABB 포함), `Intersect`, `Frustum`, `Primitives`(큐브, 구, 평면, 실린더), `ObjectId`, `EventBus` |
+| Scene | 오브젝트, 트랜스폼, 메시 저장소, 레이캐스트 | `MeshLibrary`, `Scene`, `SceneObject`, `Transform`, `Material` |
 | Platform | Win32 창과 입력을 감쌈 | `Window`, `Input`(프레임 단위 상태), `KeyCode`, `Timer` |
-| Renderer | DX12를 `IRenderer` 뒤에 감춤 | `IRenderer`, `Camera`, `RenderSettings` / `RenderStats`, `DX12Renderer`와 내부 클래스 16개(패스 클래스 `DebugViewPass`, `SkyboxPass`, `ShadowMapPass`, `NormalDepthPass`, `SsaoPass`와 `RenderTexture` 포함), `ShaderCompiler`, `SceneDrawing` |
+| Renderer | DX12를 `IRenderer` 뒤에 감춤 | `IRenderer`, `Camera`, `RenderSettings` / `RenderStats`, `DX12Renderer`와 내부 클래스 17개(패스 클래스 `DebugViewPass`, `SkyboxPass`, `ShadowMapPass`, `NormalDepthPass`, `SsaoPass`와 `RenderTexture`, `TextureCache` 포함), `TextureLoader`, `ShaderCompiler`, `SceneDrawing` |
 | Editor | 선택, Undo, 카메라 같은 에디터 기능과 화면(MVP) | `Selection`, `ObjectActions`, `CommandHistory`와 Command 6개, `EditorCamera`, `Shortcuts`, `RenderSettingsStore`, UI 셸과 메뉴, Console / Objects / Inspector / Scene / Stats / Render Settings 패널(MVP) |
 | App | 모든 객체를 만들고 연결하고, 메인 루프를 돌림 | `EditorApp`, `ImGuiLayer` |
 
@@ -155,9 +155,15 @@ classDiagram
     }
     class MeshRenderer {
         +mesh: MeshId
-        +color: Color
+        +material: Material
         +visible: bool
     }
+    class Material {
+        +baseColor: Color
+        +metallic / roughness: float
+        +normalMap: NormalMap
+    }
+    MeshRenderer *-- Material
     Scene *-- SceneObject : 칸(Slot) 배열
     Scene --> EventBus : 생성 / 삭제 / 이름 변경 알림
     Scene ..> ObjectId : 돌려준다
@@ -265,6 +271,8 @@ M8에서는 `SkyboxPass`와 `ShadowMapPass`가 생겼습니다. 스카이박스�
 
 M9에서는 프리패스와 SSAO가 들어왔습니다. 프리패스(`NormalDepthPass`)는 섀도우맵과 같은 이유로 PSO를 `ScenePipeline`에 두고 텍스처만 들고 있습니다. SSAO(`SsaoPass`)는 풀스크린 패스라서 디버그 화면 패스처럼 자기 루트 시그니처와 PSO를 가집니다. 정리하면 "메시를 그리는 패스는 `ScenePipeline`의 PSO를 빌려 쓰고, 화면 전체에 그리는 패스는 자기 PSO를 가진다"는 규칙이 생겼습니다. 씬 뷰 크기를 따라가는 텍스처는 `RenderTexture`로 묶었는데, 기존 `SceneViewTarget`은 MSAA resolve와 ImGui 연결이 섞여 있어서 바꾸지 않았습니다.
 
+M10에서는 패스를 늘리지 않고 메인 셰이더와 데이터를 바꿨습니다. 노멀맵에서 고민한 건 "Scene이 텍스처를 알아도 되나"였습니다. Scene은 `NormalMap` enum(번호와 UI 이름)만 들고, 번호를 파일 이름으로 바꾸고 GPU 텍스처를 만드는 건 Renderer의 `TextureCache`가 합니다. 그래서 Scene과 Editor는 여전히 파일이나 그래픽스를 모르고, `SceneTests` / `CommandTests`도 그대로 Core와 Scene만으로 돌아갑니다. 노멀맵 종류를 늘리려면 enum, 이름 표, 파일 표 세 곳을 고쳐야 하는데, 표 크기를 `static_assert`로 검사해서 하나를 빼먹으면 빌드가 실패하게 했습니다.
+
 이 그림에서 볼 점은 `DX12Renderer`가 직접 하는 일이 거의 없다는 것입니다. M1에서는 한 파일(462줄)에 다 있었는데, 바뀌는 이유별로 나눴습니다. 스왑체인은 창 크기 때문에, `SceneViewTarget`은 패널 크기 때문에, `ScenePipeline`은 셰이더 때문에 바뀝니다. `DX12Renderer`는 이것들을 프레임 순서대로 부르기만 합니다.
 
 `GpuResource`는 리소스와 현재 상태를 같이 들고 있어서, 상태 전환을 `Transition()` 하나로만 합니다. 씬 뷰 텍스처는 매 프레임 SRV → RT → SRV로 바뀌는데, 상태를 직접 기억하는 대신 이 클래스에 맡겼습니다.
@@ -288,7 +296,7 @@ classDiagram
         +Rename(id, name)
         +SetActive(id, active)
         +CommitTransform(id, before, after)
-        +CommitColor(id, before, after)
+        +CommitMaterial(id, before, after)
         +NewScene()
     }
     class CommandHistory
@@ -327,7 +335,7 @@ classDiagram
     class DeleteObjectCommand
     class RenameCommand
     class SetTransformCommand
-    class SetColorCommand
+    class SetMaterialCommand
     class SetActiveCommand
     class Scene
     CommandHistory o-- ICommand : undo / redo 스택 (최대 100)
@@ -335,7 +343,7 @@ classDiagram
     ICommand <|.. DeleteObjectCommand
     ICommand <|.. RenameCommand
     ICommand <|.. SetTransformCommand
-    ICommand <|.. SetColorCommand
+    ICommand <|.. SetMaterialCommand
     ICommand <|.. SetActiveCommand
     CreateObjectCommand --> Scene
     DeleteObjectCommand --> Scene : 스냅샷, RestoreObject
@@ -641,13 +649,21 @@ Editor는 의존성 표에서 Renderer의 `Camera`만 알 수 있어서, `StatsP
 | (M9) | `DepthViewPass` | `DebugViewPass` (이름 변경), PSO의 DSV 포맷을 씬 깊이와 맞춤 | 보여 줄 화면이 넷이 됨. DSV를 풀었다 다시 묶는 일이 없어짐 | - |
 | (M9) | 씬 뷰에 그리는 PSO 한 벌 | 1x / 4x 두 벌 (메시 3종, 스카이박스, 디버그 화면) | MSAA를 켜고 끌 때 PSO를 다시 만들지 않으려고 | - |
 | (M9) | 없음 | `RenderTexture` | 씬 뷰 크기를 따라가는 텍스처가 네 장 생겨 생성 / 리사이즈 코드를 한 곳에 둠 (승인 받음) | - |
+| (M10) | `MeshRenderer.color`, `SetColorCommand` | `MeshRenderer.material`, `SetMaterialCommand` | 값마다 Command를 만들면 4개가 되는데 하는 일이 같아서 머티리얼 전체를 before / after로 (승인 받음) | - |
+| (M10) | 정점 = 위치 + 노멀 | 위치 + 노멀 + UV + tangent (44바이트) | 노멀맵에 텍스처 좌표와 표면 방향이 필요 | - |
+| (M10) | 인스턴싱 묶음 기준 = MeshId | MeshId + 노멀맵 | 드로우콜 하나에 텍스처는 하나 | - |
+| (M10) | 그림자 비교 = 고정 depth bias | depth bias + normal offset | 비스듬한 면의 acne를 bias만으로 잡으면 그림자가 떨어짐 (DebugLog #4) | - |
 
 ## 6. 프로젝트 리뷰
 
 
 ### 6.1 현재 문제점
 
-M1에서 적은 `DX12Renderer.cpp` 크기 문제와 백버퍼 포맷 중복은 M2에서 고쳤습니다(5절). M8 시작할 때 그리기 도우미를 `SceneDrawing`으로 옮겨 425줄까지 줄였지만, M9가 끝난 지금은 620줄입니다. 프레임 상수 만들기와 디버그 화면 그리기를 함수로 뺐는데도 `RenderScene`은 145줄입니다. 패스가 늘 때마다 "이 패스를 돌릴지(NeedsSsao, NeedsPrepass)", "텍스처가 준비됐는지(IsReady)"를 확인하는 조건이 같이 늘어나는 것이 원인입니다. M10에서는 패스가 더 늘지 않고 메인 셰이더와 머티리얼이 바뀌는 것이라 지금 구조로 버틸 수 있을 것 같습니다. 그래도 한 번 더 커지면 "패스 목록을 순서대로 돌리는" 구조를 생각해 봐야 합니다.
+M1에서 적은 `DX12Renderer.cpp` 크기 문제와 백버퍼 포맷 중복은 M2에서 고쳤습니다(5절). M8 시작할 때 그리기 도우미를 `SceneDrawing`으로 옮겨 425줄까지 줄였지만, M9가 끝났을 때 620줄, M10이 끝난 지금은 647줄입니다. `RenderScene`은 152줄입니다. 패스가 늘 때마다 "이 패스를 돌릴지(NeedsSsao, NeedsPrepass)", "텍스처가 준비됐는지(IsReady)"를 확인하는 조건이 같이 늘어나는 것이 원인입니다. M10은 예상대로 패스가 늘지 않아서 7줄만 늘었습니다. 그래도 그래픽스 기술을 하나 더 넣는다면 "패스 목록을 순서대로 돌리는" 구조를 먼저 생각해 봐야 합니다.
+
+`PushFrameConstants`의 인자가 8개가 됐습니다(M10에서 섀도우 텍셀 크기 추가). 프레임 상수에 들어가는 값이 늘 때마다 인자가 늘어나서, 이 함수에 넘기는 값을 구조체 하나로 묶는 것이 좋을 것 같습니다.
+
+`FrameConstantData`(C++)와 Mesh.hlsl의 cbuffer를 손으로 맞추고 있습니다. M10에서 이 구조체를 세 번 고쳤는데, 크기는 `static_assert`로 검사하지만 순서가 바뀐 것은 잡지 못합니다.
 
 M8에서 적은 `BeginDepthRead` / `EndDepthRead` 이름 문제는 M9에서 함수 자체가 없어졌습니다. 디버그 화면 PSO의 DSV 포맷을 씬 깊이와 맞춰서, DSV를 풀지 않고 그대로 그릴 수 있게 됐습니다.
 
@@ -670,7 +686,7 @@ M5에서 적은 Inspector 문제(드래그마다 값을 바로 고쳐서 Command
 - `render_settings.ini`는 작업 폴더에 저장됩니다. Visual Studio에서 실행하느냐, exe를 직접 실행하느냐에 따라 위치가 달라질 수 있습니다(imgui.ini도 같습니다).
 - 깊이맵 보기의 흰색 거리(30)는 기본 씬과 Test Grid를 보고 정한 고정값입니다. 큰 씬에서는 대부분 흰색으로 보일 수 있습니다.
 - 섀도우맵 범위를 씬 전체를 감싸는 구에 맞춰서, 오브젝트 하나를 멀리 떨어뜨려 놓으면 씬이 커지고 그림자가 흐려지거나 계단이 심해집니다. Shadow Map 화면을 보면 구가 상자보다 커서 가장자리가 비어 있는 것도 보입니다. 카메라 절두체에 맞추는 방식(cascaded shadow map 같은)이 화질은 좋지만, 단순함을 위해 이렇게 했습니다.
-- Depth Bias 기본값(0.002)은 섀도우맵 깊이 단위라서, 씬이 커지면 같은 값이라도 월드 거리로는 커집니다. 큰 씬에서는 peter-panning이 생길 수 있습니다. 경사에 따라 bias를 바꾸는 slope-scaled bias는 넣지 않았습니다.
+- Depth Bias 기본값(0.002)은 섀도우맵 깊이 단위라서, 씬이 커지면 같은 값이라도 월드 거리로는 커집니다. 큰 씬에서는 peter-panning이 생길 수 있습니다. 비스듬한 면은 M10에서 normal offset으로 보완했는데, 미는 거리(텍셀 1.5개)는 기본 씬을 보고 정한 값입니다.
 - 셰이더 컴파일 경고는 실행할 때 로그에만 나옵니다. 빌드 경고 0에 잡히지 않아서, M8에서 X4000 경고를 로그를 보다가 늦게 발견했습니다.
 - 스카이박스 큐브맵은 처음 그릴 때 만듭니다. Skybox를 꺼 둔 채로 시작하면 켤 때 만들어집니다. SSAO 노이즈 텍스처도 같습니다.
 - SSAO는 화면에 보이는 깊이만 써서, 화면 밖이나 다른 물체 뒤에 가려진 물체의 영향은 들어가지 않습니다. 카메라를 돌리면 화면 가장자리의 AO가 조금 달라질 수 있습니다.
@@ -683,6 +699,11 @@ M5에서 적은 Inspector 문제(드래그마다 값을 바로 고쳐서 Command
 - 고해상도(DPI 배율) 모니터 대응을 하지 않았습니다. 배율이 100%가 아닌 화면에서는 글자가 흐리게 보일 수 있는데, 아직 확인하지 못했습니다.
 - `Log`는 여러 스레드에서 동시에 부르면 안전하지 않습니다. 지금은 스레드가 하나뿐이라 문제는 없습니다.
 - Console 필터는 대소문자를 구분합니다.
+- 환경맵(IBL)이 없어서 PBR의 간접광이 "ambient x 색" 하나입니다. Metallic 1인 물체는 하이라이트 말고는 어둡게 보입니다.
+- 감마 보정을 하지 않습니다(씬 컬러가 UNORM). PBR 결과가 교과서 그림보다 대비가 강하게 보입니다. sRGB로 바꾸면 ImGui와 색 편집까지 영향을 받아서 범위 밖으로 두었습니다.
+- 스케일에 음수가 들어가면(뒤집기) tangent 방향이 반대가 되어 노멀맵의 요철이 뒤집혀 보일 것 같습니다. 직접 확인하지는 않았고, 계산으로 추정한 것입니다.
+- SSAO 프리패스는 노멀맵을 적용하지 않은 면 노멀을 씁니다. AO는 큰 모양을 보는 효과라서 차이가 작다고 봤습니다.
+- 노멀맵은 첫 프레임에 세 장을 한 번에 올립니다. 파일이 없으면 Warn 로그를 남기고 평평한 노멀맵으로 대신합니다.
 
 ### 6.3 개선점
 
@@ -690,10 +711,12 @@ M5에서 적은 Inspector 문제(드래그마다 값을 바로 고쳐서 Command
 - SSAO 결과를 반 해상도로 계산하면 픽셀 셰이더 비용이 1/4이 됩니다. 지금 씬에서는 느리지 않아서 하지 않았습니다. (필요해지면)
 - 셰이더 컴파일 경고를 `Log::Warn`이 아니라 시작할 때 에러처럼 눈에 띄게 하거나, 빌드 단계에서 fxc로 한 번 검사합니다. (반 시간 정도)
 - 깊이맵 보기의 흰색 거리를 Render Settings에서 바꿀 수 있게 합니다. (필요해지면)
+- `PushFrameConstants`에 넘기는 값을 구조체 하나로 묶습니다. (반 시간 정도)
 
 ### 6.4 향후 개선 방향
 
-- 렌더러 내부 패스 분리: M7~M10에서 깊이, 섀도우, SSAO, 스카이박스가 들어오면 `RenderScene` 한 함수로는 감당이 안 될 것 같습니다. 패스(그리기 단계)마다 클래스를 나누고 `DX12Renderer`는 순서만 정하는 식으로 바꿔야 할 것 같습니다. 다만 "렌더 그래프"처럼 자동으로 순서를 정하는 구조까지는 이 규모에서 필요 없다고 생각합니다.
+- 렌더러 내부 패스 분리: M7~M10에서 패스마다 클래스(`ShadowMapPass`, `NormalDepthPass`, `SsaoPass`, `SkyboxPass`, `DebugViewPass`)는 나눴습니다. 남은 건 `RenderScene`이 패스를 부르는 순서와 조건을 직접 들고 있는 부분입니다. 패스가 더 늘면 "패스 목록을 순서대로 돌리기"로 바꿀 생각입니다. "렌더 그래프"처럼 자동으로 순서를 정하는 구조까지는 이 규모에서 필요 없다고 생각합니다.
+- 환경맵(IBL)과 감마 보정: PBR을 제대로 보려면 둘 다 필요합니다. 스카이박스 큐브맵이 이미 있어서 그것을 간접광으로 쓰는 것부터 시작할 수 있을 것 같습니다.
 - 부모 / 자식 계층: 지금 Objects는 평면 목록입니다. 계층이 생기면 Transform이 부모 행렬을 알아야 하고, 삭제 Command가 자식까지 저장해야 합니다.
 - 저장 / 불러오기(직렬화): 씬을 파일로 남길 수 없어서 매번 예제 씬부터 시작합니다. `SceneObject`가 단순한 값 묶음이라 JSON 정도로 시작하면 될 것 같습니다.
 - 컴포넌트 시스템: 오브젝트 데이터가 Transform과 MeshRenderer 두 개뿐이라 지금은 필요 없습니다. 빛이나 카메라 같은 오브젝트 종류가 생기면 다시 생각해 볼 생각입니다.
@@ -701,10 +724,14 @@ M5에서 적은 Inspector 문제(드래그마다 값을 바로 고쳐서 Command
 
 ## 7. 마치며
 
-핵심 기능(F1~F5)을 끝낸 M6 시점에서 쓴 글입니다. 그래픽스 기술(M7~M10)을 끝내면 다시 고칠 생각입니다. (M7~M9에서는 위쪽 표와 문제점만 고쳤습니다)
+핵심 기능(F1~F5)을 끝낸 M6 시점에서 처음 썼고, 그래픽스 기술(M7~M10)을 끝낸 뒤 마지막 두 문단을 더했습니다.
 
 처음에는 모듈을 나누고 의존 방향을 정하는 게 귀찮은 형식이라고 생각했습니다. 생각이 바뀐 건 M6에서 `SceneTests`를 만들 때였습니다. Core와 Scene만 링크했는데 아무것도 고치지 않고 바로 빌드됐고, 레이캐스트와 Undo를 창도 띄우지 않고 테스트할 수 있었습니다. 처음부터 Scene이 렌더러를 몰랐기 때문에 가능한 일이었습니다.
 
 반대로 "한 줄만 추가하면 된다"는 말은 생각보다 잘 지켜지지 않았습니다. 실린더는 정말 Core만 고쳤지만, Stats 패널은 레이아웃과 렌더러까지 손대야 했습니다. 구조를 설계할 때 확장이 쉬울 거라고 예상한 것과 실제로 해 보는 것은 다르다는 걸 알았습니다. 그래서 구조 검증 시나리오를 직접 해 보는 단계가 의미 있었다고 생각합니다.
 
 또 하나 배운 건 "포인터 대신 ID"의 이유입니다. M3에서는 규칙이라서 따랐는데, M6에서 삭제를 Undo하고 그 오브젝트의 이동까지 Undo해 보면서 이해가 됐습니다. Command가 포인터를 들고 있었다면 되살린 오브젝트는 다른 메모리에 있어서 이어서 되돌릴 수 없었을 것입니다.
+
+그래픽스 기술을 넣으면서 가장 많이 느낀 건 "켜고 끌 수 있게 만드는 것"의 값어치입니다. 기술마다 체크 하나로 끄고 켤 수 있게 하니까, 화면이 이상할 때 어느 기술 탓인지 바로 좁힐 수 있었습니다. 그 대신 `RenderScene`에 조건문이 계속 늘어서, 기능이 늘수록 "언제 이 패스를 돌리는가"를 관리하는 코드가 그리기 코드보다 커진다는 것도 알게 됐습니다.
+
+M10에서 머티리얼을 넣을 때 Core와 Scene이 그래픽스를 모른다는 규칙이 다시 도움이 됐습니다. 노멀맵을 Scene에 넣으면서도 텍스처는 Renderer만 알게 했더니, Undo 테스트는 GPU 없이 그대로 돌았습니다. 반대로 "정점에 값 두 개 추가"는 Core, 입력 레이아웃, 셰이더, 테스트까지 이어져서, 데이터 모양을 바꾸는 일은 생각보다 넓게 퍼진다는 것도 알았습니다. 입력 레이아웃 개수를 고치지 않은 실수(DebugLog #3)도 거기서 나왔습니다.
