@@ -3,6 +3,7 @@
 #include "DX12Device.h"
 #include "ShaderCompiler.h"
 
+#include "Core/Geometry.h"
 #include "Core/Log.h"
 
 #include <d3dx12.h>
@@ -108,12 +109,16 @@ namespace le::renderer
                                             UINT sampleCount, const wchar_t* name,
                                             ComPtr<ID3D12PipelineState>& outPipelineState)
     {
-        // 1. 입력 레이아웃: core::Vertex { Vec3 position; Vec3 normal; } 와 같은 배치
-        D3D12_INPUT_ELEMENT_DESC inputLayout[2] =
+        // 1. 입력 레이아웃: core::Vertex { Vec3 position; Vec3 normal; Vec2 uv; Vec3 tangent; } 와 같은 배치
+        //    셰이더가 아직 쓰지 않는 값이 있어도 레이아웃에 있는 것은 괜찮다
+        D3D12_INPUT_ELEMENT_DESC inputLayout[4] =
         {
             { "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
             { "NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 12, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
+            { "TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 24, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
+            { "TANGENT", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 32, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
         };
+        static_assert(sizeof(core::Vertex) == 44, "입력 레이아웃의 오프셋을 core::Vertex와 맞춰야 한다");
 
         // 2. 래스터라이저 기본값: 뒷면 컬링, FrontCounterClockwise = FALSE (시계 방향이 앞면). 프로젝트 규칙과 같다
         CD3DX12_RASTERIZER_DESC rasterizer(D3D12_DEFAULT);

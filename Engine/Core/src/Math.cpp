@@ -58,6 +58,18 @@ namespace le::core
 
     // ---- Vec3 ----
 
+    Vec2::Vec2()
+        : x(0.0f)
+        , y(0.0f)
+    {
+    }
+
+    Vec2::Vec2(float xValue, float yValue)
+        : x(xValue)
+        , y(yValue)
+    {
+    }
+
     Vec3::Vec3()
         : x(0.0f)
         , y(0.0f)

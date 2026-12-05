@@ -14,24 +14,34 @@ namespace le::core
     const float kDefaultCylinderRadius = 0.5f;
     const float kDefaultCylinderHeight = 1.0f;
     const uint32_t kDefaultCylinderSlices = 32;
+    // 평면은 넓어서 텍스처 한 장을 다 늘리면 무늬가 너무 커진다. 1 단위마다 한 번 반복한다
+    const float kPlaneUvRepeatPerUnit = 1.0f;
 
     // 사각형 면 하나(정점 4개, 삼각형 2개)를 추가한다.
     // 네 점은 면을 "바깥에서 봤을 때" 왼쪽 아래 → 왼쪽 위 → 오른쪽 위 → 오른쪽 아래 순서로 넘긴다.
     // 그러면 (0,1,2), (0,2,3) 삼각형이 시계 방향(CW)이 되어 앞면이 바깥을 향한다.
+    // UV는 왼쪽 위가 (0, 0), 오른쪽 아래가 (uvRepeat, uvRepeat)이다. (텍스처 이미지의 위쪽이 v = 0)
+    // tangent(u 방향)는 왼쪽 아래 → 오른쪽 아래. 그러면 cross(normal, tangent)가 아래쪽(v가 커지는 쪽)이 된다
     static void AddQuad(MeshData& mesh, const Vec3& bottomLeft, const Vec3& topLeft,
-                        const Vec3& topRight, const Vec3& bottomRight, const Vec3& normal)
+                        const Vec3& topRight, const Vec3& bottomRight, const Vec3& normal, float uvRepeat)
     {
         uint32_t baseIndex = static_cast<uint32_t>(mesh.vertices.size());
 
         Vertex vertex;
         vertex.normal = normal;
+        vertex.tangent = Normalize(bottomRight - bottomLeft);
+
         vertex.position = bottomLeft;
+        vertex.uv = Vec2(0.0f, uvRepeat);
         mesh.vertices.push_back(vertex);
         vertex.position = topLeft;
+        vertex.uv = Vec2(0.0f, 0.0f);
         mesh.vertices.push_back(vertex);
         vertex.position = topRight;
+        vertex.uv = Vec2(uvRepeat, 0.0f);
         mesh.vertices.push_back(vertex);
         vertex.position = bottomRight;
+        vertex.uv = Vec2(uvRepeat, uvRepeat);
         mesh.vertices.push_back(vertex);
 
         mesh.indices.push_back(baseIndex + 0);
@@ -52,17 +62,17 @@ namespace le::core
         // [주의] 각 면의 네 점 순서는 손으로 정하고 계산으로 감기 순서를 확인했다. 바꿀 때는 다시 확인해야 한다.
 
         // -Z 면 (카메라 쪽 앞면)
-        AddQuad(mesh, Vec3(-h, -h, -h), Vec3(-h, h, -h), Vec3(h, h, -h), Vec3(h, -h, -h), Vec3(0.0f, 0.0f, -1.0f));
+        AddQuad(mesh, Vec3(-h, -h, -h), Vec3(-h, h, -h), Vec3(h, h, -h), Vec3(h, -h, -h), Vec3(0.0f, 0.0f, -1.0f), 1.0f);
         // +Z 면
-        AddQuad(mesh, Vec3(h, -h, h), Vec3(h, h, h), Vec3(-h, h, h), Vec3(-h, -h, h), Vec3(0.0f, 0.0f, 1.0f));
+        AddQuad(mesh, Vec3(h, -h, h), Vec3(h, h, h), Vec3(-h, h, h), Vec3(-h, -h, h), Vec3(0.0f, 0.0f, 1.0f), 1.0f);
         // +X 면
-        AddQuad(mesh, Vec3(h, -h, -h), Vec3(h, h, -h), Vec3(h, h, h), Vec3(h, -h, h), Vec3(1.0f, 0.0f, 0.0f));
+        AddQuad(mesh, Vec3(h, -h, -h), Vec3(h, h, -h), Vec3(h, h, h), Vec3(h, -h, h), Vec3(1.0f, 0.0f, 0.0f), 1.0f);
         // -X 면
-        AddQuad(mesh, Vec3(-h, -h, h), Vec3(-h, h, h), Vec3(-h, h, -h), Vec3(-h, -h, -h), Vec3(-1.0f, 0.0f, 0.0f));
+        AddQuad(mesh, Vec3(-h, -h, h), Vec3(-h, h, h), Vec3(-h, h, -h), Vec3(-h, -h, -h), Vec3(-1.0f, 0.0f, 0.0f), 1.0f);
         // +Y 면 (윗면)
-        AddQuad(mesh, Vec3(-h, h, -h), Vec3(-h, h, h), Vec3(h, h, h), Vec3(h, h, -h), Vec3(0.0f, 1.0f, 0.0f));
+        AddQuad(mesh, Vec3(-h, h, -h), Vec3(-h, h, h), Vec3(h, h, h), Vec3(h, h, -h), Vec3(0.0f, 1.0f, 0.0f), 1.0f);
         // -Y 면 (아랫면)
-        AddQuad(mesh, Vec3(h, -h, -h), Vec3(h, -h, h), Vec3(-h, -h, h), Vec3(-h, -h, -h), Vec3(0.0f, -1.0f, 0.0f));
+        AddQuad(mesh, Vec3(h, -h, -h), Vec3(h, -h, h), Vec3(-h, -h, h), Vec3(-h, -h, -h), Vec3(0.0f, -1.0f, 0.0f), 1.0f);
 
         return mesh;
     }
@@ -91,6 +101,11 @@ namespace le::core
                 Vertex vertex;
                 vertex.position = normal * radius;
                 vertex.normal = normal;
+                // u는 한 바퀴(theta)를 따라 0 ~ 1, v는 위에서 아래로 0 ~ 1
+                vertex.uv = Vec2(static_cast<float>(slice) / static_cast<float>(slices),
+                                 static_cast<float>(stack) / static_cast<float>(stacks));
+                // tangent: theta가 커지는 방향 (위치를 theta로 미분한 방향). 극점에서도 길이가 1이다
+                vertex.tangent = Vec3(-sinTheta, 0.0f, cosTheta);
                 mesh.vertices.push_back(vertex);
             }
         }
@@ -136,7 +151,8 @@ namespace le::core
                 Vec3(-halfWidth, 0.0f, halfDepth),
                 Vec3(halfWidth, 0.0f, halfDepth),
                 Vec3(halfWidth, 0.0f, -halfDepth),
-                Vec3(0.0f, 1.0f, 0.0f));
+                Vec3(0.0f, 1.0f, 0.0f),
+                width * kPlaneUvRepeatPerUnit);
 
         return mesh;
     }
@@ -154,15 +170,21 @@ namespace le::core
             float cosTheta = std::cos(theta);
             float sinTheta = std::sin(theta);
             Vec3 normal(cosTheta, 0.0f, sinTheta);
+            Vec3 tangent(-sinTheta, 0.0f, cosTheta); // 구와 같이 theta가 커지는 방향
+            float u = static_cast<float>(slice) / static_cast<float>(slices);
 
             Vertex bottom;
             bottom.position = Vec3(radius * cosTheta, -halfHeight, radius * sinTheta);
             bottom.normal = normal;
+            bottom.uv = Vec2(u, 1.0f);
+            bottom.tangent = tangent;
             mesh.vertices.push_back(bottom);
 
             Vertex top;
             top.position = Vec3(radius * cosTheta, halfHeight, radius * sinTheta);
             top.normal = normal;
+            top.uv = Vec2(u, 0.0f);
+            top.tangent = tangent;
             mesh.vertices.push_back(top);
         }
 
@@ -192,19 +214,29 @@ namespace le::core
             bool isTop = (cap == 0);
             float y = isTop ? halfHeight : -halfHeight;
             Vec3 normal(0.0f, isTop ? 1.0f : -1.0f, 0.0f);
+            // 뚜껑 UV: 위에서 본 x, z를 0 ~ 1로 옮긴다. tangent는 +X로 고정
+            // cross(normal, +X)가 위 뚜껑은 -Z, 아래 뚜껑은 +Z라서 v가 커지는 방향을 거기에 맞춘다
+            Vec3 tangent(1.0f, 0.0f, 0.0f);
+            float vSign = isTop ? -1.0f : 1.0f;
 
             uint32_t centerIndex = static_cast<uint32_t>(mesh.vertices.size());
             Vertex center;
             center.position = Vec3(0.0f, y, 0.0f);
             center.normal = normal;
+            center.uv = Vec2(0.5f, 0.5f);
+            center.tangent = tangent;
             mesh.vertices.push_back(center);
 
             for (uint32_t slice = 0; slice <= slices; ++slice)
             {
                 float theta = 2.0f * kPi * static_cast<float>(slice) / static_cast<float>(slices);
+                float x = std::cos(theta);
+                float z = std::sin(theta);
                 Vertex rim;
-                rim.position = Vec3(radius * std::cos(theta), y, radius * std::sin(theta));
+                rim.position = Vec3(radius * x, y, radius * z);
                 rim.normal = normal;
+                rim.uv = Vec2(0.5f + 0.5f * x, 0.5f + 0.5f * vSign * z);
+                rim.tangent = tangent;
                 mesh.vertices.push_back(rim);
             }
 

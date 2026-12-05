@@ -7,6 +7,16 @@ namespace le::core
     float ToRadians(float degrees);
     float ToDegrees(float radians);
 
+    // 2차원 벡터. 텍스처 좌표(UV)에 쓴다. 계산할 일이 없어서 연산자는 만들지 않았다
+    struct Vec2
+    {
+        float x;
+        float y;
+
+        Vec2();
+        Vec2(float xValue, float yValue);
+    };
+
     // 3차원 벡터. 위치, 방향, 스케일에 쓴다.
     // [설계] DirectXMath의 XMVECTOR는 SIMD 정렬 규칙 때문에 멤버로 들고 다니기 불편하다.
     //        그래서 평범한 float 3개짜리 구조체를 쓰고, 계산할 때만 Math.cpp 안에서 DirectXMath로 바꾼다.

@@ -203,6 +203,67 @@ static void TestPrimitiveWinding(tests::TestCounter& counter)
     }
 }
 
+// 모든 기본 도형의 tangent가 길이 1이고 노멀과 수직인지,
+// cross(normal, tangent)가 삼각형에서 v가 커지는 방향과 같은 쪽인지 (노멀맵의 초록이 뒤집히지 않는지)
+static void TestPrimitiveTangents(tests::TestCounter& counter)
+{
+    counter.BeginSection("기본 도형: tangent가 노멀과 수직이고 UV 방향과 맞는다");
+
+    const std::vector<core::PrimitiveInfo>& table = core::GetPrimitiveTable();
+    for (size_t t = 0; t < table.size(); ++t)
+    {
+        core::MeshData mesh = table[t].create();
+
+        // 1. 정점마다: 길이 1, 노멀과 수직
+        int badVertexCount = 0;
+        for (size_t i = 0; i < mesh.vertices.size(); ++i)
+        {
+            const core::Vertex& vertex = mesh.vertices[i];
+            float length = core::Length(vertex.tangent);
+            float dot = core::Dot(vertex.normal, vertex.tangent);
+            if (length < 0.999f || length > 1.001f || dot > 0.001f || dot < -0.001f)
+            {
+                badVertexCount = badVertexCount + 1;
+            }
+        }
+
+        // 2. 삼각형마다: UV로 구한 "v가 커지는 방향"과 cross(normal, tangent)가 같은 쪽인지
+        //    e1 = du1 * dPdu + dv1 * dPdv, e2 = du2 * dPdu + dv2 * dPdv 를 dPdv에 대해 푼다
+        int badTriangleCount = 0;
+        for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3)
+        {
+            const core::Vertex& a = mesh.vertices[mesh.indices[i + 0]];
+            const core::Vertex& b = mesh.vertices[mesh.indices[i + 1]];
+            const core::Vertex& c = mesh.vertices[mesh.indices[i + 2]];
+            core::Vec3 e1 = b.position - a.position;
+            core::Vec3 e2 = c.position - a.position;
+            float du1 = b.uv.x - a.uv.x;
+            float dv1 = b.uv.y - a.uv.y;
+            float du2 = c.uv.x - a.uv.x;
+            float dv2 = c.uv.y - a.uv.y;
+            float determinant = du1 * dv2 - du2 * dv1;
+            if (determinant < 0.000001f && determinant > -0.000001f)
+            {
+                continue; // 구의 극점처럼 UV 넓이가 0인 삼각형
+            }
+            core::Vec3 dPdv = (e2 * du1 - e1 * du2) * (1.0f / determinant);
+            core::Vec3 bitangent = core::Cross(a.normal, a.tangent);
+            if (core::Dot(dPdv, bitangent) <= 0.0f)
+            {
+                badTriangleCount = badTriangleCount + 1;
+            }
+        }
+
+        if (badVertexCount != 0 || badTriangleCount != 0)
+        {
+            std::printf("  %s: 잘못된 정점 %d개, 방향이 뒤집힌 삼각형 %d개\n", table[t].name, badVertexCount,
+                        badTriangleCount);
+        }
+        LE_CHECK(counter, badVertexCount == 0);
+        LE_CHECK(counter, badTriangleCount == 0);
+    }
+}
+
 static core::AABB MakeBox(const core::Vec3& center, float halfSize)
 {
     core::AABB box;
@@ -266,6 +327,7 @@ int main()
     TestEventBus(counter);
     TestRaycast(counter);
     TestPrimitiveWinding(counter);
+    TestPrimitiveTangents(counter);
     TestFrustum(counter);
     TestOrthographic(counter);
     TestTransformCache(counter);

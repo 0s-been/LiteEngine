@@ -7,12 +7,16 @@
 
 namespace le::core
 {
-    // 정점 하나. 단색 + 방향광만 쓰기 때문에 위치와 법선만 있다.
-    // [주의] 이 구조체의 메모리 배치는 셰이더 입력 레이아웃(POSITION, NORMAL)과 같아야 한다
+    // 정점 하나.
+    // uv와 tangent는 노멀맵을 붙이려고 M10에서 추가했다.
+    // tangent는 표면 위에서 u가 커지는 방향이다. 셰이더에서 bitangent = cross(normal, tangent)가 v가 커지는 방향이 되도록 만든다
+    // [주의] 이 구조체의 메모리 배치는 셰이더 입력 레이아웃(POSITION, NORMAL, TEXCOORD, TANGENT)과 같아야 한다
     struct Vertex
     {
         Vec3 position;
         Vec3 normal;
+        Vec2 uv;
+        Vec3 tangent;
     };
 
     // CPU 쪽 메시 데이터. GPU 버퍼는 Renderer가 이걸 보고 만든다.
