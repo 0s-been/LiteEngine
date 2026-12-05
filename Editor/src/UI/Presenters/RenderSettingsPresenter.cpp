@@ -124,6 +124,12 @@ namespace le::editor
         SaveSettings();
     }
 
+    void RenderSettingsPresenter::OnPbrChanged(bool enabled)
+    {
+        m_settings.pbr = enabled;
+        SaveSettings();
+    }
+
     void RenderSettingsPresenter::OnSsaoChanged(bool enabled)
     {
         m_settings.ssao = enabled;

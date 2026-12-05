@@ -21,7 +21,11 @@ namespace le::renderer
         float shadowBias;               // 비교 전에 깊이에서 빼는 값 (shadow acne 방지)
         float shadowTexelSize;          // 1 / 섀도우맵 크기 (PCF에서 옆 텍셀로 옮길 때)
         float ssaoEnabled;              // 1이면 ambient에 SSAO 결과를 곱한다
-        float padding[3];               // 16바이트 맞추기
+        float pbrEnabled;               // 1이면 PBR(Cook-Torrance), 0이면 예전 Lambert
+        float normalMapping;            // 1이면 노멀맵을 읽는다
+        float padding0;                 // 16바이트 맞추기
+        core::Vec3 cameraPosition;      // 반사광(specular) 계산에 쓰는 카메라 월드 위치
+        float padding1;
     };
 
     // b1: 오브젝트마다 한 번
@@ -31,8 +35,9 @@ namespace le::renderer
         core::Mat4 world;
         core::Mat4 normalMatrix;
         float color[4];
+        float material[4];              // x = metallic, y = roughness, z / w는 안 씀
     };
 
-    static_assert(sizeof(FrameConstantData) == 240, "Mesh.hlsl의 FrameConstants 크기와 달라졌습니다");
-    static_assert(sizeof(ObjectConstantData) == 144, "Mesh.hlsl의 ObjectConstants 크기와 달라졌습니다");
+    static_assert(sizeof(FrameConstantData) == 256, "Mesh.hlsl의 FrameConstants 크기와 달라졌습니다");
+    static_assert(sizeof(ObjectConstantData) == 160, "Mesh.hlsl의 ObjectConstants 크기와 달라졌습니다");
 }

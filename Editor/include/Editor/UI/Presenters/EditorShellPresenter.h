@@ -51,6 +51,7 @@ namespace le::editor
         void OnCreatePrimitiveClicked(core::PrimitiveType type);
         void OnCreateEmptyClicked();
         void OnCreateTestGridClicked();
+        void OnCreateMaterialTestClicked();
 
     private:
         ObjectActions& m_actions;

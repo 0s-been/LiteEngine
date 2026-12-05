@@ -133,6 +133,10 @@ namespace le::editor
             {
                 m_presenter.OnCreateTestGridClicked();
             }
+            if (ImGui::MenuItem("Material Test (5x5)"))
+            {
+                m_presenter.OnCreateMaterialTestClicked();
+            }
             ImGui::EndMenu();
         }
 

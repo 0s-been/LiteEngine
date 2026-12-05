@@ -1,4 +1,4 @@
-// 단색 메시 셰이더: 방향광 Lambert + 약한 ambient + 섀도우맵 그림자
+// 메시 셰이더: 방향광 PBR(Cook-Torrance) 또는 Lambert + 약한 ambient + 섀도우맵 그림자 + SSAO
 // [주의] 행렬은 C++에서 전치(Transpose)해서 넘긴다. 그래서 여기서는 DirectXMath와 같은 mul(벡터, 행렬) 순서로 곱한다.
 // [주의] 아래 cbuffer 배치는 Renderer/src/ShaderConstants.h의 구조체와 같아야 한다.
 
@@ -14,7 +14,11 @@ cbuffer FrameConstants : register(b0)
     float shadowBias;             // 비교 전에 깊이에서 빼는 값 (shadow acne 방지)
     float shadowTexelSize;        // 1 / 섀도우맵 크기
     float ssaoEnabled;            // 1이면 ambient에 SSAO 결과를 곱한다
-    float3 framePadding;
+    float pbrEnabled;             // 1이면 PBR, 0이면 Lambert
+    float normalMapping;          // 1이면 노멀맵을 읽는다
+    float framePadding0;
+    float3 cameraPosition;        // 카메라 월드 위치 (반사광 계산)
+    float framePadding1;
 };
 
 cbuffer ObjectConstants : register(b1)
@@ -22,6 +26,7 @@ cbuffer ObjectConstants : register(b1)
     float4x4 world;
     float4x4 normalMatrix;   // world의 역행렬의 전치. 비균일 스케일에서도 법선이 휘지 않게 한다
     float4 color;
+    float4 material;         // x = metallic, y = roughness
 };
 
 // GPU 인스턴싱용: 인스턴스마다 위 ObjectConstants와 같은 값. C++의 ObjectConstantData 배열을 그대로 올린다
@@ -30,6 +35,7 @@ struct InstanceData
     float4x4 world;
     float4x4 normalMatrix;
     float4 color;
+    float4 material;
 };
 StructuredBuffer<InstanceData> instances : register(t0);
 
@@ -44,6 +50,8 @@ struct VSInput
 {
     float3 position : POSITION;
     float3 normal : NORMAL;
+    float2 uv : TEXCOORD;
+    float3 tangent : TANGENT;
 };
 
 struct PSInput
@@ -51,7 +59,10 @@ struct PSInput
     float4 position : SV_POSITION;
     float3 normal : NORMAL;
     float4 color : COLOR;    // 일반 그리기는 상수 버퍼의 색, 인스턴싱은 인스턴스의 색
-    float3 worldPosition : TEXCOORD0; // 그림자 비교용
+    float3 worldPosition : TEXCOORD0; // 그림자 비교, 카메라 방향 계산용
+    float2 material : TEXCOORD1;      // x = metallic, y = roughness
+    float2 uv : TEXCOORD2;
+    float3 tangent : TANGENT;         // 월드 공간 (노멀맵용)
 };
 
 PSInput VSMain(VSInput input)
@@ -63,6 +74,10 @@ PSInput VSMain(VSInput input)
     output.normal = mul(float4(input.normal, 0.0f), normalMatrix).xyz;
     output.color = color;
     output.worldPosition = worldPosition.xyz;
+    output.material = material.xy;
+    output.uv = input.uv;
+    // tangent는 표면을 따라가는 방향이라 노멀과 달리 world 행렬로 바꾼다
+    output.tangent = mul(float4(input.tangent, 0.0f), world).xyz;
     return output;
 }
 
@@ -77,6 +92,9 @@ PSInput VSInstanced(VSInput input, uint instanceId : SV_InstanceID)
     output.normal = mul(float4(input.normal, 0.0f), instance.normalMatrix).xyz;
     output.color = instance.color;
     output.worldPosition = worldPosition.xyz;
+    output.material = instance.material.xy;
+    output.uv = input.uv;
+    output.tangent = mul(float4(input.tangent, 0.0f), instance.world).xyz;
     return output;
 }
 
@@ -115,28 +133,105 @@ float ComputeShadow(float3 worldPosition)
     return lit;
 }
 
+// ---- PBR (Cook-Torrance) ----
+// 반사광 = D * G * F / (4 * N·L * N·V)
+//   D: 미세면 중 하이라이트 방향(H)을 보는 비율 (GGX). roughness가 작을수록 좁고 밝은 하이라이트
+//   G: 미세면끼리 가려서 빛이 줄어드는 정도 (Smith + Schlick-GGX)
+//   F: 보는 각도에 따라 반사가 세지는 정도 (Schlick 근사). 비스듬히 볼수록 더 반사한다
+
+static const float kPi = 3.14159265f;
+
+float DistributionGGX(float NdotH, float roughness)
+{
+    float a = roughness * roughness;
+    float a2 = a * a;
+    float d = NdotH * NdotH * (a2 - 1.0f) + 1.0f;
+    return a2 / (kPi * d * d);
+}
+
+float GeometrySchlickGGX(float NdotX, float roughness)
+{
+    float r = roughness + 1.0f;
+    float k = (r * r) / 8.0f;
+    return NdotX / (NdotX * (1.0f - k) + k);
+}
+
+float3 FresnelSchlick(float cosTheta, float3 F0)
+{
+    // pow(x, 5)는 x가 음수일 수 있다는 FXC 경고가 나서 곱셈으로 쓴다
+    float x = saturate(1.0f - cosTheta);
+    float x2 = x * x;
+    float x5 = x2 * x2 * x;
+    return F0 + (1.0f - F0) * x5;
+}
+
+// 직접광(방향광 하나)의 색. shadow는 이미 곱할 준비가 된 0 ~ 1 값
+float3 ComputeDirectPbr(float3 normal, float3 toCamera, float3 toLight, float3 albedo, float metallic,
+                        float roughness, float shadow)
+{
+    // 1. 각도들. 0으로 나누지 않게 N·V에 작은 값을 둔다
+    float3 halfVector = normalize(toCamera + toLight);
+    float NdotL = saturate(dot(normal, toLight));
+    float NdotV = max(dot(normal, toCamera), 0.0001f);
+    float NdotH = saturate(dot(normal, halfVector));
+    float VdotH = saturate(dot(toCamera, halfVector));
+
+    // 2. F0: 정면에서 봤을 때 반사율. 비금속은 대부분 4% 정도, 금속은 자기 색으로 반사한다
+    float3 F0 = lerp(float3(0.04f, 0.04f, 0.04f), albedo, metallic);
+
+    // 3. 반사광 (specular)
+    float D = DistributionGGX(NdotH, roughness);
+    float G = GeometrySchlickGGX(NdotV, roughness) * GeometrySchlickGGX(NdotL, roughness);
+    float3 F = FresnelSchlick(VdotH, F0);
+    float3 specular = (D * G * F) / (4.0f * NdotV * NdotL + 0.0001f);
+
+    // 4. 확산광 (diffuse): 반사되지 않은 나머지(1 - F)만 들어간다. 금속은 확산광이 없다
+    float3 kd = (1.0f - F) * (1.0f - metallic);
+    float3 diffuse = kd * albedo / kPi;
+
+    // 5. 빛의 세기: π * (1 - ambient)로 두면 비금속의 확산광이 예전 Lambert와 같은 밝기가 된다 (비교하기 쉽게)
+    float lightRadiance = kPi * (1.0f - ambient);
+    return (diffuse + specular) * lightRadiance * NdotL * shadow;
+}
+
 float4 PSMain(PSInput input) : SV_TARGET
 {
     float3 normal = normalize(input.normal);
+    float3 toLight = -lightDirection; // 빛을 "향하는" 방향
 
-    // 빛을 "향하는" 방향(-lightDirection)과 법선이 이루는 각도로 밝기를 정한다 (Lambert)
-    float diffuse = saturate(dot(normal, -lightDirection));
-
-    // 그림자 안이면 direct light(diffuse)만 줄인다. ambient는 그대로 남아서 완전히 검게 되지 않는다
+    // 1. 그림자: 그림자 안이면 직접광만 줄인다. ambient는 그대로 남아서 완전히 검게 되지 않는다
+    float shadow = 1.0f;
     if (shadowEnabled > 0.5f)
     {
-        diffuse = diffuse * ComputeShadow(input.worldPosition);
+        shadow = ComputeShadow(input.worldPosition);
     }
-    // SSAO: 주변이 막힌 곳일수록 ambient(간접광 대신 쓰는 고정 밝기)를 줄인다. 직접광(diffuse)은 그대로
-    // SV_POSITION.xy는 픽셀 중심 좌표라서 MSAA를 켜도 같은 AO 픽셀을 읽는다
+
+    // 2. SSAO: 주변이 막힌 곳일수록 ambient(간접광 대신 쓰는 고정 밝기)를 줄인다. 직접광은 그대로
+    //    SV_POSITION.xy는 픽셀 중심 좌표라서 MSAA를 켜도 같은 AO 픽셀을 읽는다
     float ambientLight = ambient;
     if (ssaoEnabled > 0.5f)
     {
         ambientLight = ambient * aoMap.Load(int3(input.position.xy, 0));
     }
-    float brightness = ambientLight + (1.0f - ambient) * diffuse;
 
-    return float4(input.color.rgb * brightness, input.color.a);
+    // 3. 조명. 환경맵이 없어서 간접광은 "ambient * 색" 하나로 대신한다
+    float3 albedo = input.color.rgb;
+    float3 litColor = float3(0.0f, 0.0f, 0.0f);
+    if (pbrEnabled > 0.5f)
+    {
+        float3 toCamera = normalize(cameraPosition - input.worldPosition);
+        float3 direct = ComputeDirectPbr(normal, toCamera, toLight, albedo, input.material.x, input.material.y, shadow);
+        litColor = direct + albedo * ambientLight;
+    }
+    else
+    {
+        // 예전 방식 (Lambert): 빛과 법선이 이루는 각도로만 밝기를 정한다
+        float diffuse = saturate(dot(normal, toLight)) * shadow;
+        float brightness = ambientLight + (1.0f - ambient) * diffuse;
+        litColor = albedo * brightness;
+    }
+
+    return float4(litColor, input.color.a);
 }
 
 // 조명 없이 색 그대로. 선택 하이라이트(와이어프레임)에 쓴다

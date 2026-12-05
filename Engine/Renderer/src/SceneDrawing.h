@@ -45,7 +45,7 @@ namespace le::renderer
     bool IsInFrustum(const scene::SceneObject& object, const scene::MeshLibrary& meshes, const core::Frustum& frustum);
 
     // 셰이더로 넘길 오브젝트 데이터 (월드, 법선 행렬은 전치해서 넣는다)
-    ObjectConstantData MakeObjectData(const core::Mat4& world, const scene::Color& color);
+    ObjectConstantData MakeObjectData(const core::Mat4& world, const scene::Material& material);
 
     // 그릴 수 있는 오브젝트를 만든 순서대로 모두 모은다 (카메라 컬링 전)
     // [주의] 포인터는 RenderScene 안에서만 쓴다 (프레임을 넘겨 들고 있지 않는다)
@@ -57,7 +57,7 @@ namespace le::renderer
     // 메시 하나 / 묶음 하나를 그린다. 그렸으면 true
     bool DrawMesh(ID3D12GraphicsCommandList* commandList, MeshBufferCache& meshCache, FrameConstants& frameConstants,
                   const scene::MeshLibrary& meshes, scene::MeshId meshId, const core::Mat4& world,
-                  const scene::Color& color);
+                  const scene::Material& material);
     bool DrawInstanceBatch(ID3D12GraphicsCommandList* commandList, MeshBufferCache& meshCache,
                            FrameConstants& frameConstants, const scene::MeshLibrary& meshes, const InstanceBatch& batch);
 

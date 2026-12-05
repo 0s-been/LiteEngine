@@ -41,10 +41,11 @@ namespace le::renderer
         return core::IsAABBInFrustum(frustum, worldBounds);
     }
 
-    // 오브젝트 하나의 셰이더 데이터 (월드, 법선 행렬, 색). 일반 그리기와 인스턴싱이 같이 쓴다
+    // 오브젝트 하나의 셰이더 데이터 (월드, 법선 행렬, 색, metallic / roughness). 일반 그리기와 인스턴싱이 같이 쓴다
     //   법선 행렬 = world의 역행렬의 전치. 셰이더로 넘기는 행렬은 전부 한 번 더 전치한다
-    ObjectConstantData MakeObjectData(const core::Mat4& world, const scene::Color& color)
+    ObjectConstantData MakeObjectData(const core::Mat4& world, const scene::Material& material)
     {
+        const scene::Color& color = material.baseColor;
         ObjectConstantData objectData;
         core::Mat4 normalMatrix = core::Mat4::Transpose(core::Mat4::Inverse(world));
         objectData.world = core::Mat4::Transpose(world);
@@ -53,6 +54,10 @@ namespace le::renderer
         objectData.color[1] = color.g;
         objectData.color[2] = color.b;
         objectData.color[3] = color.a;
+        objectData.material[0] = material.metallic;
+        objectData.material[1] = material.roughness;
+        objectData.material[2] = 0.0f;
+        objectData.material[3] = 0.0f;
         return objectData;
     }
 
@@ -93,7 +98,7 @@ namespace le::renderer
     // 실제로 그렸으면 true (드로우콜 수를 세려고)
     bool DrawMesh(ID3D12GraphicsCommandList* commandList, MeshBufferCache& meshCache,
                          FrameConstants& frameConstants, const scene::MeshLibrary& meshes,
-                         scene::MeshId meshId, const core::Mat4& world, const scene::Color& color)
+                         scene::MeshId meshId, const core::Mat4& world, const scene::Material& material)
     {
         // 1. CPU 메시 데이터와 GPU 버퍼 (처음이면 여기서 업로드)
         const core::MeshData* meshData = meshes.GetMesh(meshId);
@@ -108,7 +113,7 @@ namespace le::renderer
         }
 
         // 2. 오브젝트 상수
-        ObjectConstantData objectData = MakeObjectData(world, color);
+        ObjectConstantData objectData = MakeObjectData(world, material);
 
         uint64_t objectAddress = frameConstants.Push(&objectData, sizeof(objectData));
         if (objectAddress == 0)
@@ -167,7 +172,7 @@ namespace le::renderer
             }
 
             batches[batchIndex].instances.push_back(
-                MakeObjectData(object->transform.GetWorldMatrix(), object->meshRenderer.material.baseColor));
+                MakeObjectData(object->transform.GetWorldMatrix(), object->meshRenderer.material));
         }
         return batches;
     }
@@ -202,7 +207,7 @@ namespace le::renderer
         {
             const scene::SceneObject* object = objects[i];
             if (DrawMesh(commandList, meshCache, frameConstants, meshes, object->meshRenderer.mesh,
-                         object->transform.GetWorldMatrix(), object->meshRenderer.material.baseColor))
+                         object->transform.GetWorldMatrix(), object->meshRenderer.material))
             {
                 stats.drawnObjects = stats.drawnObjects + 1;
                 stats.drawCalls = stats.drawCalls + 1;

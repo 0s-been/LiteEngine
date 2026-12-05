@@ -118,6 +118,11 @@ namespace le::editor
         m_actions.CreateTestGrid();
     }
 
+    void EditorShellPresenter::OnCreateMaterialTestClicked()
+    {
+        m_actions.CreateMaterialTest();
+    }
+
     void EditorShellPresenter::OnCreateEmptyClicked()
     {
         m_actions.CreateEmpty();

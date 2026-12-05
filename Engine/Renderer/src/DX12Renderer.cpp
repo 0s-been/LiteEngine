@@ -359,6 +359,9 @@ namespace le::renderer
         {
             m_pipeline->Bind(commandList, ScenePipelineKind::Highlight, bindings);
 
+            // 하이라이트는 조명 없이 색만 쓴다 (PSUnlit). 머티리얼에서 색만 채운다
+            scene::Material highlightMaterial;
+            highlightMaterial.baseColor = kHighlightColor;
             for (size_t i = 0; i < selected.size(); ++i)
             {
                 const scene::SceneObject* object = FindDrawableObject(scene, selected[i]);
@@ -372,7 +375,7 @@ namespace le::renderer
                 }
 
                 if (DrawMesh(commandList, *m_meshCache, *m_frameConstants, meshes, object->meshRenderer.mesh,
-                             object->transform.GetWorldMatrix(), kHighlightColor))
+                             object->transform.GetWorldMatrix(), highlightMaterial))
                 {
                     m_stats.drawCalls = m_stats.drawCalls + 1;
                 }
@@ -403,9 +406,13 @@ namespace le::renderer
         shadowFrameData.shadowBias = 0.0f;
         shadowFrameData.shadowTexelSize = 0.0f;
         shadowFrameData.ssaoEnabled = 0.0f;
-        shadowFrameData.padding[0] = 0.0f;
-        shadowFrameData.padding[1] = 0.0f;
-        shadowFrameData.padding[2] = 0.0f;
+        shadowFrameData.pbrEnabled = 0.0f;
+        shadowFrameData.normalMapping = 0.0f;
+        shadowFrameData.padding0 = 0.0f;
+        // 카메라 위치 = 뷰 행렬의 역행렬(카메라 → 월드)의 이동 부분 (4번째 행)
+        core::Mat4 cameraToWorld = core::Mat4::Inverse(view);
+        shadowFrameData.cameraPosition = core::Vec3(cameraToWorld.m[3][0], cameraToWorld.m[3][1], cameraToWorld.m[3][2]);
+        shadowFrameData.padding1 = 0.0f;
 
         // 2. 메인 패스용: 카메라 행렬과 그림자 설정
         FrameConstantData frameData = shadowFrameData;
@@ -417,6 +424,7 @@ namespace le::renderer
         // 프리패스 / SSAO 텍스처가 아직 없으면(첫 프레임) 읽지 않는다
         bool useSsao = m_settings.ssao && m_normalDepthPass->IsReady() && m_ssaoPass->IsReady();
         frameData.ssaoEnabled = useSsao ? 1.0f : 0.0f;
+        frameData.pbrEnabled = m_settings.pbr ? 1.0f : 0.0f;
 
         outShadowFrameAddress = m_frameConstants->Push(&shadowFrameData, sizeof(shadowFrameData));
         outFrameAddress = m_frameConstants->Push(&frameData, sizeof(frameData));

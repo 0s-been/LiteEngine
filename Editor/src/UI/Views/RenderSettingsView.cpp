@@ -104,6 +104,11 @@ namespace le::editor
 
         // 6. 빛 방향 (그림자가 따라 움직이는지 보려고)
         ImGui::SeparatorText("Light");
+        bool pbr = settings.pbr;
+        if (ImGui::Checkbox("PBR (Cook-Torrance)", &pbr))
+        {
+            m_presenter.OnPbrChanged(pbr);
+        }
         float lightYaw = settings.lightYaw;
         if (ImGui::SliderFloat("Yaw", &lightYaw, 0.0f, 360.0f, "%.0f deg"))
         {

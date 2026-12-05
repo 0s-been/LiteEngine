@@ -90,6 +90,39 @@ namespace le::editor
         CreateAndSelect(object, "Create Empty");
     }
 
+    void ObjectActions::CreateMaterialTest()
+    {
+        // 1. 크기와 간격. 원점을 가운데로 두고 바닥 위에 놓는다
+        const int kCount = 5;
+        const float kSpacing = 1.25f;
+        float start = -kSpacing * static_cast<float>(kCount - 1) * 0.5f;
+
+        // 2. x(열)가 커질수록 metallic 0 → 1, z(행)가 커질수록 roughness 0.1 → 1
+        //    색은 하나로 고정해서 metallic / roughness 차이만 보이게 한다
+        std::vector<scene::SceneObject> objects;
+        for (int row = 0; row < kCount; ++row)
+        {
+            for (int column = 0; column < kCount; ++column)
+            {
+                scene::SceneObject object;
+                object.name = "Material Sphere";
+                object.hasMeshRenderer = true;
+                object.meshRenderer.mesh = m_meshes.GetPrimitiveMesh(core::PrimitiveType::Sphere);
+                object.transform.SetPosition(core::Vec3(start + kSpacing * static_cast<float>(column), 0.5f,
+                                                        start + kSpacing * static_cast<float>(row)));
+
+                scene::Material& material = object.meshRenderer.material;
+                material.baseColor = scene::Color{ 0.9f, 0.25f, 0.2f, 1.0f };
+                material.metallic = static_cast<float>(column) / static_cast<float>(kCount - 1);
+                material.roughness = 0.1f + 0.9f * static_cast<float>(row) / static_cast<float>(kCount - 1);
+                objects.push_back(object);
+            }
+        }
+
+        // 3. Test Grid처럼 한 번에 만들고 한 번에 되돌린다
+        m_history.Execute(std::make_unique<CreateObjectCommand>(m_scene, objects, "Create Material Test"));
+    }
+
     void ObjectActions::CreateTestGrid()
     {
         // 격자 크기와 간격. 원점을 가운데로 두고 바닥(y = 0) 위에 놓는다

@@ -25,6 +25,7 @@ namespace le::renderer
         bool instancing = true;
         bool skybox = true;          // 큐브맵 하늘 (끄면 단색 배경)
         bool msaa = true;            // 씬 뷰를 4x MSAA로 그리고 resolve (끄면 1x, 가장자리가 계단진다)
+        bool pbr = true;             // PBR(Cook-Torrance, metallic / roughness). 끄면 예전 Lambert
         bool ssao = true;            // 화면 공간 앰비언트 오클루전 (구석, 물체가 닿는 곳의 ambient를 줄인다)
         float ssaoRadius = 0.5f;     // 주변을 살펴볼 반구 크기 (월드 단위)
         float ssaoIntensity = 1.5f;  // AO 진하기 (AO를 이만큼 제곱한다)
