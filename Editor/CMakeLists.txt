@@ -3,12 +3,22 @@
 # [주의] "Renderer는 Camera만", "imgui는 Views만" 규칙은 CMake로 막을 수 없어서
 #        tools/check_includes.py로 검사한다.
 add_library(Editor STATIC
+    # Services (Model 쪽 에디터 기능)
+    include/Editor/Services/ObjectActions.h
+    include/Editor/Services/Selection.h
+    src/Services/ObjectActions.cpp
+    src/Services/Selection.cpp
+
     # Presenters (ImGui include 금지)
     include/Editor/UI/Presenters/ConsolePresenter.h
     include/Editor/UI/Presenters/EditorShellPresenter.h
+    include/Editor/UI/Presenters/InspectorPresenter.h
+    include/Editor/UI/Presenters/ObjectListPresenter.h
     include/Editor/UI/Presenters/ScenePresenter.h
     src/UI/Presenters/ConsolePresenter.cpp
     src/UI/Presenters/EditorShellPresenter.cpp
+    src/UI/Presenters/InspectorPresenter.cpp
+    src/UI/Presenters/ObjectListPresenter.cpp
     src/UI/Presenters/ScenePresenter.cpp
 
     # Views (ImGui는 여기서만)
@@ -16,12 +26,12 @@ add_library(Editor STATIC
     include/Editor/UI/Views/ConsoleView.h
     include/Editor/UI/Views/EditorShellView.h
     include/Editor/UI/Views/InspectorView.h
-    include/Editor/UI/Views/ObjectsView.h
+    include/Editor/UI/Views/ObjectListView.h
     include/Editor/UI/Views/SceneView.h
     src/UI/Views/ConsoleView.cpp
     src/UI/Views/EditorShellView.cpp
     src/UI/Views/InspectorView.cpp
-    src/UI/Views/ObjectsView.cpp
+    src/UI/Views/ObjectListView.cpp
     src/UI/Views/SceneView.cpp
 )
 target_include_directories(Editor

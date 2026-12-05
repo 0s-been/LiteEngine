@@ -1,0 +1,170 @@
+#include "Editor/UI/Presenters/InspectorPresenter.h"
+
+#include "Editor/Services/ObjectActions.h"
+#include "Editor/Services/Selection.h"
+
+#include "Scene/MeshLibrary.h"
+#include "Scene/Scene.h"
+
+#include <vector>
+
+namespace le::editor
+{
+    // 스케일이 0이면 행렬의 역행렬(법선 행렬)을 구할 수 없어서 아주 작은 값으로 막는다
+    const float kMinScale = 0.001f;
+
+    static float ClampScale(float value)
+    {
+        if (value > -kMinScale && value < kMinScale)
+        {
+            if (value < 0.0f)
+            {
+                return -kMinScale;
+            }
+            return kMinScale;
+        }
+        return value;
+    }
+
+    InspectorPresenter::InspectorPresenter(scene::Scene& scene, const scene::MeshLibrary& meshes,
+                                           Selection& selection, ObjectActions& actions)
+        : m_scene(scene)
+        , m_meshes(meshes)
+        , m_selection(selection)
+        , m_actions(actions)
+        , m_rotationCacheId()
+        , m_rotationCacheQuat()
+        , m_rotationCacheDegrees()
+    {
+    }
+
+    const InspectorState& InspectorPresenter::GetState()
+    {
+        // 1. 초기화
+        m_state = InspectorState();
+        m_state.selectedCount = m_selection.GetCount();
+
+        // 2. 정확히 1개 선택일 때만 값을 채운다
+        scene::SceneObject* object = FindEditedObject();
+        if (object == nullptr)
+        {
+            return m_state;
+        }
+
+        core::ObjectId id = m_selection.GetSelected()[0];
+        m_state.hasObject = true;
+        m_state.id = id;
+        m_state.name = object->name;
+        m_state.active = object->active;
+        m_state.position = object->transform.GetPosition();
+        m_state.scale = object->transform.GetScale();
+
+        // 3. 회전: 다른 오브젝트를 골랐거나 쿼터니언이 다른 곳에서 바뀌었을 때만 오일러 각을 다시 계산한다
+        const core::Quat& rotation = object->transform.GetRotation();
+        if (id != m_rotationCacheId || !core::IsSameRotation(rotation, m_rotationCacheQuat))
+        {
+            UpdateRotationCache(id, rotation);
+            m_rotationCacheDegrees = core::ToEulerDegrees(rotation);
+        }
+        m_state.rotationDegrees = m_rotationCacheDegrees;
+
+        // 4. 메시
+        m_state.hasMeshRenderer = object->hasMeshRenderer;
+        if (object->hasMeshRenderer)
+        {
+            const std::string* meshName = m_meshes.GetMeshName(object->meshRenderer.mesh);
+            if (meshName != nullptr)
+            {
+                m_state.meshName = *meshName;
+            }
+            m_state.color = object->meshRenderer.color;
+        }
+        return m_state;
+    }
+
+    void InspectorPresenter::OnNameCommitted(const std::string& name)
+    {
+        if (FindEditedObject() == nullptr)
+        {
+            return;
+        }
+        m_actions.Rename(m_selection.GetSelected()[0], name);
+    }
+
+    void InspectorPresenter::OnActiveChanged(bool active)
+    {
+        scene::SceneObject* object = FindEditedObject();
+        if (object == nullptr)
+        {
+            return;
+        }
+        // TODO(M6): Command
+        object->active = active;
+    }
+
+    void InspectorPresenter::OnPositionChanged(const core::Vec3& position)
+    {
+        scene::SceneObject* object = FindEditedObject();
+        if (object == nullptr)
+        {
+            return;
+        }
+        // TODO(M6): SetTransformCommand
+        object->transform.SetPosition(position);
+    }
+
+    void InspectorPresenter::OnRotationChanged(const core::Vec3& degrees)
+    {
+        scene::SceneObject* object = FindEditedObject();
+        if (object == nullptr)
+        {
+            return;
+        }
+
+        // 사용자가 입력한 오일러 각을 그대로 기억해서 다음 프레임에도 같은 숫자가 보이게 한다
+        core::Quat rotation = core::Quat::FromEulerDegrees(degrees);
+        // TODO(M6): SetTransformCommand
+        object->transform.SetRotation(rotation);
+        UpdateRotationCache(m_selection.GetSelected()[0], rotation);
+        m_rotationCacheDegrees = degrees;
+    }
+
+    void InspectorPresenter::OnScaleChanged(const core::Vec3& scale)
+    {
+        scene::SceneObject* object = FindEditedObject();
+        if (object == nullptr)
+        {
+            return;
+        }
+
+        core::Vec3 safeScale(ClampScale(scale.x), ClampScale(scale.y), ClampScale(scale.z));
+        // TODO(M6): SetTransformCommand
+        object->transform.SetScale(safeScale);
+    }
+
+    void InspectorPresenter::OnColorChanged(const scene::Color& color)
+    {
+        scene::SceneObject* object = FindEditedObject();
+        if (object == nullptr || !object->hasMeshRenderer)
+        {
+            return;
+        }
+        // TODO(M6): SetColorCommand
+        object->meshRenderer.color = color;
+    }
+
+    scene::SceneObject* InspectorPresenter::FindEditedObject()
+    {
+        if (m_selection.GetCount() != 1)
+        {
+            return nullptr;
+        }
+        return m_scene.FindObject(m_selection.GetSelected()[0]);
+    }
+
+    void InspectorPresenter::UpdateRotationCache(core::ObjectId id, const core::Quat& rotation)
+    {
+        m_rotationCacheId = id;
+        m_rotationCacheQuat = rotation;
+    }
+}

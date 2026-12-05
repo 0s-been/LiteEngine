@@ -2,19 +2,25 @@
 
 #include "ImGuiLayer.h"
 
+#include "Core/EventBus.h"
 #include "Core/Log.h"
+#include "Editor/Services/ObjectActions.h"
+#include "Editor/Services/Selection.h"
 #include "Editor/UI/Presenters/ConsolePresenter.h"
 #include "Editor/UI/Presenters/EditorShellPresenter.h"
+#include "Editor/UI/Presenters/InspectorPresenter.h"
+#include "Editor/UI/Presenters/ObjectListPresenter.h"
 #include "Editor/UI/Presenters/ScenePresenter.h"
 #include "Editor/UI/Views/ConsoleView.h"
 #include "Editor/UI/Views/EditorShellView.h"
 #include "Editor/UI/Views/InspectorView.h"
-#include "Editor/UI/Views/ObjectsView.h"
+#include "Editor/UI/Views/ObjectListView.h"
 #include "Editor/UI/Views/SceneView.h"
 #include "Platform/Input.h"
 #include "Platform/Window.h"
 #include "Renderer/DX12/DX12Renderer.h"
 #include "Scene/MeshLibrary.h"
+#include "Scene/Scene.h"
 
 #include <windows.h>
 
@@ -62,9 +68,11 @@ namespace le::app
         core::Log::AddSink(m_consolePresenter.get());
         core::Log::Info("LiteEditor 시작");
 
-        // 2. 도메인: 기본 도형 메시
+        // 2. 도메인: 이벤트 버스, 기본 도형 메시, 씬
+        m_events = std::make_unique<core::EventBus>();
         m_meshLibrary = std::make_unique<scene::MeshLibrary>();
         m_meshLibrary->CreatePrimitiveMeshes();
+        m_scene = std::make_unique<scene::Scene>(*m_events);
 
         // 3. Platform
         m_input = std::make_unique<platform::Input>();
@@ -89,17 +97,26 @@ namespace le::app
             return false;
         }
 
-        // 6. Editor UI: 셸과 패널 등록
-        //    [설계] 패널을 추가할 때는 여기에 AddPanel 한 줄만 늘어난다
+        // 6. Editor 서비스
+        m_selection = std::make_unique<editor::Selection>(*m_events);
+        m_objectActions = std::make_unique<editor::ObjectActions>(*m_scene, *m_meshLibrary, *m_selection);
+
+        // 7. Editor UI: Presenter를 만들고 View에 넘겨 패널로 등록한다
+        //    [설계] 패널을 추가할 때는 여기에 Presenter 생성 한 줄 + AddPanel 한 줄만 늘어난다
         m_scenePresenter = std::make_unique<editor::ScenePresenter>();
-        m_shellPresenter = std::make_unique<editor::EditorShellPresenter>();
+        m_objectListPresenter = std::make_unique<editor::ObjectListPresenter>(*m_scene, *m_selection,
+                                                                              *m_objectActions, *m_events);
+        m_inspectorPresenter = std::make_unique<editor::InspectorPresenter>(*m_scene, *m_meshLibrary,
+                                                                            *m_selection, *m_objectActions);
+        m_shellPresenter = std::make_unique<editor::EditorShellPresenter>(*m_objectActions, *m_selection);
         m_shellView = std::make_unique<editor::EditorShellView>(*m_shellPresenter);
-        m_shellView->AddPanel(std::make_unique<editor::ObjectsView>());
+        m_shellView->AddPanel(std::make_unique<editor::ObjectListView>(*m_objectListPresenter));
         m_shellView->AddPanel(std::make_unique<editor::SceneView>(*m_scenePresenter));
-        m_shellView->AddPanel(std::make_unique<editor::InspectorView>());
+        m_shellView->AddPanel(std::make_unique<editor::InspectorView>(*m_inspectorPresenter));
         m_shellView->AddPanel(std::make_unique<editor::ConsoleView>(*m_consolePresenter));
 
-        // 7. 임시 카메라
+        // 8. 예제 씬과 임시 카메라
+        CreateDefaultScene();
         m_camera.view = core::Mat4::LookAtLH(kFixedCameraPosition, kFixedCameraTarget, core::Vec3(0.0f, 1.0f, 0.0f));
 
         core::Log::Info("초기화 완료");
@@ -150,11 +167,12 @@ namespace le::app
         m_shellView->Draw();
         m_renderer->ResizeSceneView(m_scenePresenter->GetViewportWidth(), m_scenePresenter->GetViewportHeight());
 
-        // TODO(M3): scene.FlushDestroyed()
+        // 5. 지울 표시가 된 오브젝트를 실제로 지운다 (ObjectDestroyed → Selection, Objects 목록 갱신)
+        m_scene->FlushDestroyed();
 
         // 6. 그리기: 백버퍼 지우기 → 씬 뷰 텍스처에 씬 → 백버퍼에 UI → Present
         m_renderer->BeginFrame();
-        m_renderer->RenderScene(*m_meshLibrary, m_camera);
+        m_renderer->RenderScene(*m_scene, *m_meshLibrary, m_camera, m_selection->GetSelected());
         m_imgui->Render();
         m_renderer->EndFrame();
     }
@@ -177,7 +195,11 @@ namespace le::app
         // 3. Editor
         m_shellView.reset();
         m_shellPresenter.reset();
+        m_inspectorPresenter.reset();
+        m_objectListPresenter.reset();
         m_scenePresenter.reset();
+        m_objectActions.reset();
+        m_selection.reset();
 
         // 4. Renderer
         if (m_renderer != nullptr)
@@ -189,14 +211,40 @@ namespace le::app
         // 5. Platform
         m_window.reset();
         m_input.reset();
-        m_meshLibrary.reset();
 
-        // 6. 마지막으로 Console Presenter를 Log에서 떼고 해제한다
+        // 6. 도메인 (구독자가 모두 사라진 뒤에 이벤트 버스를 지운다)
+        m_scene.reset();
+        m_meshLibrary.reset();
+        m_events.reset();
+
+        // 7. 마지막으로 Console Presenter를 Log에서 떼고 해제한다
         if (m_consolePresenter != nullptr)
         {
             core::Log::Info("LiteEditor 종료");
             core::Log::RemoveSink(m_consolePresenter.get());
             m_consolePresenter.reset();
         }
+    }
+
+    void EditorApp::CreateDefaultScene()
+    {
+        // 메뉴로 만드는 것과 같은 길(ObjectActions)로 만들고 위치와 색만 바꾼다
+        core::ObjectId plane = m_objectActions->CreatePrimitive(core::PrimitiveType::Plane);
+        core::ObjectId cube = m_objectActions->CreatePrimitive(core::PrimitiveType::Cube);
+        core::ObjectId sphere = m_objectActions->CreatePrimitive(core::PrimitiveType::Sphere);
+
+        scene::SceneObject* planeObject = m_scene->FindObject(plane);
+        planeObject->meshRenderer.color = scene::Color{ 0.60f, 0.60f, 0.60f, 1.0f };
+
+        scene::SceneObject* cubeObject = m_scene->FindObject(cube);
+        cubeObject->transform.SetPosition(core::Vec3(-1.5f, 0.5f, 0.0f));
+        cubeObject->meshRenderer.color = scene::Color{ 0.90f, 0.55f, 0.20f, 1.0f };
+
+        scene::SceneObject* sphereObject = m_scene->FindObject(sphere);
+        sphereObject->transform.SetPosition(core::Vec3(1.5f, 0.5f, 0.0f));
+        sphereObject->meshRenderer.color = scene::Color{ 0.30f, 0.60f, 0.90f, 1.0f };
+
+        // 만들면서 선택된 것을 풀어 둔다
+        m_selection->Clear();
     }
 }

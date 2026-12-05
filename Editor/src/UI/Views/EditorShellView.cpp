@@ -3,6 +3,7 @@
 #include "Editor/UI/Presenters/EditorShellPresenter.h"
 
 #include "Core/Log.h"
+#include "Core/Primitives.h"
 
 #include <imgui.h>
 #include <imgui_internal.h> // DockBuilder 함수가 여기에 있다
@@ -69,9 +70,43 @@ namespace le::editor
         // File
         if (ImGui::BeginMenu("File"))
         {
+            if (ImGui::MenuItem("New Scene"))
+            {
+                m_presenter.OnNewSceneClicked();
+            }
+            ImGui::Separator();
             if (ImGui::MenuItem("Exit"))
             {
                 m_presenter.OnExitClicked();
+            }
+            ImGui::EndMenu();
+        }
+
+        // Edit (TODO(M4): 단축키 표시, TODO(M6): Undo / Redo / Duplicate)
+        if (ImGui::BeginMenu("Edit"))
+        {
+            if (ImGui::MenuItem("Delete", nullptr, false, m_presenter.CanDelete()))
+            {
+                m_presenter.OnDeleteClicked();
+            }
+            ImGui::EndMenu();
+        }
+
+        // Create: 기본 도형 표를 읽어서 메뉴를 만든다
+        if (ImGui::BeginMenu("Create"))
+        {
+            const std::vector<core::PrimitiveInfo>& types = m_presenter.GetCreatableTypes();
+            for (size_t i = 0; i < types.size(); ++i)
+            {
+                if (ImGui::MenuItem(types[i].name))
+                {
+                    m_presenter.OnCreatePrimitiveClicked(types[i].type);
+                }
+            }
+            ImGui::Separator();
+            if (ImGui::MenuItem("Empty"))
+            {
+                m_presenter.OnCreateEmptyClicked();
             }
             ImGui::EndMenu();
         }
