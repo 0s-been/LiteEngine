@@ -117,6 +117,31 @@ Win32 메시지 → (ImGui 훅) → Window(Platform) → Input: 상태 저장
 - [ ] 우클릭 드래그 중 마우스가 패널 밖으로 나가도 회전이 유지된다
 - [ ] Alt+Tab 후 돌아와도 키가 눌린 상태로 남지 않는다
 
+## F6. 그래픽스 기술 (사용자 요청으로 추가)
+
+핵심 기능(F1~F5)이 끝난 뒤에 렌더러에 얹는다. 기술마다 **켜고 끄며 차이를 볼 수 있어야** 한다.
+
+- **Render Settings 패널(MVP)**: 기술별 켜기 / 끄기, 화면 표시 선택(최종 / 깊이 / 섀도우맵 / SSAO / 노멀), 통계(전체 / 컬링된 오브젝트 수, 드로우콜 수). Editor는 `IRenderer`의 공개 구조체(`RenderSettings`, `RenderStats`)로만 주고받고 DX12를 모른다
+- **깊이맵**: 씬 깊이 버퍼를 셰이더에서 읽을 수 있게 만들고(typeless 포맷) 선형 깊이로 바꿔 보여 준다
+- **절두체 컬링**: Core에 `Frustum`(평면 6개). 오브젝트의 월드 AABB가 절두체 밖이면 그리지 않는다
+- **GPU 인스턴싱**: 같은 `MeshId` 오브젝트를 모아 `DrawIndexedInstanced` 한 번으로 그린다. 인스턴스 데이터(월드 행렬, 색)는 프레임별 StructuredBuffer
+- **큐브맵 스카이박스**: 큐브맵 텍스처 6면을 배경으로 그린다. 깊이는 가장 먼 값으로 고정한다
+- **섀도우맵**: 방향광 기준 직교 투영으로 깊이만 그리는 섀도우 패스 → 메인 패스에서 비교. PCF로 가장자리를 부드럽게, depth bias로 그림자 여드름을 막는다
+- **SSAO**: 노멀 + 깊이 → 반구 샘플 커널 + 노이즈 → 블러 → ambient에 곱한다. 풀스크린 삼각형 패스로 그린다
+- **MSAA**: 씬 컬러 타깃을 4x MSAA로 그리고 resolve 해서 Scene 패널에 보여 준다. 켜고 끌 수 있다
+- **노멀맵**: 정점에 UV, 탄젠트를 추가하고 탄젠트 공간 노멀맵을 적용한다. 텍스처는 WIC로 PNG를 읽는다(외부 라이브러리 추가 없음)
+- **PBR**: Cook-Torrance(GGX, Schlick Fresnel, Smith 기하 항). 머티리얼은 baseColor / metallic / roughness, Inspector에서 편집한다. 이미지 기반 조명(IBL)은 범위 밖
+
+[설계] 패스(섀도우, SSAO, 스카이박스 등)는 `Renderer/src/`에 패스마다 클래스 하나로 둔다. `DX12Renderer`는 패스를 순서대로 부르는 조율만 한다.
+
+완료 기준
+- [ ] 기술마다 Render Settings에서 켜고 끌 수 있고, 끄면 그 기술이 없는 결과와 같다
+- [ ] 깊이 / 섀도우맵 / SSAO / 노멀 화면 표시가 각각 올바르게 보인다
+- [ ] 카메라를 돌리면 화면 밖 오브젝트가 컬링 수에 반영되고, 화면 안 오브젝트가 잘못 사라지지 않는다
+- [ ] 같은 도형 100개를 만들어도 드로우콜은 도형 종류 수만큼이다
+- [ ] 그림자에 여드름(acne)과 뜬 그림자(peter-panning)가 눈에 띄지 않는다
+- [ ] Debug Layer 메시지 0개, 종료 시 누수 0개, Renderer 공개 헤더에 DX12 타입이 없다
+
 ---
 
 ## 로드맵
@@ -133,6 +158,10 @@ Win32 메시지 → (ImGui 훅) → Window(Platform) → Input: 상태 저장
 | M4 | 입력 + 카메라 | Input 상태, deltaTime, EditorCamera, Shortcuts, 입력 분배 | F5 | 2 |
 | M5 | 픽킹 | Ray / AABB / 삼각형 교차, Scene::Raycast, ScreenPointToRay, 클릭 판정, 와이어프레임 하이라이트 | F4 | 3 |
 | M6 | Undo + 정리 | Command / CommandHistory, `TODO(M6)` 교체, Duplicate, 구조 검증 시나리오(01_Architecture 8절), 경고 / 누수 0개, 문서 마무리 | F3, 전체 | 4 |
-| | **합계** | | | **22** |
+| M7 | 깊이 + 컬링 + 인스턴싱 | Render Settings 패널, 깊이맵 표시, Frustum 컬링, DrawList(MeshId별 묶기), 인스턴싱 | F6 | 3 |
+| M8 | 스카이박스 + 섀도우맵 | 큐브맵 텍스처와 스카이박스 패스, 섀도우 패스, PCF, depth bias | F6 | 3 |
+| M9 | SSAO + MSAA | 노멀 + 깊이 프리패스, SSAO / 블러 패스, 4x MSAA와 resolve | F6 | 3 |
+| M10 | 노멀맵 + PBR | 정점 UV / 탄젠트, WIC 텍스처 로딩, 노멀맵, Cook-Torrance PBR, 머티리얼 편집 | F6 | 4 |
+| | **합계** | | | **35** |
 
-범위 밖(요청 시에만): 부모 / 자식 계층, 저장 / 불러오기, 기즈모, GPU 픽킹, 텍스처 / 머티리얼, 모델 임포트, 플레이 모드
+범위 밖(요청 시에만): 부모 / 자식 계층, 저장 / 불러오기, 기즈모, GPU 픽킹, 모델 임포트, IBL, 플레이 모드 (텍스처 / 머티리얼은 M10의 노멀맵, PBR에 필요한 만큼만 만든다)

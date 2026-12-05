@@ -17,6 +17,7 @@ SOLID, Onion Architecture, MVP를 필요한 만큼만 적용해서 **결합도�
 3. **오브젝트 관리**: 생성 / 삭제 / 복제 / 이름 변경 / 트랜스폼 편집 / Undo·Redo
 4. **픽킹**: 씬 뷰 클릭으로 선택, 선택 하이라이트
 5. **입력 처리**: 입력 상태 관리, 에디터 카메라, 단축키, UI와 씬 뷰 사이 입력 분배
+6. **그래픽스 기술** (사용자 요청으로 추가, F1~F5 이후): 깊이맵, 절두체 컬링, GPU 인스턴싱, 큐브맵 스카이박스, 섀도우맵, SSAO, MSAA, 노멀맵, PBR
 
 ### 기술 스택
 - C++20, Visual Studio 2026 (v145 툴셋), x64, Windows 10/11
@@ -82,7 +83,7 @@ SOLID, Onion Architecture, MVP를 필요한 만큼만 적용해서 **결합도�
 |---|---|
 | `docs/guide/01_Architecture.md` | 계층, 모듈, 의존성 표, 적용 원칙과 패턴, MVP, 프레임 루프 |
 | `docs/guide/02_CodingRules.md` | 코딩 컨벤션, 소유권, 에러 처리, DX12 구현 규칙 |
-| `docs/guide/03_Features.md` | 핵심 기능 5개 명세, 완료 기준, 로드맵 |
+| `docs/guide/03_Features.md` | 핵심 기능 6개 명세, 완료 기준, 로드맵 |
 | `docs/guide/04_DocRules.md` | 산출물 문서 문체와 작성 규칙, 갱신 시점 |
 | `docs/project/01_CoreFeatures.md` | (산출물) 핵심 기능, 동작 방식, 사용자 조작 흐름, 주요 모듈, 연동 구조 |
 | `docs/project/02_Progress.md` | (산출물) 기능별 구현 현황, 계획 대비 실제 일정 |
