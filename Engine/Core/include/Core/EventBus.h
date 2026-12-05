@@ -14,7 +14,7 @@ namespace le::core
     {
         ObjectCreated,    // 오브젝트가 생겼다 (objectId)
         ObjectDestroyed,  // 오브젝트가 실제로 지워졌다 (objectId: 지워지기 전의 ID)
-        ObjectChanged,    // 오브젝트의 이름 등 목록에 보이는 값이 바뀌었다 (objectId)
+        ObjectChanged,    // 오브젝트의 이름, 활성 여부처럼 목록에 보이는 값이 바뀌었다 (objectId)
         SelectionChanged, // 선택 목록이 바뀌었다 (objectId는 쓰지 않음)
     };
 

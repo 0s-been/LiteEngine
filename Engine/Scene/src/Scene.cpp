@@ -46,6 +46,79 @@ namespace le::scene
         return id;
     }
 
+    bool Scene::RestoreObject(core::ObjectId id, const SceneObject& object, int orderIndex)
+    {
+        if (!id.IsValid() || id.index >= m_slots.size())
+        {
+            return false;
+        }
+        Slot& slot = m_slots[id.index];
+
+        // 1. 같은 프레임 안이라 아직 지울 표시만 된 상태: 표시를 취소하고 값만 되돌린다
+        if (slot.alive)
+        {
+            if (slot.generation != id.generation || !slot.pendingDestroy)
+            {
+                return false; // 다른 오브젝트가 쓰는 칸이다
+            }
+
+            slot.pendingDestroy = false;
+            slot.object = object;
+            for (size_t i = 0; i < m_pendingDestroy.size(); ++i)
+            {
+                if (m_pendingDestroy[i] == id)
+                {
+                    m_pendingDestroy.erase(m_pendingDestroy.begin() + i);
+                    break;
+                }
+            }
+            return true;
+        }
+
+        // 2. 빈 칸 목록에서 이 칸을 뺀다
+        for (size_t i = 0; i < m_freeIndices.size(); ++i)
+        {
+            if (m_freeIndices[i] == id.index)
+            {
+                m_freeIndices.erase(m_freeIndices.begin() + i);
+                break;
+            }
+        }
+
+        // 3. 칸을 채우고 generation을 예전 값으로 돌린다
+        //    [주의] generation이 뒤로 가는 셈이다. Undo / Redo는 항상 순서대로 되돌리기 때문에
+        //           이 칸을 그 사이에 다른 오브젝트가 쓰고 있지 않다 (쓰고 있으면 위 1에서 false).
+        slot.object = object;
+        slot.alive = true;
+        slot.pendingDestroy = false;
+        slot.generation = id.generation;
+
+        // 4. 목록의 원래 자리에 넣는다
+        if (orderIndex < 0 || orderIndex > static_cast<int>(m_order.size()))
+        {
+            orderIndex = static_cast<int>(m_order.size());
+        }
+        m_order.insert(m_order.begin() + orderIndex, id);
+
+        core::Event event;
+        event.type = core::EventType::ObjectCreated;
+        event.objectId = id;
+        m_events.Publish(event);
+        return true;
+    }
+
+    int Scene::GetOrderIndex(core::ObjectId id) const
+    {
+        for (size_t i = 0; i < m_order.size(); ++i)
+        {
+            if (m_order[i] == id)
+            {
+                return static_cast<int>(i);
+            }
+        }
+        return -1;
+    }
+
     bool Scene::DestroyObject(core::ObjectId id)
     {
         Slot* slot = FindSlot(id);
@@ -246,6 +319,27 @@ namespace le::scene
             return result;
         }
         return core::TransformBounds(localBounds, world);
+    }
+
+    bool Scene::SetObjectActive(core::ObjectId id, bool active)
+    {
+        SceneObject* object = FindObject(id);
+        if (object == nullptr)
+        {
+            return false;
+        }
+        if (object->active == active)
+        {
+            return true;
+        }
+
+        object->active = active;
+
+        core::Event event;
+        event.type = core::EventType::ObjectChanged;
+        event.objectId = id;
+        m_events.Publish(event);
+        return true;
     }
 
     const std::vector<core::ObjectId>& Scene::GetObjectIds() const

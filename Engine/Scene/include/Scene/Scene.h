@@ -41,6 +41,13 @@ namespace le::scene
         // initial을 복사해서 새 오브젝트를 만든다. ObjectCreated 발행
         core::ObjectId CreateObject(const SceneObject& initial);
 
+        // 지웠던 오브젝트를 "같은 ID"로 되살린다 (Undo용). orderIndex는 목록에서 있던 자리
+        // 그 칸을 다른 오브젝트가 쓰고 있으면 false. 아직 지울 표시만 된 상태면 표시를 취소한다
+        bool RestoreObject(core::ObjectId id, const SceneObject& object, int orderIndex);
+
+        // 목록(GetObjectIds)에서 몇 번째인지. 없으면 -1
+        int GetOrderIndex(core::ObjectId id) const;
+
         // 지울 오브젝트로 표시만 한다. 없는 ID면 false
         bool DestroyObject(core::ObjectId id);
         // 모든 오브젝트를 지울 오브젝트로 표시한다 (File > New Scene)
@@ -57,6 +64,8 @@ namespace le::scene
 
         // 이름은 Objects 목록에 보이는 값이라서 바꿀 때 ObjectChanged를 발행한다. 없는 ID면 false
         bool SetObjectName(core::ObjectId id, const std::string& name);
+        // 활성 여부도 목록에 보이는 값(흐린 글씨)이라서 ObjectChanged를 발행한다
+        bool SetObjectActive(core::ObjectId id, bool active);
 
         // 월드 레이에 맞는 가장 가까운 오브젝트를 찾는다. 하나도 안 맞으면 false
         // 비활성, 메시 없음, 안 보이기, 지울 표시가 된 오브젝트는 건너뛴다
