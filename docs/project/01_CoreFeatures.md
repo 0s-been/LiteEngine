@@ -345,7 +345,7 @@ sequenceDiagram
 
 ### 3.6 그래픽스 기술
 
-M6까지 만든 핵심 기능 위에 그래픽스 기술을 하나씩 얹고 있습니다. 기술마다 켜고 끄면서 차이를 볼 수 있게 하는 것이 목표입니다. M10까지 Render Settings 패널, 절두체 컬링, GPU 인스턴싱, 깊이맵 보기, 큐브맵 스카이박스, 섀도우맵, SSAO, MSAA, PBR, 노멀맵을 넣었습니다. M11에서는 HDR, 톤 매핑, 감마 보정을, M12에서는 IBL을, M13에서는 FXAA와 CSM을 넣었습니다.
+M6까지 만든 핵심 기능 위에 그래픽스 기술을 하나씩 얹고 있습니다. 기술마다 켜고 끄면서 차이를 볼 수 있게 하는 것이 목표입니다. M10까지 Render Settings 패널, 절두체 컬링, GPU 인스턴싱, 깊이맵 보기, 큐브맵 스카이박스, 섀도우맵, SSAO, MSAA, PBR, 노멀맵을 넣었습니다. M11에서는 HDR, 톤 매핑, 감마 보정을, M12에서는 IBL을, M13에서는 FXAA와 CSM을, M14에서는 알베도 텍스처와 시차 매핑을 넣었습니다.
 
 #### 동작 방식
 
@@ -387,6 +387,10 @@ HDR(High Dynamic Range)은 씬을 8비트(0~1) 대신 float 텍스처에 그려�
 
 노멀맵은 텍스처에 "표면이 어느 쪽으로 기울어 있는지"를 색으로 담아 두고, 픽셀마다 노멀을 바꿔서 평평한 면이 울퉁불퉁해 보이게 하는 방법입니다. 텍스처의 노멀은 표면 기준(탄젠트 공간: u 방향, v 방향, 바깥 방향)이라서, 정점의 tangent와 노멀로 월드 방향으로 바꿉니다. 노멀맵은 Tiles, Bricks, Bumps 세 가지이고, `tools/make_normal_maps.py`로 높이 함수에서 만든 이미지입니다. 멀리 있는 바닥에서 무늬가 반짝이지 않게 밉맵을 만들어서 씁니다. 인스턴싱을 켜면 같은 메시라도 노멀맵이 다르면 다른 묶음이 됩니다. 드로우콜 하나에는 텍스처를 하나만 묶을 수 있기 때문입니다.
 
+알베도 텍스처는 M14에서 넣었습니다. Inspector > Material > Albedo Map에서 None, Tiles, Bricks, Bumps 중에 고릅니다. 최종 색은 텍스처 색 x Base Color라서 Base Color를 흰색으로 두면 텍스처 색 그대로 나오고, 다른 색을 고르면 그 색을 덧입힙니다. 무늬는 노멀맵과 같은 세 가지라서 같은 이름을 고르면 줄눈 위치가 맞습니다. 노멀맵과 따로 고를 수 있습니다(색과 요철은 다른 성질이라서). 텍스처는 `tools/make_textures.py`가 노멀맵과 같은 높이 함수로 만듭니다.
+
+시차 매핑(Parallax Occlusion Mapping)도 M14에서 넣었습니다. 노멀맵은 빛만 바꿔서 비스듬히 보면 평평한 게 티가 납니다. 시차 매핑은 노멀맵 알파 채널에 넣은 높이를 "실제로 파인 홈"으로 보고, 보는 방향으로 들어가는 시선이 홈 바닥과 처음 만나는 곳의 UV를 찾습니다. 깊이를 8 ~ 32층으로 나눠 한 층씩 내려가며 찾고(비스듬히 볼수록 층이 많음), 마지막 두 층 사이를 보간합니다. 그 UV로 색과 노멀을 읽어서, 비스듬히 보면 앞쪽 턱이 뒤쪽을 가리는 것처럼 보입니다. 노멀맵이 있는 오브젝트에만 적용되고, Light > Height Scale로 깊이를 바꿉니다. 물체 가장자리 모양(실루엣), 그림자, SSAO는 평평한 면 기준 그대로입니다.
+
 #### 사용자 조작 흐름
 
 1. 아래쪽 Render Settings 탭을 엽니다. (안 보이면 Window > Reset Layout)
@@ -399,7 +403,7 @@ HDR(High Dynamic Range)은 씬을 8비트(0~1) 대신 float 텍스처에 그려�
 8. MSAA 4x를 껐다 켜면서 가장자리 계단을 비교합니다. MSAA를 끄고 FXAA를 켜면 화면 결과만으로 다듬은 가장자리를 볼 수 있습니다.
 9. SSAO를 켜고 Debug View > SSAO에서 AO만 봅니다. Radius / Intensity로 범위와 진하기를 바꿉니다. Debug View > Normal은 뷰 공간 노멀을 색으로 보여 줍니다.
 10. Create > Material Test (5x5)를 누르면 구 25개가 생깁니다. 가로로 갈수록 Metallic, 안쪽으로 갈수록 Roughness가 커집니다. Light > PBR 체크로 Lambert와 비교합니다. Environment > IBL을 켜고 끄면 금속 구에 하늘이 비치는지 볼 수 있고, IBL Intensity로 간접광 세기를 바꿉니다.
-11. 오브젝트를 골라 Inspector > Material에서 Normal Map을 고르고, Light > Normal Mapping 체크로 켜고 끄며 비교합니다.
+11. 오브젝트를 골라 Inspector > Material에서 Normal Map을 고르고, Light > Normal Mapping 체크로 켜고 끄며 비교합니다. Create > Texture Test를 누르면 세 가지 무늬(알베도 + 노멀맵)를 붙인 큐브와 바닥 조각이 생깁니다. Light > Parallax Mapping을 껐다 켜고 Height Scale을 바꾸면서, 카메라를 낮춰 비스듬히 보면 차이가 잘 보입니다.
 12. Image 구역에서 Tone Mapping (ACES), Gamma Correction (sRGB)을 껐다 켜며 비교합니다. 둘 다 끄면 M10까지의 화면입니다. Exposure를 +3까지 올려 보면, 톤 매핑이 켜져 있을 때는 밝은 곳이 부드럽게 눌리고 꺼져 있을 때는 하얗게 뭉칩니다.
 13. Reset to Default로 처음 설정으로 돌아갑니다. 설정은 껐다 켜도 남아 있습니다.
 
@@ -418,7 +422,7 @@ HDR(High Dynamic Range)은 씬을 8비트(0~1) 대신 float 텍스처에 그려�
 | `NormalDepthPass` | Renderer (내부) | 프리패스 노멀 / 깊이 텍스처, 그리기 전후 상태 전환 |
 | `SsaoPass` | Renderer (내부) | 샘플 커널, 노이즈, SSAO / 블러 PSO, AO 텍스처 두 장 |
 | `SceneViewTarget` | Renderer (내부) | 씬 뷰 HDR 1x / 4x 텍스처, MSAA resolve, 표시용 텍스처 (ImGui가 읽음) |
-| `TextureCache` | Renderer (내부) | 노멀맵 번호 → 파일, 밉맵 만들기, 업로드, SRV. 노멀맵이 없으면 평평한 1x1 |
+| `TextureCache` | Renderer (내부) | 노멀맵 / 알베도 번호 → 파일, 밉맵 만들기, 업로드, SRV. 노멀맵이 없으면 평평한 1x1 |
 | `LoadImageRgba8` (TextureLoader) | Renderer (내부) | WIC로 PNG를 RGBA 8비트로 읽기 |
 | `Material` | Scene | 색, Metallic, Roughness, 노멀맵 번호 (파일은 모름) |
 | `SetMaterialCommand` | Editor | 머티리얼 편집 Undo / Redo |
