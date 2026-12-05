@@ -38,6 +38,15 @@ namespace le::renderer
         void Draw(ID3D12GraphicsCommandList* commandList, const core::Mat4& view, const core::Mat4& projection,
                   bool msaa, bool gammaCorrection);
 
+        // 큐브맵이 아직 없으면 만들고 올리는 복사 명령을 기록한다. 렌더 타깃을 묶기 전에 부른다 (M12: IBL 계산이 먼저 읽는다)
+        // 실패하면 false (다음 프레임에 다시 시도하지 않는다)
+        bool UploadIfNeeded(ID3D12GraphicsCommandList* commandList);
+        // 큐브맵이 올라갔는지. 올라간 뒤에는 픽셀 셰이더와 컴퓨트 셰이더 둘 다 읽을 수 있는 상태다
+        bool IsCubemapReady() const;
+        D3D12_GPU_DESCRIPTOR_HANDLE GetCubemapSrv() const;
+        // 한 면의 크기 (밉 0)
+        uint32_t GetCubemapFaceSize() const;
+
     private:
         bool CreateRootSignature();
         bool CreatePipelineState(const std::wstring& shaderDirectory);
@@ -46,6 +55,9 @@ namespace le::renderer
         bool LoadCubemapFaces(uint32_t& outFaceSize, std::vector<uint8_t>& outPixels) const;
         // 파일이 없을 때 쓰는 그라데이션 하늘 (M8 방식)
         void MakeGradientFaces(uint32_t& outFaceSize, std::vector<uint8_t>& outPixels) const;
+        // 밉 0 픽셀(6면)로 밉 체인 전체를 만든다. 결과는 면마다 [밉 0, 밉 1, ...] 순서로 붙어 있다
+        static void MakeCubemapMips(uint32_t faceSize, uint32_t mipCount, const std::vector<uint8_t>& level0,
+                                    std::vector<uint8_t>& outAllLevels);
 
         DX12Device& m_device;
         DescriptorAllocator& m_srvAllocator;
@@ -56,6 +68,7 @@ namespace le::renderer
         uint32_t m_srvIndex;
         bool m_hasSrv;
         bool m_cubemapFailed; // 만들기에 실패하면 매 프레임 다시 시도하지 않는다
+        uint32_t m_faceSize;
         std::wstring m_textureDirectory;
     };
 }

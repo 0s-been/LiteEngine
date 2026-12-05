@@ -25,6 +25,8 @@ add_library(Renderer STATIC
     src/FrameConstants.cpp
     src/FrameContext.h
     src/GpuResource.cpp
+    src/IblPass.h
+    src/IblPass.cpp
     src/MeshBufferCache.h
     src/MeshBufferCache.cpp
     src/NormalDepthPass.h

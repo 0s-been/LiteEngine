@@ -6,6 +6,7 @@
 #include "DebugViewPass.h"
 #include "DescriptorAllocator.h"
 #include "FrameContext.h"
+#include "IblPass.h"
 #include "FrameConstants.h"
 #include "MeshBufferCache.h"
 #include "NormalDepthPass.h"
@@ -151,6 +152,11 @@ namespace le::renderer
         {
             return false;
         }
+        m_iblPass = std::make_unique<IblPass>(*m_device, *m_srvAllocator);
+        if (!m_iblPass->Init(shaderDirectory))
+        {
+            return false;
+        }
         m_meshCache = std::make_unique<MeshBufferCache>(*m_device, *m_deferredRelease);
         m_textureCache = std::make_unique<TextureCache>(*m_device, *m_srvAllocator, *m_deferredRelease);
         m_textureCache->Init(textureDirectory);
@@ -182,6 +188,11 @@ namespace le::renderer
             m_meshCache->Shutdown();
         }
         m_meshCache.reset();
+        if (m_iblPass != nullptr)
+        {
+            m_iblPass->Shutdown();
+        }
+        m_iblPass.reset();
         if (m_toneMapPass != nullptr)
         {
             m_toneMapPass->Shutdown();
@@ -292,6 +303,8 @@ namespace le::renderer
         RenderShadowPass(frame);
         // 3. 프리패스 + SSAO: 뷰 공간 노멀 / 깊이 → AO (필요할 때만)
         RenderPrepass(frame);
+        // 3-1. 환경: 하늘 큐브맵 올리기, IBL 텍스처 계산 (둘 다 처음 한 번만)
+        PrepareEnvironment(frame);
         // 4. 메인 패스: 오브젝트, 스카이박스, 디버그 화면, 하이라이트 → HDR 씬 텍스처 (MSAA면 resolve까지)
         RenderMainPass(frame);
         // 5. 후처리: HDR 씬 텍스처 → 톤 매핑 → 표시용 텍스처 (Scene 패널이 보여 주는 것)
@@ -447,6 +460,21 @@ namespace le::renderer
                              m_normalDepthPass->GetNormalSrv(), frame.projection, camera.nearPlane, camera.farPlane,
                              m_settings.ssaoRadius, m_settings.ssaoIntensity);
         }
+    }
+
+    // 환경 준비 (처음 한 번만 실제로 일한다)
+    //   읽기: 하늘 큐브맵 파일
+    //   쓰기: 하늘 큐브맵, IBL 텍스처 3장 (irradiance, prefiltered, BRDF LUT)
+    void DX12Renderer::PrepareEnvironment(FrameContext& frame)
+    {
+        // 1. 하늘 큐브맵. 하늘을 꺼 둬도 IBL이 읽어서 항상 올린다
+        if (!m_skyboxPass->UploadIfNeeded(frame.commandList))
+        {
+            return;
+        }
+        // 2. IBL 미리 계산 (컴퓨트 셰이더). 복사 → 계산 순서는 하늘 큐브맵의 상태 전환 배리어가 보장한다
+        m_iblPass->PrecomputeIfNeeded(frame.commandList, m_skyboxPass->GetCubemapSrv(),
+                                      m_skyboxPass->GetCubemapFaceSize());
     }
 
     // 메인 패스

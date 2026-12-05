@@ -112,6 +112,7 @@ namespace le::renderer
         , m_srvIndex(0)
         , m_hasSrv(false)
         , m_cubemapFailed(false)
+        , m_faceSize(0)
     {
     }
 
@@ -147,18 +148,10 @@ namespace le::renderer
     void SkyboxPass::Draw(ID3D12GraphicsCommandList* commandList, const core::Mat4& view, const core::Mat4& projection,
                           bool msaa, bool gammaCorrection)
     {
-        // 1. 큐브맵이 아직 없으면 만든다 (복사 명령이 이 커맨드 리스트에 같이 들어간다)
-        if (!m_cubemap.IsValid())
+        // 1. 큐브맵이 아직 없으면 만든다 (보통은 RenderScene이 먼저 UploadIfNeeded를 불러서 이미 있다)
+        if (!UploadIfNeeded(commandList))
         {
-            if (m_cubemapFailed)
-            {
-                return;
-            }
-            if (!CreateCubemap(commandList))
-            {
-                m_cubemapFailed = true;
-                return;
-            }
+            return;
         }
 
         // 2. 카메라가 움직여도 하늘이 따라오게 뷰 행렬에서 이동(4행)을 뺀다. 회전만 남는다
@@ -294,11 +287,21 @@ namespace le::renderer
             core::Log::Warn("하늘 이미지(sky_*.png)를 읽지 못해서 그라데이션 하늘을 씁니다");
             MakeGradientFaces(faceSize, pixels);
         }
-        uint32_t pixelsPerFace = faceSize * faceSize;
+
+        // 1-1. 밉맵: 512 → 256 → ... → 1. IBL 반사 계산이 거친 면에서 흐린 하늘(작은 밉)을 읽는다 (M12)
+        uint32_t mipCount = 1;
+        uint32_t mipSize = faceSize;
+        while (mipSize > 1)
+        {
+            mipSize = mipSize / 2;
+            mipCount = mipCount + 1;
+        }
+        std::vector<uint8_t> allLevels;
+        MakeCubemapMips(faceSize, mipCount, pixels, allLevels);
 
         // 2. GPU 텍스처: 배열 크기 6인 2D 텍스처를 만들고, SRV에서 큐브로 본다
-        CD3DX12_RESOURCE_DESC textureDesc = CD3DX12_RESOURCE_DESC::Tex2D(DXGI_FORMAT_R8G8B8A8_UNORM, faceSize, faceSize,
-                                                                         kCubemapFaceCount, 1);
+        CD3DX12_RESOURCE_DESC textureDesc = CD3DX12_RESOURCE_DESC::Tex2D(
+            DXGI_FORMAT_R8G8B8A8_UNORM, faceSize, faceSize, kCubemapFaceCount, static_cast<UINT16>(mipCount));
         CD3DX12_HEAP_PROPERTIES defaultHeap(D3D12_HEAP_TYPE_DEFAULT);
         ComPtr<ID3D12Resource> texture;
         HRESULT hr = device->CreateCommittedResource(&defaultHeap, D3D12_HEAP_FLAG_NONE, &textureDesc,
@@ -311,7 +314,8 @@ namespace le::renderer
         texture->SetName(L"SkyboxCubemap");
 
         // 3. 업로드 버퍼. 텍스처는 줄 간격 정렬 규칙이 있어서 필요한 크기를 d3dx12 함수로 구한다
-        uint64_t uploadSize = GetRequiredIntermediateSize(texture.Get(), 0, kCubemapFaceCount);
+        uint32_t subresourceCount = kCubemapFaceCount * mipCount;
+        uint64_t uploadSize = GetRequiredIntermediateSize(texture.Get(), 0, subresourceCount);
         CD3DX12_HEAP_PROPERTIES uploadHeap(D3D12_HEAP_TYPE_UPLOAD);
         CD3DX12_RESOURCE_DESC uploadDesc = CD3DX12_RESOURCE_DESC::Buffer(uploadSize);
         ComPtr<ID3D12Resource> uploadBuffer;
@@ -324,18 +328,33 @@ namespace le::renderer
         }
         uploadBuffer->SetName(L"SkyboxUploadBuffer");
 
-        // 4. 면마다 데이터 위치를 알려 주고 복사 명령을 기록한다 (UpdateSubresources가 업로드 버퍼에 쓰고 복사까지 한다)
-        D3D12_SUBRESOURCE_DATA faces[kCubemapFaceCount];
+        // 4. 서브리소스(면 x 밉)마다 데이터 위치를 알려 주고 복사 명령을 기록한다
+        //    서브리소스 번호 = 밉 + 면 x 밉 개수 (D3D 규칙). allLevels도 면마다 [밉 0, 밉 1, ...] 순서라서 차례대로 맞는다
+        std::vector<D3D12_SUBRESOURCE_DATA> subresources(subresourceCount);
+        size_t offset = 0;
         for (uint32_t face = 0; face < kCubemapFaceCount; ++face)
         {
-            faces[face].pData = pixels.data() + static_cast<size_t>(face) * pixelsPerFace * 4;
-            faces[face].RowPitch = static_cast<LONG_PTR>(faceSize) * 4;
-            faces[face].SlicePitch = static_cast<LONG_PTR>(pixelsPerFace) * 4;
+            uint32_t size = faceSize;
+            for (uint32_t mip = 0; mip < mipCount; ++mip)
+            {
+                D3D12_SUBRESOURCE_DATA& data = subresources[mip + face * mipCount];
+                data.pData = allLevels.data() + offset;
+                data.RowPitch = static_cast<LONG_PTR>(size) * 4;
+                data.SlicePitch = static_cast<LONG_PTR>(size) * size * 4;
+                offset = offset + static_cast<size_t>(size) * size * 4;
+                if (size > 1)
+                {
+                    size = size / 2;
+                }
+            }
         }
-        UpdateSubresources(commandList, texture.Get(), uploadBuffer.Get(), 0, 0, kCubemapFaceCount, faces);
+        UpdateSubresources(commandList, texture.Get(), uploadBuffer.Get(), 0, 0, subresourceCount,
+                           subresources.data());
 
         m_cubemap.Attach(texture.Get(), D3D12_RESOURCE_STATE_COPY_DEST);
-        m_cubemap.Transition(commandList, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        // 하늘 그리기(픽셀 셰이더)와 IBL 계산(컴퓨트 셰이더)이 둘 다 읽어서 두 상태를 같이 켠다
+        m_cubemap.Transition(commandList, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE |
+                                              D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
 
         // 5. 업로드 버퍼는 복사가 GPU에서 끝난 뒤에 지운다
         uint64_t fenceValue = m_device.GetLastSignaledValue() + 1;
@@ -352,11 +371,91 @@ namespace le::renderer
         srvDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
         srvDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURECUBE;
         srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-        srvDesc.TextureCube.MipLevels = 1;
+        srvDesc.TextureCube.MipLevels = mipCount;
         device->CreateShaderResourceView(m_cubemap.Get(), &srvDesc, m_srvAllocator.GetCpuHandle(m_srvIndex));
 
-        core::Log::Info("스카이박스 큐브맵 생성: 면 %u x %u, 6면", faceSize, faceSize);
+        m_faceSize = faceSize;
+        core::Log::Info("스카이박스 큐브맵 생성: 면 %u x %u, 6면, 밉 %u단계", faceSize, faceSize, mipCount);
         return true;
+    }
+
+    bool SkyboxPass::UploadIfNeeded(ID3D12GraphicsCommandList* commandList)
+    {
+        if (m_cubemap.IsValid())
+        {
+            return true;
+        }
+        if (m_cubemapFailed)
+        {
+            return false;
+        }
+        if (!CreateCubemap(commandList))
+        {
+            m_cubemapFailed = true;
+            return false;
+        }
+        return true;
+    }
+
+    bool SkyboxPass::IsCubemapReady() const
+    {
+        return m_cubemap.IsValid() && m_hasSrv;
+    }
+
+    D3D12_GPU_DESCRIPTOR_HANDLE SkyboxPass::GetCubemapSrv() const
+    {
+        return m_srvAllocator.GetGpuHandle(m_srvIndex);
+    }
+
+    uint32_t SkyboxPass::GetCubemapFaceSize() const
+    {
+        return m_faceSize;
+    }
+
+    void SkyboxPass::MakeCubemapMips(uint32_t faceSize, uint32_t mipCount, const std::vector<uint8_t>& level0,
+                                     std::vector<uint8_t>& outAllLevels)
+    {
+        outAllLevels.clear();
+        size_t level0FaceBytes = static_cast<size_t>(faceSize) * faceSize * 4;
+        for (uint32_t face = 0; face < kCubemapFaceCount; ++face)
+        {
+            // 1. 밉 0은 그대로 복사
+            std::vector<uint8_t> previous(level0.begin() + face * level0FaceBytes,
+                                          level0.begin() + (face + 1) * level0FaceBytes);
+            for (size_t i = 0; i < previous.size(); ++i)
+            {
+                outAllLevels.push_back(previous[i]);
+            }
+
+            // 2. 밉 1부터: 앞 단계의 2 x 2 픽셀 평균 (면 경계는 넘지 않아서 큐브 모서리가 아주 조금 다를 수 있다)
+            uint32_t previousSize = faceSize;
+            for (uint32_t mip = 1; mip < mipCount; ++mip)
+            {
+                uint32_t size = previousSize / 2;
+                std::vector<uint8_t> current(static_cast<size_t>(size) * size * 4);
+                for (uint32_t y = 0; y < size; ++y)
+                {
+                    for (uint32_t x = 0; x < size; ++x)
+                    {
+                        for (uint32_t c = 0; c < 4; ++c)
+                        {
+                            uint32_t sum = 0;
+                            sum += previous[((y * 2) * previousSize + (x * 2)) * 4 + c];
+                            sum += previous[((y * 2) * previousSize + (x * 2 + 1)) * 4 + c];
+                            sum += previous[((y * 2 + 1) * previousSize + (x * 2)) * 4 + c];
+                            sum += previous[((y * 2 + 1) * previousSize + (x * 2 + 1)) * 4 + c];
+                            current[(static_cast<size_t>(y) * size + x) * 4 + c] = static_cast<uint8_t>((sum + 2) / 4);
+                        }
+                    }
+                }
+                for (size_t i = 0; i < current.size(); ++i)
+                {
+                    outAllLevels.push_back(current[i]);
+                }
+                previous = current;
+                previousSize = size;
+            }
+        }
     }
 
     bool SkyboxPass::LoadCubemapFaces(uint32_t& outFaceSize, std::vector<uint8_t>& outPixels) const
