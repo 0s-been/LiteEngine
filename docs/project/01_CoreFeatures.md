@@ -145,7 +145,7 @@ sequenceDiagram
 | `IRenderer` | Renderer (공개) | 에디터가 아는 렌더러의 모습. DX12 타입 없음 |
 | `DX12Renderer` | Renderer (내부) | 프레임 시작 / 끝, 씬 그리기 조율 |
 | `MeshBufferCache` | Renderer (내부) | `MeshId`별 GPU 버퍼 |
-| `ScenePipeline` | Renderer (내부) | 루트 시그니처, 셰이더, PSO 2개(Lit, Highlight) |
+| `ScenePipeline` | Renderer (내부) | 루트 시그니처, 셰이더, PSO (M9 기준 10개, 3.6절 참고) |
 | `SceneViewTarget` | Renderer (내부) | 씬 뷰 오프스크린 컬러 / 깊이 텍스처 |
 
 #### 연동 구조
