@@ -11,6 +11,9 @@ namespace le::core
     const uint32_t kDefaultSphereStacks = 16;
     const float kDefaultPlaneWidth = 10.0f;
     const float kDefaultPlaneDepth = 10.0f;
+    const float kDefaultCylinderRadius = 0.5f;
+    const float kDefaultCylinderHeight = 1.0f;
+    const uint32_t kDefaultCylinderSlices = 32;
 
     // 사각형 면 하나(정점 4개, 삼각형 2개)를 추가한다.
     // 네 점은 면을 "바깥에서 봤을 때" 왼쪽 아래 → 왼쪽 위 → 오른쪽 위 → 오른쪽 아래 순서로 넘긴다.
@@ -138,6 +141,95 @@ namespace le::core
         return mesh;
     }
 
+    MeshData CreateCylinder(float radius, float height, uint32_t slices)
+    {
+        MeshData mesh;
+        float halfHeight = height * 0.5f;
+
+        // 1. 옆면: 위아래 정점 한 쌍을 slices + 1번 (처음과 끝은 위치가 같지만 구처럼 따로 둔다)
+        //    법선은 원의 바깥 방향이라서 옆면은 둥글게 보인다
+        for (uint32_t slice = 0; slice <= slices; ++slice)
+        {
+            float theta = 2.0f * kPi * static_cast<float>(slice) / static_cast<float>(slices);
+            float cosTheta = std::cos(theta);
+            float sinTheta = std::sin(theta);
+            Vec3 normal(cosTheta, 0.0f, sinTheta);
+
+            Vertex bottom;
+            bottom.position = Vec3(radius * cosTheta, -halfHeight, radius * sinTheta);
+            bottom.normal = normal;
+            mesh.vertices.push_back(bottom);
+
+            Vertex top;
+            top.position = Vec3(radius * cosTheta, halfHeight, radius * sinTheta);
+            top.normal = normal;
+            mesh.vertices.push_back(top);
+        }
+
+        // 바깥에서 보면 theta가 커지는 쪽이 오른쪽이다. 그래서 AddQuad와 같은 순서
+        // (왼쪽 아래 → 왼쪽 위 → 오른쪽 위 → 오른쪽 아래)로 넣으면 시계 방향(CW)이 된다. 계산으로 확인했다
+        for (uint32_t slice = 0; slice < slices; ++slice)
+        {
+            uint32_t bottomLeft = slice * 2;
+            uint32_t topLeft = bottomLeft + 1;
+            uint32_t bottomRight = bottomLeft + 2;
+            uint32_t topRight = bottomLeft + 3;
+
+            mesh.indices.push_back(bottomLeft);
+            mesh.indices.push_back(topLeft);
+            mesh.indices.push_back(topRight);
+
+            mesh.indices.push_back(bottomLeft);
+            mesh.indices.push_back(topRight);
+            mesh.indices.push_back(bottomRight);
+        }
+
+        // 2. 위 뚜껑과 아래 뚜껑: 가운데 점 하나와 테두리 점들로 부채꼴 삼각형
+        //    뚜껑은 평평해야 해서 옆면 정점과 따로 둔다 (법선이 위 / 아래)
+        //    [주의] 위 뚜껑은 (가운데, 다음, 현재), 아래 뚜껑은 (가운데, 현재, 다음)이라야 바깥이 앞면이다
+        for (int cap = 0; cap < 2; ++cap)
+        {
+            bool isTop = (cap == 0);
+            float y = isTop ? halfHeight : -halfHeight;
+            Vec3 normal(0.0f, isTop ? 1.0f : -1.0f, 0.0f);
+
+            uint32_t centerIndex = static_cast<uint32_t>(mesh.vertices.size());
+            Vertex center;
+            center.position = Vec3(0.0f, y, 0.0f);
+            center.normal = normal;
+            mesh.vertices.push_back(center);
+
+            for (uint32_t slice = 0; slice <= slices; ++slice)
+            {
+                float theta = 2.0f * kPi * static_cast<float>(slice) / static_cast<float>(slices);
+                Vertex rim;
+                rim.position = Vec3(radius * std::cos(theta), y, radius * std::sin(theta));
+                rim.normal = normal;
+                mesh.vertices.push_back(rim);
+            }
+
+            for (uint32_t slice = 0; slice < slices; ++slice)
+            {
+                uint32_t current = centerIndex + 1 + slice;
+                uint32_t next = current + 1;
+
+                mesh.indices.push_back(centerIndex);
+                if (isTop)
+                {
+                    mesh.indices.push_back(next);
+                    mesh.indices.push_back(current);
+                }
+                else
+                {
+                    mesh.indices.push_back(current);
+                    mesh.indices.push_back(next);
+                }
+            }
+        }
+
+        return mesh;
+    }
+
     // ---- 기본 도형 표 ----
 
     static MeshData CreateDefaultCube()
@@ -155,6 +247,11 @@ namespace le::core
         return CreatePlane(kDefaultPlaneWidth, kDefaultPlaneDepth);
     }
 
+    static MeshData CreateDefaultCylinder()
+    {
+        return CreateCylinder(kDefaultCylinderRadius, kDefaultCylinderHeight, kDefaultCylinderSlices);
+    }
+
     const std::vector<PrimitiveInfo>& GetPrimitiveTable()
     {
         static std::vector<PrimitiveInfo> s_table;
@@ -163,6 +260,7 @@ namespace le::core
             s_table.push_back({ PrimitiveType::Cube, "Cube", CreateDefaultCube });
             s_table.push_back({ PrimitiveType::Sphere, "Sphere", CreateDefaultSphere });
             s_table.push_back({ PrimitiveType::Plane, "Plane", CreateDefaultPlane });
+            s_table.push_back({ PrimitiveType::Cylinder, "Cylinder", CreateDefaultCylinder });
         }
         return s_table;
     }
