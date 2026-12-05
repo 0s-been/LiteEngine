@@ -4,6 +4,7 @@
 #include "DeferredReleaseQueue.h"
 #include "DescriptorAllocator.h"
 #include "ShaderCompiler.h"
+#include "TextureLoader.h"
 
 #include "Core/Log.h"
 
@@ -22,9 +23,12 @@ namespace le::renderer
     const UINT kSkyMatrixConstantCount = 16;
     const UINT kSkyConstantCount = kSkyMatrixConstantCount + 1;
 
-    // 큐브맵 한 면의 크기(픽셀). 색이 부드럽게 바뀌기만 해서 작아도 된다
-    const uint32_t kCubemapFaceSize = 128;
+    // 파일이 없을 때 만드는 그라데이션 큐브맵 한 면의 크기(픽셀). 색이 부드럽게 바뀌기만 해서 작아도 된다
+    const uint32_t kGradientFaceSize = 128;
     const uint32_t kCubemapFaceCount = 6;
+    // 큐브맵 면 파일 이름. 순서는 D3D 큐브맵 면 순서(+X, -X, +Y, -Y, +Z, -Z)
+    const wchar_t* kCubemapFaceFiles[kCubemapFaceCount] = { L"sky_px.png", L"sky_nx.png", L"sky_py.png",
+                                                            L"sky_ny.png", L"sky_pz.png", L"sky_nz.png" };
 
     // 하늘 색 (0 ~ 1)
     const float kZenithColor[3] = { 0.18f, 0.36f, 0.70f };  // 바로 위
@@ -111,8 +115,9 @@ namespace le::renderer
     {
     }
 
-    bool SkyboxPass::Init(const std::wstring& shaderDirectory)
+    bool SkyboxPass::Init(const std::wstring& shaderDirectory, const std::wstring& textureDirectory)
     {
+        m_textureDirectory = textureDirectory;
         if (!CreateRootSignature())
         {
             return false;
@@ -281,33 +286,19 @@ namespace le::renderer
     {
         ID3D12Device* device = m_device.GetDevice();
 
-        // 1. 6면의 픽셀을 CPU에서 만든다 (RGBA 8비트)
-        uint32_t pixelsPerFace = kCubemapFaceSize * kCubemapFaceSize;
-        std::vector<uint8_t> pixels(static_cast<size_t>(pixelsPerFace) * kCubemapFaceCount * 4);
-        for (uint32_t face = 0; face < kCubemapFaceCount; ++face)
+        // 1. 6면의 픽셀 (RGBA 8비트, 면 6개를 이어 붙인 배열). 파일이 없으면 그라데이션으로 대신한다
+        uint32_t faceSize = 0;
+        std::vector<uint8_t> pixels;
+        if (!LoadCubemapFaces(faceSize, pixels))
         {
-            for (uint32_t y = 0; y < kCubemapFaceSize; ++y)
-            {
-                for (uint32_t x = 0; x < kCubemapFaceSize; ++x)
-                {
-                    // 픽셀 중심을 -1 ~ 1로
-                    float u = (static_cast<float>(x) + 0.5f) / static_cast<float>(kCubemapFaceSize) * 2.0f - 1.0f;
-                    float v = (static_cast<float>(y) + 0.5f) / static_cast<float>(kCubemapFaceSize) * 2.0f - 1.0f;
-                    float color[3];
-                    GetSkyColor(GetCubemapDirection(face, u, v), color);
-
-                    size_t offset = (static_cast<size_t>(face) * pixelsPerFace + y * kCubemapFaceSize + x) * 4;
-                    pixels[offset + 0] = ToByte(color[0]);
-                    pixels[offset + 1] = ToByte(color[1]);
-                    pixels[offset + 2] = ToByte(color[2]);
-                    pixels[offset + 3] = 255;
-                }
-            }
+            core::Log::Warn("하늘 이미지(sky_*.png)를 읽지 못해서 그라데이션 하늘을 씁니다");
+            MakeGradientFaces(faceSize, pixels);
         }
+        uint32_t pixelsPerFace = faceSize * faceSize;
 
         // 2. GPU 텍스처: 배열 크기 6인 2D 텍스처를 만들고, SRV에서 큐브로 본다
-        CD3DX12_RESOURCE_DESC textureDesc = CD3DX12_RESOURCE_DESC::Tex2D(DXGI_FORMAT_R8G8B8A8_UNORM, kCubemapFaceSize,
-                                                                         kCubemapFaceSize, kCubemapFaceCount, 1);
+        CD3DX12_RESOURCE_DESC textureDesc = CD3DX12_RESOURCE_DESC::Tex2D(DXGI_FORMAT_R8G8B8A8_UNORM, faceSize, faceSize,
+                                                                         kCubemapFaceCount, 1);
         CD3DX12_HEAP_PROPERTIES defaultHeap(D3D12_HEAP_TYPE_DEFAULT);
         ComPtr<ID3D12Resource> texture;
         HRESULT hr = device->CreateCommittedResource(&defaultHeap, D3D12_HEAP_FLAG_NONE, &textureDesc,
@@ -338,7 +329,7 @@ namespace le::renderer
         for (uint32_t face = 0; face < kCubemapFaceCount; ++face)
         {
             faces[face].pData = pixels.data() + static_cast<size_t>(face) * pixelsPerFace * 4;
-            faces[face].RowPitch = static_cast<LONG_PTR>(kCubemapFaceSize) * 4;
+            faces[face].RowPitch = static_cast<LONG_PTR>(faceSize) * 4;
             faces[face].SlicePitch = static_cast<LONG_PTR>(pixelsPerFace) * 4;
         }
         UpdateSubresources(commandList, texture.Get(), uploadBuffer.Get(), 0, 0, kCubemapFaceCount, faces);
@@ -364,7 +355,75 @@ namespace le::renderer
         srvDesc.TextureCube.MipLevels = 1;
         device->CreateShaderResourceView(m_cubemap.Get(), &srvDesc, m_srvAllocator.GetCpuHandle(m_srvIndex));
 
-        core::Log::Info("스카이박스 큐브맵 생성: 면 %u x %u, 6면", kCubemapFaceSize, kCubemapFaceSize);
+        core::Log::Info("스카이박스 큐브맵 생성: 면 %u x %u, 6면", faceSize, faceSize);
         return true;
+    }
+
+    bool SkyboxPass::LoadCubemapFaces(uint32_t& outFaceSize, std::vector<uint8_t>& outPixels) const
+    {
+        outFaceSize = 0;
+        outPixels.clear();
+        for (uint32_t face = 0; face < kCubemapFaceCount; ++face)
+        {
+            // 1. 면 하나 읽기
+            std::wstring path = m_textureDirectory + kCubemapFaceFiles[face];
+            uint32_t width = 0;
+            uint32_t height = 0;
+            std::vector<uint8_t> facePixels;
+            if (!LoadImageRgba8(path, width, height, facePixels))
+            {
+                return false;
+            }
+
+            // 2. 큐브맵 면은 정사각형이고 6면 크기가 같아야 한다
+            if (width != height)
+            {
+                core::Log::Warn("하늘 이미지가 정사각형이 아닙니다 (%u x %u)", width, height);
+                return false;
+            }
+            if (face == 0)
+            {
+                outFaceSize = width;
+            }
+            else if (width != outFaceSize)
+            {
+                core::Log::Warn("하늘 이미지 6장의 크기가 다릅니다 (%u, %u)", outFaceSize, width);
+                return false;
+            }
+
+            // 3. 뒤에 이어 붙이기
+            for (size_t i = 0; i < facePixels.size(); ++i)
+            {
+                outPixels.push_back(facePixels[i]);
+            }
+        }
+        return true;
+    }
+
+    void SkyboxPass::MakeGradientFaces(uint32_t& outFaceSize, std::vector<uint8_t>& outPixels) const
+    {
+        outFaceSize = kGradientFaceSize;
+        uint32_t pixelsPerFace = kGradientFaceSize * kGradientFaceSize;
+        outPixels.assign(static_cast<size_t>(pixelsPerFace) * kCubemapFaceCount * 4, 0);
+        for (uint32_t face = 0; face < kCubemapFaceCount; ++face)
+        {
+            for (uint32_t y = 0; y < kGradientFaceSize; ++y)
+            {
+                for (uint32_t x = 0; x < kGradientFaceSize; ++x)
+                {
+                    // 픽셀 중심을 -1 ~ 1로
+                    float u = (static_cast<float>(x) + 0.5f) / static_cast<float>(kGradientFaceSize) * 2.0f - 1.0f;
+                    float v = (static_cast<float>(y) + 0.5f) / static_cast<float>(kGradientFaceSize) * 2.0f - 1.0f;
+                    float color[3];
+                    GetSkyColor(GetCubemapDirection(face, u, v), color);
+
+                    size_t offset = (static_cast<size_t>(face) * pixelsPerFace + y * kGradientFaceSize + x) * 4;
+                    outPixels[offset + 0] = ToByte(color[0]);
+                    outPixels[offset + 1] = ToByte(color[1]);
+                    outPixels[offset + 2] = ToByte(color[2]);
+                    outPixels[offset + 3] = 255;
+                }
+            }
+        }
     }
 }

@@ -139,8 +139,10 @@ namespace le::renderer
         {
             return false;
         }
+        // 텍스처(하늘, 노멀맵)는 셰이더 폴더 옆의 textures 폴더에 복사된다 (App/CMakeLists.txt)
+        std::wstring textureDirectory = shaderDirectory + L"..\\textures\\";
         m_skyboxPass = std::make_unique<SkyboxPass>(*m_device, *m_srvAllocator, *m_deferredRelease);
-        if (!m_skyboxPass->Init(shaderDirectory))
+        if (!m_skyboxPass->Init(shaderDirectory, textureDirectory))
         {
             return false;
         }
@@ -150,9 +152,8 @@ namespace le::renderer
             return false;
         }
         m_meshCache = std::make_unique<MeshBufferCache>(*m_device, *m_deferredRelease);
-        // 텍스처는 셰이더 폴더 옆의 textures 폴더에 복사된다 (App/CMakeLists.txt)
         m_textureCache = std::make_unique<TextureCache>(*m_device, *m_srvAllocator, *m_deferredRelease);
-        m_textureCache->Init(shaderDirectory + L"..\\textures\\");
+        m_textureCache->Init(textureDirectory);
 
         m_frameIndex = m_swapChain->GetCurrentBackBufferIndex();
         m_initialized = true;

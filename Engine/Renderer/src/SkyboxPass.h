@@ -6,6 +6,7 @@
 #include "Core/Math.h"
 
 #include <string>
+#include <vector>
 
 namespace le::renderer
 {
@@ -14,8 +15,9 @@ namespace le::renderer
     class DeferredReleaseQueue;
 
     // 큐브맵 스카이박스 패스: 오브젝트를 그린 뒤, 아무것도 없는 곳(깊이 1)에 하늘을 그린다 (Render Settings > Skybox).
-    // [설계] 하늘 이미지 파일이 없어서 큐브맵 6면을 코드로 만든다 (위는 파란 하늘, 수평선은 밝게, 아래는 땅색).
-    //        이미지 로더가 생기면 CreateCubemap만 바꾸면 된다. 그리는 쪽(셰이더, PSO)은 그대로다.
+    // [설계] 큐브맵 6면은 textures 폴더의 sky_px.png ~ sky_nz.png에서 읽는다 (tools/make_sky_painting.py로 만든 그림).
+    //        M8에서는 이미지 로더가 없어서 코드로 그라데이션을 만들었는데, 파일이 없을 때 그 그라데이션으로 대신한다.
+    //        M10에서 생긴 TextureLoader(WIC)를 써서 CreateCubemap만 바꿨다. 그리는 쪽(셰이더, PSO)은 그대로다.
     class SkyboxPass
     {
     public:
@@ -24,8 +26,8 @@ namespace le::renderer
         SkyboxPass(const SkyboxPass&) = delete;
         SkyboxPass& operator=(const SkyboxPass&) = delete;
 
-        // shaderDirectory: Skybox.hlsl이 있는 폴더 (끝에 \ 포함)
-        bool Init(const std::wstring& shaderDirectory);
+        // shaderDirectory: Skybox.hlsl이 있는 폴더, textureDirectory: sky_*.png가 있는 폴더 (둘 다 끝에 \ 포함)
+        bool Init(const std::wstring& shaderDirectory, const std::wstring& textureDirectory);
         void Shutdown();
 
         // view: 카메라 뷰 행렬 (이동은 여기서 뺀다), projection: 카메라 투영 행렬
@@ -40,6 +42,10 @@ namespace le::renderer
         bool CreateRootSignature();
         bool CreatePipelineState(const std::wstring& shaderDirectory);
         bool CreateCubemap(ID3D12GraphicsCommandList* commandList);
+        // 6면 PNG를 읽는다. 하나라도 없거나 크기가 다르면 false
+        bool LoadCubemapFaces(uint32_t& outFaceSize, std::vector<uint8_t>& outPixels) const;
+        // 파일이 없을 때 쓰는 그라데이션 하늘 (M8 방식)
+        void MakeGradientFaces(uint32_t& outFaceSize, std::vector<uint8_t>& outPixels) const;
 
         DX12Device& m_device;
         DescriptorAllocator& m_srvAllocator;
@@ -50,5 +56,6 @@ namespace le::renderer
         uint32_t m_srvIndex;
         bool m_hasSrv;
         bool m_cubemapFailed; // 만들기에 실패하면 매 프레임 다시 시도하지 않는다
+        std::wstring m_textureDirectory;
     };
 }
