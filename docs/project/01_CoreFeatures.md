@@ -12,6 +12,7 @@
    - 3.3 오브젝트 관리
    - 3.4 픽킹
    - 3.5 입력 처리
+   - 3.6 그래픽스 기술 (M7부터 추가 중)
 4. 단축키와 조작법 정리
 
 ---
@@ -24,7 +25,7 @@ LiteEngine은 DirectX 12로 만든 작은 에디터입니다. 큐브, 구, 평�
 
 ![실행 화면](images/editor.png)
 
-화면은 왼쪽 Objects(오브젝트 목록), 가운데 Scene(씬 뷰), 오른쪽 Inspector(선택한 오브젝트의 값), 아래 Console과 Stats로 나뉩니다.
+화면은 왼쪽 Objects(오브젝트 목록), 가운데 Scene(씬 뷰), 오른쪽 Inspector(선택한 오브젝트의 값), 아래 Console, Stats, Render Settings로 나뉩니다.
 
 ## 2. 전체 동작 흐름
 
@@ -341,6 +342,63 @@ sequenceDiagram
 ```
 
 이 그림에서 볼 점은 `Shortcuts`와 `EditorCamera`가 서로를 모르고, `Input`을 읽기만 한다는 것입니다. 입력을 누구에게 줄지는 App이 정해서 값으로 넘겨 줍니다.
+
+### 3.6 그래픽스 기술
+
+M6까지 만든 핵심 기능 위에 그래픽스 기술을 하나씩 얹고 있습니다. 기술마다 켜고 끄면서 차이를 볼 수 있게 하는 것이 목표입니다. M7까지 Render Settings 패널, 절두체 컬링, GPU 인스턴싱, 깊이맵 보기를 넣었습니다. 섀도우맵과 스카이박스(M8), SSAO와 MSAA(M9), 노멀맵과 PBR(M10)은 해당 마일스톤에서 이 절에 더할 예정입니다.
+
+#### 동작 방식
+
+Render Settings 패널은 `RenderSettings`(켜기 / 끄기와 디버그 화면 값)를 들고 있습니다. App이 매 프레임 이 값을 렌더러에 넘기고, 렌더러가 그린 뒤 낸 `RenderStats`(전체 / 그린 / 컬링된 오브젝트 수, 드로우콜 수, 인스턴싱 묶음 수)를 다시 패널에 넘깁니다. Editor는 의존성 표상 `IRenderer`를 몰라서 이렇게 App이 값을 옮겨 줍니다. 설정은 값이 바뀔 때마다 `render_settings.ini`에 저장하고, 시작할 때 읽습니다. 렌더 설정은 씬 데이터가 아니라서 Undo 대상이 아닙니다.
+
+절두체 컬링(카메라에 보이는 영역 밖의 오브젝트를 그리지 않는 것)은 view × projection 행렬에서 평면 6개를 뽑아서 합니다. 오브젝트마다 월드 AABB를 구하고, 어느 한 평면이라도 상자 전체가 바깥에 있으면 그리지 않습니다. 평면마다 상자 모서리 하나만 검사하기 때문에, 화면 모서리 근처에서는 실제로는 안 보이는데 그리는 경우가 생길 수 있습니다. 대신 보여야 할 것을 빼먹지는 않습니다. 절두체 길이는 카메라 Far 거리로 정하고, Render Settings에서 2~1000 사이로 바꿀 수 있습니다.
+
+GPU 인스턴싱은 같은 메시를 쓰는 오브젝트들을 한 번에 그리는 방법입니다. 그릴 오브젝트를 MeshId별로 묶고, 묶음마다 오브젝트 데이터(월드 행렬, 법선 행렬, 색) 배열을 업로드 버퍼에 올립니다. 그 배열을 StructuredBuffer로 넘긴 뒤 `DrawIndexedInstanced` 한 번으로 그립니다. 정점 셰이더는 `SV_InstanceID`로 몇 번째 인스턴스인지 알고 배열에서 자기 데이터를 읽습니다. 끄면 M6까지처럼 오브젝트마다 한 번씩 그립니다.
+
+깊이맵 보기는 씬을 그린 뒤 깊이 텍스처를 셰이더에서 읽어서, 카메라로부터의 거리로 바꾼 흑백 화면을 그립니다. 원근 투영의 깊이 값은 가까운 곳에 몰려 있어서 그대로 보여 주면 거의 흰색만 보입니다. 그래서 투영 식을 거꾸로 풀어 거리로 되돌린 뒤 0~30 거리를 검정~흰색으로 나눴습니다.
+
+#### 사용자 조작 흐름
+
+1. 아래쪽 Render Settings 탭을 엽니다. (안 보이면 Window > Reset Layout)
+2. Create > Test Grid (10x10)으로 오브젝트 100개를 만듭니다.
+3. GPU Instancing을 껐다 켜면서 Draw calls 숫자를 봅니다. 화면은 같아야 합니다.
+4. 카메라를 돌리거나 Far Plane을 줄이면서 culled 숫자가 바뀌는 것을 봅니다.
+5. Debug View를 Depth로 바꾸면 깊이 화면이 나옵니다.
+6. Reset to Default로 처음 설정으로 돌아갑니다. 설정은 껐다 켜도 남아 있습니다.
+
+#### 주요 모듈
+
+| 클래스 | 모듈(계층) | 책임 |
+|---|---|---|
+| `RenderSettings`, `RenderStats` | Renderer (공개, 값 구조체) | 에디터와 렌더러가 주고받는 값. DX12 타입 없음 |
+| `Frustum`, `IsAABBInFrustum` | Core | 평면 6개 뽑기, 상자 판정 |
+| `DX12Renderer` | Renderer (내부) | 컬링, MeshId별 묶기, 통계 세기 |
+| `DepthViewPass` | Renderer (내부) | 깊이 텍스처 → 선형 깊이 흑백 화면 |
+| `ShaderCompiler` | Renderer (내부) | HLSL 컴파일 (파이프라인과 패스가 같이 씀) |
+| `RenderSettingsPresenter` / `RenderSettingsView` | Editor/UI | 패널 |
+| `RenderSettingsStore` | Editor/Services | `render_settings.ini` 읽기 / 쓰기 |
+| `EditorCamera` | Editor/Services | Far 거리 |
+
+#### 연동 구조
+
+```mermaid
+sequenceDiagram
+    participant V as RenderSettingsView
+    participant P as RenderSettingsPresenter
+    participant St as RenderSettingsStore
+    participant App as EditorApp
+    participant R as DX12Renderer
+
+    V->>P: OnInstancingChanged(false)
+    P->>St: Save(settings, far)
+    App->>R: SetSettings(P.GetSettings())
+    App->>R: RenderScene(...)
+    Note over R: 1. 그릴 오브젝트 고르기 (컬링)<br/>2. 인스턴싱이면 MeshId별로 묶어 그리기<br/>3. Depth면 깊이 보기 패스
+    App->>P: SetStats(R.GetLastStats())
+    V->>P: GetStats() 다음 프레임에 표시
+```
+
+이 그림에서 볼 점은 Presenter와 렌더러가 서로를 모른다는 것입니다. 둘 다 `RenderSettings.h`의 값 구조체만 알고, 값을 옮기는 일은 App이 합니다. 그래서 기술을 하나 추가할 때 바뀌는 곳은 구조체 필드, 렌더러 안쪽, 패널 체크박스, 저장 키 한 줄씩입니다.
 
 ## 4. 단축키와 조작법 정리
 

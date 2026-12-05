@@ -46,13 +46,13 @@ flowchart TB
 
 이 그림에서 볼 점은 화살표가 전부 바깥에서 안쪽(Core 방향)으로만 간다는 것입니다. Core와 Scene에서 나가는 화살표에는 외부 라이브러리가 없습니다. 그리고 DX12 라이브러리는 PRIVATE으로 연결해서, Renderer를 쓰는 Editor에는 d3dx12 include 경로가 넘어가지 않습니다.
 
-| 모듈 | 하는 일 | 현재 상태 (M6) |
+| 모듈 | 하는 일 | 현재 상태 (M7) |
 |---|---|---|
-| Core | 수학, 로그, 이벤트, ID, 기하 같은 순수 계산 | `Log`, `ILogSink`, `LE_ASSERT`, `Math`(Vec3, Quat, Mat4), `Geometry`(Ray, AABB 포함), `Intersect`, `Primitives`(큐브, 구, 평면, 실린더), `ObjectId`, `EventBus` |
+| Core | 수학, 로그, 이벤트, ID, 기하 같은 순수 계산 | `Log`, `ILogSink`, `LE_ASSERT`, `Math`(Vec3, Quat, Mat4), `Geometry`(Ray, AABB 포함), `Intersect`, `Frustum`, `Primitives`(큐브, 구, 평면, 실린더), `ObjectId`, `EventBus` |
 | Scene | 오브젝트, 트랜스폼, 메시 저장소, 레이캐스트 | `MeshLibrary`, `Scene`, `SceneObject`, `Transform` |
 | Platform | Win32 창과 입력을 감쌈 | `Window`, `Input`(프레임 단위 상태), `KeyCode`, `Timer` |
-| Renderer | DX12를 `IRenderer` 뒤에 감춤 | `IRenderer`, `Camera`, `DX12Renderer`와 내부 클래스 10개 |
-| Editor | 선택, Undo, 카메라 같은 에디터 기능과 화면(MVP) | `Selection`, `ObjectActions`, `CommandHistory`와 Command 6개, `EditorCamera`, `Shortcuts`, UI 셸과 메뉴, Console / Objects / Inspector / Scene / Stats 패널(MVP) |
+| Renderer | DX12를 `IRenderer` 뒤에 감춤 | `IRenderer`, `Camera`, `RenderSettings` / `RenderStats`, `DX12Renderer`와 내부 클래스 11개(`DepthViewPass` 포함), `ShaderCompiler` |
+| Editor | 선택, Undo, 카메라 같은 에디터 기능과 화면(MVP) | `Selection`, `ObjectActions`, `CommandHistory`와 Command 6개, `EditorCamera`, `Shortcuts`, `RenderSettingsStore`, UI 셸과 메뉴, Console / Objects / Inspector / Scene / Stats / Render Settings 패널(MVP) |
 | App | 모든 객체를 만들고 연결하고, 메인 루프를 돌림 | `EditorApp`, `ImGuiLayer` |
 
 ### "안쪽은 바깥을 모른다"를 지키는 방법
@@ -184,7 +184,8 @@ classDiagram
         +RenderScene(scene, meshes, camera, selected)
         +ResizeSceneView(w, h)
         +GetSceneViewTextureId() uint64
-        +GetLastDrawCallCount() uint32
+        +SetSettings(RenderSettings)
+        +GetLastStats() RenderStats
         +EndFrame()
     }
     class DX12Renderer
@@ -203,7 +204,10 @@ classDiagram
         +EndRender()
     }
     class ScenePipeline {
-        +Bind()
+        +Bind(Lit / LitInstanced / Highlight)
+    }
+    class DepthViewPass {
+        +Draw(depthSrv, near, far, maxDistance)
     }
     class MeshBufferCache {
         +GetOrCreate(MeshId) MeshGpuBuffers*
@@ -218,13 +222,16 @@ classDiagram
     DX12Renderer *-- CommandContext
     DX12Renderer *-- SceneViewTarget
     DX12Renderer *-- ScenePipeline
+    DX12Renderer *-- DepthViewPass
     DX12Renderer *-- MeshBufferCache
     SceneViewTarget --> DeferredReleaseQueue : 리사이즈 시 이전 텍스처
     MeshBufferCache --> DeferredReleaseQueue : 업로드 버퍼
     SceneViewTarget *-- GpuResource
 ```
 
-클래스가 10개를 넘어서 `DescriptorAllocator`, `FrameConstants`는 그림에서 뺐습니다.
+클래스가 10개를 넘어서 `DescriptorAllocator`, `FrameConstants`, `SwapChain`과의 관계 일부는 그림에서 뺐습니다.
+
+M7에서 `DepthViewPass`가 생겼습니다. F6 명세의 "패스마다 클래스 하나" 규칙대로, 자기 루트 시그니처와 PSO를 스스로 들고 있고 `DX12Renderer`는 순서대로 부르기만 합니다. 셰이더 컴파일 함수가 `ScenePipeline` 안에 private으로 있어서, 두 클래스가 같이 쓰도록 `ShaderCompiler`로 꺼냈습니다. M8부터 섀도우, 스카이박스 패스가 늘어나도 같은 모양으로 붙일 생각입니다.
 
 이 그림에서 볼 점은 `DX12Renderer`가 직접 하는 일이 거의 없다는 것입니다. M1에서는 한 파일(462줄)에 다 있었는데, 바뀌는 이유별로 나눴습니다. 스왑체인은 창 크기 때문에, `SceneViewTarget`은 패널 크기 때문에, `ScenePipeline`은 셰이더 때문에 바뀝니다. `DX12Renderer`는 이것들을 프레임 순서대로 부르기만 합니다.
 
@@ -522,6 +529,21 @@ sequenceDiagram
 
 같은 프레임 안에서 삭제하고 바로 Undo하면(`FlushDestroyed` 전) 칸이 아직 살아 있습니다. 이때 `RestoreObject`는 지울 표시만 취소합니다. 이 경우는 손으로 재현하기 어려워서 `CommandTests`에 테스트로 넣었습니다.
 
+### 3.5 Render Settings 값이 오가는 길 (M7)
+
+```mermaid
+sequenceDiagram
+    participant P as RenderSettingsPresenter
+    participant App as EditorApp
+    participant R as DX12Renderer
+
+    App->>R: SetSettings(P.GetSettings())
+    App->>R: RenderScene(scene, meshes, camera, selected)
+    App->>P: SetStats(R.GetLastStats())
+```
+
+이 그림에서 볼 점은 씬 뷰 텍스처 ID를 옮길 때와 같은 방법을 다시 썼다는 것입니다. Editor가 `IRenderer`를 알면 안 되니까, App이 값 구조체를 들고 가운데서 옮깁니다. 처음에는 Presenter에 `IRenderer`를 넘기는 게 더 간단해 보였습니다. 그런데 그러면 Editor에서 렌더러의 모든 함수를 부를 수 있게 됩니다. 그래서 값 구조체 헤더(`RenderSettings.h`) 하나만 Editor에 열었습니다.
+
 ## 4. 적용한 원칙과 패턴 자체 평가
 
 핵심 기능(F1~F5)을 끝낸 M6 시점의 평가입니다. 잘 지킨 곳만 쓰면 의미가 없을 것 같아서, 못 지킨 곳도 파일 이름과 같이 적었습니다.
@@ -575,15 +597,19 @@ Editor는 의존성 표에서 Renderer의 `Camera`만 알 수 있어서, `StatsP
 | (M3) | `ObjectId`를 Scene 모듈에 둠 (지침 2절) | Core에 둠 | Core의 `EventBus`가 이벤트에 ID를 실어야 하는데 Core는 Scene을 모름 | - |
 | (M2 시작) | `DX12Renderer.cpp` 한 파일(462줄)에 DX12 객체를 `DX12Objects` 구조체 하나로 모아 둠 | `DX12Device`, `SwapChain`, `CommandContext`, `GpuResource` 등으로 나누고 `DX12Renderer`는 조율만 함 | 메시와 오프스크린 타깃이 들어오면 1000줄 가까이 될 것 같았습니다. 바뀌는 이유가 다른 코드를 나눴습니다 | - |
 | (M2 시작) | 백버퍼 포맷을 `ImGuiLayer.cpp`에도 따로 적음 | `DX12Renderer::GetBackBufferFormat()`으로 받음 | 한쪽만 바꾸면 어긋나는 문제 (M1 리뷰 6.1) | - |
+| (M7) | Editor는 Renderer의 `Camera`만 include (의존성 표) | `RenderSettings.h`(값 구조체)도 허용 | Render Settings 패널이 렌더러와 설정 / 통계를 주고받아야 함. `IRenderer.h`는 여전히 금지. `check_includes.py`도 같이 고침 | - |
+| (M7) | 계획: 인스턴스 데이터용 `InstanceBuffer` 클래스 추가 | 기존 `FrameConstants` 업로드 버퍼에 배열로 올림 (프레임 영역 256KB → 1MB) | 인스턴스 데이터가 `ObjectConstantData`와 같은 모양이라 클래스를 늘릴 이유가 없었음 | - |
+| (M7) | 씬 깊이 텍스처를 `D32_FLOAT` + `DENY_SHADER_RESOURCE`로 만듦 | `R32_TYPELESS`로 만들고 DSV(`D32_FLOAT`), SRV(`R32_FLOAT`)를 따로 둠 | 깊이맵 보기에서 셰이더가 깊이를 읽어야 함 | - |
+| (M7) | 셰이더 컴파일이 `ScenePipeline`의 private 함수 | `ShaderCompiler.h`의 자유 함수 | `DepthViewPass`도 같이 써야 함 | - |
 
 ## 6. 프로젝트 리뷰
 
 
 ### 6.1 현재 문제점
 
-M1에서 적은 `DX12Renderer.cpp` 크기 문제와 백버퍼 포맷 중복은 M2에서 고쳤습니다(5절). 그런데 M6에서 드로우콜 세기가 들어가면서 `DX12Renderer.cpp`가 435줄로 다시 늘었습니다. `RenderScene` 안에 "그릴지 말지 거르기"가 일반 그리기와 하이라이트 두 곳에 똑같이 있어서, 이 부분을 함수로 빼면 줄어들 것 같습니다. M7에서 절두체 컬링이 들어가면 거르는 조건이 더 늘어나니 그때 같이 정리할 생각입니다.
+M1에서 적은 `DX12Renderer.cpp` 크기 문제와 백버퍼 포맷 중복은 M2에서 고쳤습니다(5절). M6에서 435줄로 다시 늘었고, M7이 끝난 지금은 605줄입니다.
 
-씬 뷰 포맷(`R8G8B8A8_UNORM`, `D32_FLOAT`)이 `Engine/Renderer/src/SceneViewTarget.cpp`와 `Engine/Renderer/src/ScenePipeline.cpp` 두 곳에 따로 적혀 있는 문제는 아직 그대로입니다. M9에서 MSAA를 넣으면 샘플 수도 두 곳이 맞아야 하니, 그 전에 `DX12Common.h`로 옮겨야 합니다.
+씬 뷰 포맷 상수가 두 파일에 따로 적혀 있던 문제와 "그릴지 거르기" 중복은 M7 시작할 때 고쳤습니다. 포맷은 `DX12Common.h` 한 곳에 있고, 거르기는 `FindDrawableObject`로 모았습니다. 대신 M7에서 컬링과 인스턴싱이 들어가면서 `Engine/Renderer/src/DX12Renderer.cpp`의 `RenderScene`이 다시 길어졌습니다. 오브젝트 고르기, 묶기, 그리기, 깊이 보기, 하이라이트가 한 함수에 있습니다. M8에서 섀도우 패스가 들어오면 "그릴 오브젝트 목록 만들기"를 따로 함수로 빼서 섀도우 패스와 같이 쓰는 게 좋겠습니다.
 
 M5에서 적은 Inspector 문제(드래그마다 값을 바로 고쳐서 Command가 수십 개 생길 문제)는 M6에서 편집 시작 / 끝을 받는 방식으로 해결했습니다.
 
@@ -596,7 +622,11 @@ M5에서 적은 Inspector 문제(드래그마다 값을 바로 고쳐서 Command
 - 픽킹은 오브젝트의 삼각형을 전부 검사합니다. 지금 도형은 삼각형이 많아야 1000개 정도라 문제가 없지만, 큰 메시를 불러오면 느려질 것입니다. (모델 임포트는 범위 밖)
 - 레이-삼각형 검사가 앞면 / 뒷면을 구분하지 않아서, 렌더링에서는 안 보이는 Plane의 뒷면(아래쪽)을 클릭해도 Plane이 선택됩니다.
 - F2 이름 바꾸기는 Shortcuts가 UI를 그린 뒤에 돌기 때문에 한 프레임 늦게 처리됩니다. 눈으로는 차이가 없어서 그대로 두었습니다.
-- Stats의 드로우콜 수는 한 프레임 전 값입니다. UI를 그린 뒤에 씬을 그리기 때문입니다.
+- Stats와 Render Settings의 통계는 한 프레임 전 값입니다. UI를 그린 뒤에 씬을 그리기 때문입니다.
+- 절두체 컬링은 평면마다 상자 모서리 하나만 검사해서, 화면 모서리 근처의 오브젝트는 실제로 안 보여도 그리는 경우가 있습니다. 보여야 할 것을 빼먹지는 않아서 그대로 두었습니다.
+- 인스턴싱 묶음을 만들 때 MeshId를 목록에서 직접 찾습니다. 도형 종류가 4개뿐이라 문제없지만 메시 종류가 많아지면 느려집니다.
+- `render_settings.ini`는 작업 폴더에 저장됩니다. Visual Studio에서 실행하느냐, exe를 직접 실행하느냐에 따라 위치가 달라질 수 있습니다(imgui.ini도 같습니다).
+- 깊이맵 보기의 흰색 거리(30)는 기본 씬과 Test Grid를 보고 정한 고정값입니다. 큰 씬에서는 대부분 흰색으로 보일 수 있습니다.
 - Inspector에서 드래그하는 도중에 Ctrl+Z를 누르면, 되돌린 뒤 놓을 때 "드래그 전 값 → 지금 값" Command가 또 기록됩니다. 드래그하면서 단축키를 누르는 경우는 거의 없을 것 같아서 막지 않았습니다. 이 동작은 직접 확인해 보지는 않았고, 코드를 보고 추정한 것입니다.
 - Redo를 Ctrl+X로 정해서, 나중에 잘라내기 / 붙여넣기를 넣게 되면 키가 겹칩니다.
 - `RestoreObject`는 세대 값을 예전 값으로 되돌립니다. Undo / Redo가 순서대로만 실행된다는 가정에 기대고 있어서, 나중에 "특정 Command만 골라서 되돌리기" 같은 기능이 생기면 이 가정이 깨집니다.
@@ -606,9 +636,9 @@ M5에서 적은 Inspector 문제(드래그마다 값을 바로 고쳐서 Command
 
 ### 6.3 개선점
 
-- 씬 뷰 컬러 / 깊이 포맷 상수를 `DX12Common.h`로 옮겨서 한 곳에서만 정합니다. (몇 줄 정도, M9 전에)
 - 기본 레이아웃이 패널 이름 문자열 대신 등록된 패널의 `GetName()`을 쓰게 합니다. 예를 들어 `AddPanel`에 "기본 위치(왼쪽, 오른쪽, 아래, 가운데)"를 같이 넘기면 레이아웃 코드가 이름을 몰라도 됩니다. (반 시간 정도)
-- `DX12Renderer::RenderScene`의 "그릴지 거르기"를 함수 하나로 뺍니다. (M7 컬링과 같이)
+- `DX12Renderer::RenderScene`에서 "그릴 오브젝트 목록 만들기(컬링 포함)"를 함수로 빼서 메인 패스와 섀도우 패스가 같이 씁니다. (M8 시작할 때)
+- 깊이맵 보기의 흰색 거리를 Render Settings에서 바꿀 수 있게 합니다. (필요해지면)
 
 ### 6.4 향후 개선 방향
 

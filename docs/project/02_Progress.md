@@ -20,7 +20,7 @@
 | F3. 오브젝트 관리 | 완료 | 5/5 | M3, M6 | 권장 기준인 Command 단위 테스트는 `tests/CommandTests.cpp`로 했습니다. 지침 표의 DuplicateObjectCommand는 CreateObjectCommand로 합쳤고, SetActiveCommand를 더했습니다. |
 | F4. 픽킹 | 완료 | 5/5 | M5 | |
 | F5. 입력 처리 | 완료 | 4/4 | M4, M6 | M6에서 단축키 표에 Undo / Redo / Duplicate를 넣었습니다. Redo는 Ctrl+Y로 넣었다가 사용해 본 뒤 Ctrl+X로 바꿨습니다. F 포커스 거리는 M5에서 월드 AABB 크기로 바꿨습니다. |
-| F6. 그래픽스 기술 | 대기 | 0/6 | M7 ~ M10 | M2가 끝난 뒤 요청으로 추가된 기능입니다. |
+| F6. 그래픽스 기술 | 진행 중 | 2/6 | M7 ~ M10 | M2가 끝난 뒤 요청으로 추가된 기능입니다. M7에서 Render Settings 패널(설정 저장 포함), 절두체 컬링, GPU 인스턴싱, 깊이맵 보기를 끝냈습니다. 통과한 기준은 컬링 수 반영과 "같은 도형 100개 = 드로우콜은 도형 종류 수"입니다. 나머지 기준은 기술이 다 들어와야 판단할 수 있어서 아직 세지 않았습니다. |
 
 ## 2. 계획 대비 실제 일정
 
@@ -93,3 +93,8 @@
 - 한 일: ICommand와 CommandHistory를 만들고, 생성 / 삭제 / 이름 / 트랜스폼 / 색 / 활성 Command를 넣었습니다. Scene에 같은 ID로 되살리는 RestoreObject를 만들고, ObjectActions 안을 Command 실행으로 바꿨습니다. Inspector는 편집 시작 / 끝을 받아서 드래그 한 번이 Undo 한 번이 되게 했습니다. Duplicate와 Ctrl+Z / Ctrl+X / Ctrl+D를 넣었습니다. 구조 검증 시나리오 3개(실린더, Stats 패널, Core + Scene 콘솔 테스트)를 실제로 해 보고 결과를 리뷰 문서 4.3절에 적었습니다. 테스트 실행 파일은 SceneTests(확인 34개)와 CommandTests(확인 32개)이고 모두 통과했습니다. Debug / Release 둘 다 경고 0개로 빌드했고, 종료할 때 D3D12 누수 보고가 없는 것을 확인했습니다.
 - 막힌 일: 처음에는 색 고르기 팝업을 껐습니다. 팝업 안에서는 위젯을 "놓았다"는 신호를 받을 수 없다고 생각했기 때문입니다. 팝업을 다시 켜 달라는 요청을 받고 ImGui 소스(`ColorEdit4` 끝부분)를 읽어 보니, 팝업 안에서도 `IsItemActive`는 맞게 나오고 `IsItemDeactivated`만 오지 않았습니다. 그래서 색 위젯만 "지난 프레임에 잡고 있었는지"를 직접 비교하는 방식으로 팝업을 되살렸습니다. Active 체크를 바꿨을 때 Objects 목록의 흐린 글씨가 갱신되지 않는 것도 이번에 발견해서, Scene::SetObjectActive가 ObjectChanged를 보내게 고쳤습니다.
 - 다음에 할 일: Render Settings 패널, 깊이맵 보기, 절두체 컬링, GPU 인스턴싱 (M7)
+
+### M7 깊이 + 컬링 + 인스턴싱
+- 한 일: 먼저 M6 리뷰에 적은 두 가지를 정리했습니다. 씬 뷰 포맷 상수를 한 곳으로 옮기고, "그릴지 거르기" 조건을 함수 하나로 모았습니다. 그다음 Render Settings 패널을 만들었습니다. 이 패널에서 Debug View, 컬링과 인스턴싱 켜기 / 끄기, 카메라 Far 거리를 바꾸고 통계를 볼 수 있습니다. 설정은 `render_settings.ini`에 저장해서 다시 켜도 남아 있습니다. Core에 Frustum을 만들고 SceneTests에 컬링 테스트 9개를 넣었습니다. 같은 MeshId끼리 묶어서 DrawIndexedInstanced 한 번으로 그리는 인스턴싱을 넣었고, 깊이 텍스처를 셰이더에서 읽어 선형 깊이로 보여 주는 DepthViewPass도 만들었습니다. 확인용으로 Create > Test Grid(오브젝트 100개)도 넣었습니다. 기본 카메라 위치에서 Test Grid를 만들고 Render Settings 통계를 읽어 보니, 오브젝트 103개 중 67개를 그리고 36개를 컬링했습니다. 드로우콜은 3개(큐브, 구, 평면 묶음)였습니다.
+- 막힌 일: 계획에서는 인스턴스 데이터용 InstanceBuffer 클래스를 새로 만들려고 했습니다. 그런데 인스턴스 하나의 데이터가 기존 오브젝트 상수와 모양이 같아서, 이미 있는 프레임 업로드 버퍼에 배열로 올리면 됐습니다. 그래서 클래스를 만들지 않았습니다. 깊이 텍스처는 처음에 `DENY_SHADER_RESOURCE`로 만들어 둔 상태였습니다. 셰이더에서 읽으려면 TYPELESS 포맷으로 바꾸고 DSV와 SRV에 포맷을 따로 줘야 한다는 걸 이번에 알았습니다. 기능 확인 뒤에 "절두체 길이도 조절하고 싶다"는 요청이 있어서 카메라 Far 슬라이더를 추가했습니다.
+- 다음에 할 일: 큐브맵 스카이박스, 섀도우맵 (M8)
