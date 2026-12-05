@@ -1,0 +1,351 @@
+#include "SkyboxPass.h"
+
+#include "DX12Device.h"
+#include "DeferredReleaseQueue.h"
+#include "DescriptorAllocator.h"
+#include "ShaderCompiler.h"
+
+#include "Core/Log.h"
+
+#include <d3dx12.h>
+
+#include <cmath>
+#include <vector>
+
+namespace le::renderer
+{
+    const wchar_t* kSkyboxShaderFileName = L"Skybox.hlsl";
+
+    // 루트 시그니처 파라미터 번호. Skybox.hlsl의 register와 맞춘다
+    const UINT kSkyRootParamConstants = 0; // b0: 이동을 뺀 view * projection (루트 상수 16개)
+    const UINT kSkyRootParamCubemap = 1;   // t0: 큐브맵 (디스크립터 테이블)
+    const UINT kSkyMatrixConstantCount = 16;
+
+    // 큐브맵 한 면의 크기(픽셀). 색이 부드럽게 바뀌기만 해서 작아도 된다
+    const uint32_t kCubemapFaceSize = 128;
+    const uint32_t kCubemapFaceCount = 6;
+
+    // 하늘 색 (0 ~ 1)
+    const float kZenithColor[3] = { 0.18f, 0.36f, 0.70f };  // 바로 위
+    const float kHorizonColor[3] = { 0.72f, 0.80f, 0.90f }; // 수평선
+    const float kGroundColor[3] = { 0.30f, 0.27f, 0.24f };  // 수평선 아래
+
+    // a와 b를 t(0 ~ 1)만큼 섞는다
+    static float Lerp(float a, float b, float t)
+    {
+        return a + (b - a) * t;
+    }
+
+    static uint8_t ToByte(float value)
+    {
+        if (value < 0.0f)
+        {
+            value = 0.0f;
+        }
+        if (value > 1.0f)
+        {
+            value = 1.0f;
+        }
+        return static_cast<uint8_t>(value * 255.0f + 0.5f);
+    }
+
+    // 큐브맵 면(face)의 픽셀 (u, v)가 가리키는 방향. u, v는 -1 ~ 1 (u는 오른쪽, v는 아래로 커진다)
+    // 면 순서와 축은 D3D 큐브맵 규칙을 따른다: +X, -X, +Y, -Y, +Z, -Z
+    static core::Vec3 GetCubemapDirection(uint32_t face, float u, float v)
+    {
+        if (face == 0)
+        {
+            return core::Vec3(1.0f, -v, -u);
+        }
+        if (face == 1)
+        {
+            return core::Vec3(-1.0f, -v, u);
+        }
+        if (face == 2)
+        {
+            return core::Vec3(u, 1.0f, v);
+        }
+        if (face == 3)
+        {
+            return core::Vec3(u, -1.0f, -v);
+        }
+        if (face == 4)
+        {
+            return core::Vec3(u, -v, 1.0f);
+        }
+        return core::Vec3(-u, -v, -1.0f);
+    }
+
+    // 방향의 높이(y)로 하늘 색을 정한다
+    static void GetSkyColor(const core::Vec3& direction, float outColor[3])
+    {
+        float height = core::Normalize(direction).y;
+        for (int c = 0; c < 3; ++c)
+        {
+            if (height >= 0.0f)
+            {
+                // 위쪽: 수평선 → 꼭대기. 제곱근을 써서 수평선 근처의 밝은 띠를 좁게 만든다
+                outColor[c] = Lerp(kHorizonColor[c], kZenithColor[c], std::sqrt(height));
+            }
+            else
+            {
+                // 아래쪽: 수평선에서 조금만 내려가도 땅색이 되게 한다
+                float t = -height * 4.0f;
+                if (t > 1.0f)
+                {
+                    t = 1.0f;
+                }
+                outColor[c] = Lerp(kHorizonColor[c], kGroundColor[c], t);
+            }
+        }
+    }
+
+    SkyboxPass::SkyboxPass(DX12Device& device, DescriptorAllocator& srvAllocator, DeferredReleaseQueue& deferredRelease)
+        : m_device(device)
+        , m_srvAllocator(srvAllocator)
+        , m_deferredRelease(deferredRelease)
+        , m_srvIndex(0)
+        , m_hasSrv(false)
+        , m_cubemapFailed(false)
+    {
+    }
+
+    bool SkyboxPass::Init(const std::wstring& shaderDirectory)
+    {
+        if (!CreateRootSignature())
+        {
+            return false;
+        }
+        if (!CreatePipelineState(shaderDirectory))
+        {
+            return false;
+        }
+        core::Log::Info("스카이박스 패스 생성 완료");
+        return true;
+    }
+
+    void SkyboxPass::Shutdown()
+    {
+        // 렌더러가 GPU를 기다린 뒤에 부르므로 바로 해제해도 된다
+        if (m_hasSrv)
+        {
+            m_srvAllocator.Free(m_srvIndex);
+            m_hasSrv = false;
+        }
+        m_cubemap.Release();
+        m_pipelineState.Reset();
+        m_rootSignature.Reset();
+    }
+
+    void SkyboxPass::Draw(ID3D12GraphicsCommandList* commandList, const core::Mat4& view, const core::Mat4& projection)
+    {
+        // 1. 큐브맵이 아직 없으면 만든다 (복사 명령이 이 커맨드 리스트에 같이 들어간다)
+        if (!m_cubemap.IsValid())
+        {
+            if (m_cubemapFailed)
+            {
+                return;
+            }
+            if (!CreateCubemap(commandList))
+            {
+                m_cubemapFailed = true;
+                return;
+            }
+        }
+
+        // 2. 카메라가 움직여도 하늘이 따라오게 뷰 행렬에서 이동(4행)을 뺀다. 회전만 남는다
+        core::Mat4 rotationOnlyView = view;
+        rotationOnlyView.m[3][0] = 0.0f;
+        rotationOnlyView.m[3][1] = 0.0f;
+        rotationOnlyView.m[3][2] = 0.0f;
+        core::Mat4 skyViewProjection = core::Mat4::Transpose(rotationOnlyView * projection);
+
+        // 3. 그리기: 정점 버퍼 없이 큐브 정점 36개 (셰이더가 SV_VertexID로 만든다)
+        commandList->SetGraphicsRootSignature(m_rootSignature.Get());
+        commandList->SetPipelineState(m_pipelineState.Get());
+        commandList->SetGraphicsRoot32BitConstants(kSkyRootParamConstants, kSkyMatrixConstantCount,
+                                                   &skyViewProjection.m[0][0], 0);
+        commandList->SetGraphicsRootDescriptorTable(kSkyRootParamCubemap, m_srvAllocator.GetGpuHandle(m_srvIndex));
+        commandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        commandList->DrawInstanced(36, 1, 0, 0);
+    }
+
+    bool SkyboxPass::CreateRootSignature()
+    {
+        // 큐브맵은 선형 필터로 읽어서 픽셀 경계가 보이지 않게 한다 (정적 샘플러 s0)
+        CD3DX12_DESCRIPTOR_RANGE cubemapRange;
+        cubemapRange.Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 0);
+
+        CD3DX12_ROOT_PARAMETER parameters[2];
+        parameters[kSkyRootParamConstants].InitAsConstants(kSkyMatrixConstantCount, 0, 0, D3D12_SHADER_VISIBILITY_VERTEX);
+        parameters[kSkyRootParamCubemap].InitAsDescriptorTable(1, &cubemapRange, D3D12_SHADER_VISIBILITY_PIXEL);
+
+        CD3DX12_STATIC_SAMPLER_DESC sampler(0, D3D12_FILTER_MIN_MAG_MIP_LINEAR,
+                                            D3D12_TEXTURE_ADDRESS_MODE_CLAMP, D3D12_TEXTURE_ADDRESS_MODE_CLAMP,
+                                            D3D12_TEXTURE_ADDRESS_MODE_CLAMP);
+        sampler.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+
+        CD3DX12_ROOT_SIGNATURE_DESC desc;
+        desc.Init(2, parameters, 1, &sampler, D3D12_ROOT_SIGNATURE_FLAG_NONE);
+
+        ComPtr<ID3DBlob> serialized;
+        ComPtr<ID3DBlob> errors;
+        HRESULT hr = D3D12SerializeRootSignature(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &serialized, &errors);
+        if (FAILED(hr))
+        {
+            if (errors != nullptr)
+            {
+                core::Log::Error("스카이박스 루트 시그니처 직렬화 실패: %s",
+                                 static_cast<const char*>(errors->GetBufferPointer()));
+            }
+            return false;
+        }
+
+        LE_HR(m_device.GetDevice()->CreateRootSignature(0, serialized->GetBufferPointer(), serialized->GetBufferSize(),
+                                                       IID_PPV_ARGS(&m_rootSignature)));
+        m_rootSignature->SetName(L"SkyboxRootSignature");
+        return true;
+    }
+
+    bool SkyboxPass::CreatePipelineState(const std::wstring& shaderDirectory)
+    {
+        // 1. 셰이더
+        std::wstring shaderPath = shaderDirectory + kSkyboxShaderFileName;
+        ComPtr<ID3DBlob> vertexShader;
+        ComPtr<ID3DBlob> pixelShader;
+        if (!CompileShaderFromFile(shaderPath, "VSSkybox", "vs_5_1", vertexShader))
+        {
+            return false;
+        }
+        if (!CompileShaderFromFile(shaderPath, "PSSkybox", "ps_5_1", pixelShader))
+        {
+            return false;
+        }
+
+        // 2. 카메라가 큐브 안에 있어서 안쪽 면을 봐야 한다. 감기 순서를 신경 쓰지 않으려고 컬링을 끈다
+        CD3DX12_RASTERIZER_DESC rasterizer(D3D12_DEFAULT);
+        rasterizer.CullMode = D3D12_CULL_MODE_NONE;
+
+        // 3. 하늘의 깊이는 셰이더에서 항상 1(가장 먼 곳)로 만든다.
+        //    LESS_EQUAL이면 아무것도 안 그려진 곳(깊이 1)에만 그려지고, 오브젝트 뒤로 숨는다. 깊이는 쓰지 않는다
+        CD3DX12_DEPTH_STENCIL_DESC depthStencil(D3D12_DEFAULT);
+        depthStencil.DepthFunc = D3D12_COMPARISON_FUNC_LESS_EQUAL;
+        depthStencil.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
+
+        D3D12_GRAPHICS_PIPELINE_STATE_DESC desc = {};
+        desc.pRootSignature = m_rootSignature.Get();
+        desc.VS = CD3DX12_SHADER_BYTECODE(vertexShader.Get());
+        desc.PS = CD3DX12_SHADER_BYTECODE(pixelShader.Get());
+        desc.InputLayout.pInputElementDescs = nullptr;
+        desc.InputLayout.NumElements = 0;
+        desc.RasterizerState = rasterizer;
+        desc.BlendState = CD3DX12_BLEND_DESC(D3D12_DEFAULT);
+        desc.DepthStencilState = depthStencil;
+        desc.SampleMask = UINT_MAX;
+        desc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+        desc.NumRenderTargets = 1;
+        desc.RTVFormats[0] = kSceneColorFormat;
+        desc.DSVFormat = kSceneDepthFormat;
+        desc.SampleDesc.Count = 1;
+
+        HRESULT hr = m_device.GetDevice()->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(&m_pipelineState));
+        if (FAILED(hr))
+        {
+            core::Log::Error("스카이박스 PSO 생성 실패 (hr = 0x%08X)", static_cast<unsigned int>(hr));
+            return false;
+        }
+        m_pipelineState->SetName(L"SkyboxPSO");
+        return true;
+    }
+
+    bool SkyboxPass::CreateCubemap(ID3D12GraphicsCommandList* commandList)
+    {
+        ID3D12Device* device = m_device.GetDevice();
+
+        // 1. 6면의 픽셀을 CPU에서 만든다 (RGBA 8비트)
+        uint32_t pixelsPerFace = kCubemapFaceSize * kCubemapFaceSize;
+        std::vector<uint8_t> pixels(static_cast<size_t>(pixelsPerFace) * kCubemapFaceCount * 4);
+        for (uint32_t face = 0; face < kCubemapFaceCount; ++face)
+        {
+            for (uint32_t y = 0; y < kCubemapFaceSize; ++y)
+            {
+                for (uint32_t x = 0; x < kCubemapFaceSize; ++x)
+                {
+                    // 픽셀 중심을 -1 ~ 1로
+                    float u = (static_cast<float>(x) + 0.5f) / static_cast<float>(kCubemapFaceSize) * 2.0f - 1.0f;
+                    float v = (static_cast<float>(y) + 0.5f) / static_cast<float>(kCubemapFaceSize) * 2.0f - 1.0f;
+                    float color[3];
+                    GetSkyColor(GetCubemapDirection(face, u, v), color);
+
+                    size_t offset = (static_cast<size_t>(face) * pixelsPerFace + y * kCubemapFaceSize + x) * 4;
+                    pixels[offset + 0] = ToByte(color[0]);
+                    pixels[offset + 1] = ToByte(color[1]);
+                    pixels[offset + 2] = ToByte(color[2]);
+                    pixels[offset + 3] = 255;
+                }
+            }
+        }
+
+        // 2. GPU 텍스처: 배열 크기 6인 2D 텍스처를 만들고, SRV에서 큐브로 본다
+        CD3DX12_RESOURCE_DESC textureDesc = CD3DX12_RESOURCE_DESC::Tex2D(DXGI_FORMAT_R8G8B8A8_UNORM, kCubemapFaceSize,
+                                                                         kCubemapFaceSize, kCubemapFaceCount, 1);
+        CD3DX12_HEAP_PROPERTIES defaultHeap(D3D12_HEAP_TYPE_DEFAULT);
+        ComPtr<ID3D12Resource> texture;
+        HRESULT hr = device->CreateCommittedResource(&defaultHeap, D3D12_HEAP_FLAG_NONE, &textureDesc,
+                                                     D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&texture));
+        if (FAILED(hr))
+        {
+            core::Log::Error("스카이박스 큐브맵 생성 실패 (hr = 0x%08X)", static_cast<unsigned int>(hr));
+            return false;
+        }
+        texture->SetName(L"SkyboxCubemap");
+
+        // 3. 업로드 버퍼. 텍스처는 줄 간격 정렬 규칙이 있어서 필요한 크기를 d3dx12 함수로 구한다
+        uint64_t uploadSize = GetRequiredIntermediateSize(texture.Get(), 0, kCubemapFaceCount);
+        CD3DX12_HEAP_PROPERTIES uploadHeap(D3D12_HEAP_TYPE_UPLOAD);
+        CD3DX12_RESOURCE_DESC uploadDesc = CD3DX12_RESOURCE_DESC::Buffer(uploadSize);
+        ComPtr<ID3D12Resource> uploadBuffer;
+        hr = device->CreateCommittedResource(&uploadHeap, D3D12_HEAP_FLAG_NONE, &uploadDesc,
+                                             D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&uploadBuffer));
+        if (FAILED(hr))
+        {
+            core::Log::Error("스카이박스 업로드 버퍼 생성 실패 (hr = 0x%08X)", static_cast<unsigned int>(hr));
+            return false;
+        }
+        uploadBuffer->SetName(L"SkyboxUploadBuffer");
+
+        // 4. 면마다 데이터 위치를 알려 주고 복사 명령을 기록한다 (UpdateSubresources가 업로드 버퍼에 쓰고 복사까지 한다)
+        D3D12_SUBRESOURCE_DATA faces[kCubemapFaceCount];
+        for (uint32_t face = 0; face < kCubemapFaceCount; ++face)
+        {
+            faces[face].pData = pixels.data() + static_cast<size_t>(face) * pixelsPerFace * 4;
+            faces[face].RowPitch = static_cast<LONG_PTR>(kCubemapFaceSize) * 4;
+            faces[face].SlicePitch = static_cast<LONG_PTR>(pixelsPerFace) * 4;
+        }
+        UpdateSubresources(commandList, texture.Get(), uploadBuffer.Get(), 0, 0, kCubemapFaceCount, faces);
+
+        m_cubemap.Attach(texture.Get(), D3D12_RESOURCE_STATE_COPY_DEST);
+        m_cubemap.Transition(commandList, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+
+        // 5. 업로드 버퍼는 복사가 GPU에서 끝난 뒤에 지운다
+        uint64_t fenceValue = m_device.GetLastSignaledValue() + 1;
+        m_deferredRelease.ReleaseResource(uploadBuffer.Get(), fenceValue);
+
+        // 6. 큐브 SRV
+        if (!m_srvAllocator.Allocate(m_srvIndex))
+        {
+            core::Log::Error("스카이박스 SRV 슬롯이 없습니다");
+            return false;
+        }
+        m_hasSrv = true;
+        D3D12_SHADER_RESOURCE_VIEW_DESC srvDesc = {};
+        srvDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        srvDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURECUBE;
+        srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+        srvDesc.TextureCube.MipLevels = 1;
+        device->CreateShaderResourceView(m_cubemap.Get(), &srvDesc, m_srvAllocator.GetCpuHandle(m_srvIndex));
+
+        core::Log::Info("스카이박스 큐브맵 생성: 면 %u x %u, 6면", kCubemapFaceSize, kCubemapFaceSize);
+        return true;
+    }
+}

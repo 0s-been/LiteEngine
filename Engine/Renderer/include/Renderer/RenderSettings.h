@@ -20,6 +20,7 @@ namespace le::renderer
         DebugView debugView = DebugView::Final;
         bool frustumCulling = true;
         bool instancing = true;
+        bool skybox = true;          // 큐브맵 하늘 (끄면 단색 배경)
     };
 
     // 마지막 RenderScene의 통계

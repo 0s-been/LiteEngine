@@ -99,6 +99,12 @@ namespace le::editor
         SaveSettings();
     }
 
+    void RenderSettingsPresenter::OnSkyboxChanged(bool enabled)
+    {
+        m_settings.skybox = enabled;
+        SaveSettings();
+    }
+
     void RenderSettingsPresenter::OnResetClicked()
     {
         m_settings = renderer::RenderSettings();

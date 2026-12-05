@@ -36,6 +36,7 @@ namespace le::editor
         void OnDebugViewChanged(int index);
         void OnFrustumCullingChanged(bool enabled);
         void OnInstancingChanged(bool enabled);
+        void OnSkyboxChanged(bool enabled);
         // 슬라이더를 드래그하는 동안은 값만 바꾸고, 놓을 때(OnFarPlaneEditFinished) 저장한다 (매 프레임 파일 쓰기 방지)
         void OnFarPlaneChanged(float farPlane);
         void OnFarPlaneEditFinished();

@@ -10,6 +10,7 @@
 #include "SceneDrawing.h"
 #include "ScenePipeline.h"
 #include "SceneViewTarget.h"
+#include "SkyboxPass.h"
 #include "ShaderConstants.h"
 #include "SwapChain.h"
 
@@ -115,6 +116,11 @@ namespace le::renderer
         {
             return false;
         }
+        m_skyboxPass = std::make_unique<SkyboxPass>(*m_device, *m_srvAllocator, *m_deferredRelease);
+        if (!m_skyboxPass->Init(shaderDirectory))
+        {
+            return false;
+        }
         m_meshCache = std::make_unique<MeshBufferCache>(*m_device, *m_deferredRelease);
 
         m_frameIndex = m_swapChain->GetCurrentBackBufferIndex();
@@ -144,6 +150,11 @@ namespace le::renderer
             m_meshCache->Shutdown();
         }
         m_meshCache.reset();
+        if (m_skyboxPass != nullptr)
+        {
+            m_skyboxPass->Shutdown();
+        }
+        m_skyboxPass.reset();
         if (m_depthViewPass != nullptr)
         {
             m_depthViewPass->Shutdown();
@@ -249,7 +260,13 @@ namespace le::renderer
         DrawObjectList(commandList, *m_pipeline, ScenePipelineKind::Lit, ScenePipelineKind::LitInstanced, frameAddress,
                        *m_meshCache, *m_frameConstants, meshes, visibleObjects, m_settings.instancing, m_stats);
 
-        // 3-3. 깊이맵 보기: 방금 그린 깊이를 읽어서 컬러를 흑백 깊이 화면으로 덮어쓴다
+        // 3-3. 스카이박스: 오브젝트 뒤(깊이가 1로 남은 곳)에만 하늘을 그린다
+        if (m_settings.skybox)
+        {
+            m_skyboxPass->Draw(commandList, camera.view, projection);
+        }
+
+        // 3-4. 깊이맵 보기: 방금 그린 깊이를 읽어서 컬러를 흑백 깊이 화면으로 덮어쓴다
         //      하이라이트는 그다음에 그려서 깊이 화면에서도 무엇을 골랐는지 보이게 한다
         if (m_settings.debugView == DebugView::Depth)
         {

@@ -19,6 +19,7 @@ namespace le::renderer
     class DX12Device;
     class DeferredReleaseQueue;
     class DepthViewPass;
+    class SkyboxPass;
     class DescriptorAllocator;
     class FrameConstants;
     class MeshBufferCache;
@@ -86,6 +87,7 @@ namespace le::renderer
         std::unique_ptr<FrameConstants> m_frameConstants;
         std::unique_ptr<ScenePipeline> m_pipeline;
         std::unique_ptr<DepthViewPass> m_depthViewPass;
+        std::unique_ptr<SkyboxPass> m_skyboxPass;
         std::unique_ptr<MeshBufferCache> m_meshCache;
 
         uint32_t m_frameIndex;

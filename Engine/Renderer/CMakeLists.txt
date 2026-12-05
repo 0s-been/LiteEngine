@@ -26,6 +26,8 @@ add_library(Renderer STATIC
     src/GpuResource.cpp
     src/MeshBufferCache.h
     src/MeshBufferCache.cpp
+    src/SkyboxPass.h
+    src/SkyboxPass.cpp
     src/SceneDrawing.h
     src/SceneDrawing.cpp
     src/ScenePipeline.h

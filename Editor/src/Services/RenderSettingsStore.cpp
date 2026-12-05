@@ -70,6 +70,10 @@ namespace le::editor
             {
                 outSettings.instancing = ParseBool(value, outSettings.instancing);
             }
+            else if (key == "skybox")
+            {
+                outSettings.skybox = ParseBool(value, outSettings.skybox);
+            }
             else if (key == "cameraFarPlane")
             {
                 // 숫자가 아니면 atof가 0을 돌려준다. 0 이하는 무시하고 범위는 EditorCamera가 자른다
@@ -95,6 +99,7 @@ namespace le::editor
         file << "debugView=" << kDebugViewKeys[static_cast<int>(settings.debugView)] << "\n";
         file << "frustumCulling=" << (settings.frustumCulling ? 1 : 0) << "\n";
         file << "instancing=" << (settings.instancing ? 1 : 0) << "\n";
+        file << "skybox=" << (settings.skybox ? 1 : 0) << "\n";
         file << "cameraFarPlane=" << cameraFarPlane << "\n";
     }
 }

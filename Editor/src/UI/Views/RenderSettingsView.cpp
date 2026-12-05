@@ -55,7 +55,15 @@ namespace le::editor
             m_presenter.OnFarPlaneEditFinished();
         }
 
-        // 3. 최적화 기술
+        // 3. 환경
+        ImGui::SeparatorText("Environment");
+        bool skybox = settings.skybox;
+        if (ImGui::Checkbox("Skybox", &skybox))
+        {
+            m_presenter.OnSkyboxChanged(skybox);
+        }
+
+        // 4. 최적화 기술
         ImGui::SeparatorText("Optimization");
         bool frustumCulling = settings.frustumCulling;
         if (ImGui::Checkbox("Frustum Culling", &frustumCulling))
@@ -68,7 +76,7 @@ namespace le::editor
             m_presenter.OnInstancingChanged(instancing);
         }
 
-        // 4. 통계 (지난 프레임 값)
+        // 5. 통계 (지난 프레임 값)
         ImGui::SeparatorText("Stats");
         const renderer::RenderStats& stats = m_presenter.GetStats();
         ImGui::Text("Objects     %u (drawn %u / culled %u)", stats.totalObjects, stats.drawnObjects, stats.culledObjects);
