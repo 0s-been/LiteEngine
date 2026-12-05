@@ -345,7 +345,7 @@ sequenceDiagram
 
 ### 3.6 그래픽스 기술
 
-M6까지 만든 핵심 기능 위에 그래픽스 기술을 하나씩 얹고 있습니다. 기술마다 켜고 끄면서 차이를 볼 수 있게 하는 것이 목표입니다. M8까지 Render Settings 패널, 절두체 컬링, GPU 인스턴싱, 깊이맵 보기, 큐브맵 스카이박스, 섀도우맵을 넣었습니다. SSAO와 MSAA(M9), 노멀맵과 PBR(M10)은 해당 마일스톤에서 이 절에 더할 예정입니다.
+M6까지 만든 핵심 기능 위에 그래픽스 기술을 하나씩 얹고 있습니다. 기술마다 켜고 끄면서 차이를 볼 수 있게 하는 것이 목표입니다. M9까지 Render Settings 패널, 절두체 컬링, GPU 인스턴싱, 깊이맵 보기, 큐브맵 스카이박스, 섀도우맵, SSAO, MSAA를 넣었습니다. 노멀맵과 PBR(M10)은 해당 마일스톤에서 이 절에 더할 예정입니다.
 
 #### 동작 방식
 
@@ -363,6 +363,12 @@ GPU 인스턴싱은 같은 메시를 쓰는 오브젝트들을 한 번에 그리
 
 그림자에는 조절할 값이 두 개 있습니다. Depth Bias는 비교하기 전에 내 깊이에서 빼는 작은 값입니다. 0이면 면이 자기 자신에게 가려져서 줄무늬(shadow acne)가 생기고, 너무 크면 그림자가 물체에서 떨어져 보입니다(peter-panning). Soft Shadows(PCF 3x3)는 주변 텍셀 9개를 비교해서 평균을 내는 방법으로, 그림자 경계의 계단을 부드럽게 만듭니다. 빛 방향은 Yaw(수평 방향)와 Pitch(높이)로 바꿀 수 있습니다. Debug View > Shadow Map을 고르면 빛에서 본 깊이를 씬 뷰 가운데 정사각형에 보여 줍니다.
 
+노멀 + 깊이 프리패스는 메인 패스 전에 화면에 보이는 오브젝트의 뷰 공간 노멀과 깊이를 텍스처 두 장에 따로 그리는 단계입니다. SSAO와 디버그 화면(Depth, Normal)이 이 텍스처를 읽습니다. MSAA를 켜도 이 텍스처는 항상 1x라서 셰이더가 바로 읽을 수 있습니다. SSAO가 꺼져 있고 이 텍스처를 보여 주는 디버그 화면도 아니면 그리지 않습니다.
+
+SSAO(Screen Space Ambient Occlusion)는 구석이나 물체가 바닥에 닿는 곳처럼 주변이 막힌 곳을 어둡게 만드는 기술입니다. 픽셀마다 노멀 쪽 반구 안에 점 16개를 찍고, 각 점을 화면에 투영해서 그 자리에 보이는 표면이 점보다 카메라에 가까우면 "가려졌다"고 셉니다. 가려진 비율이 높을수록 AO가 어두워집니다. 점 16개만 쓰면 줄무늬가 생겨서 4x4 노이즈로 픽셀마다 반구를 돌리고, 그 얼룩은 4x4 평균 블러로 지웁니다. 결과는 ambient(간접광 대신 쓰는 고정 밝기)에만 곱하고 직접광에는 곱하지 않습니다. Radius는 반구 크기, Intensity는 진하기입니다. 화면에 보이는 깊이만 쓰기 때문에 화면 밖이나 다른 물체 뒤에 있는 물체의 영향은 들어가지 않습니다.
+
+MSAA(Multi-Sample Anti-Aliasing)는 픽셀 하나에 샘플을 4개씩 두고 그린 뒤, 마지막에 평균을 내서(resolve) 가장자리의 계단을 부드럽게 만드는 방법입니다. 켜면 4x 컬러 / 깊이 텍스처에 그리고, 스카이박스, 디버그 화면, 하이라이트까지 그린 다음 Scene 패널이 보여 주는 1x 텍스처로 resolve 합니다. 삼각형 가장자리에만 효과가 있고, 그림자 경계처럼 셰이더에서 정해지는 계단에는 효과가 없습니다.
+
 #### 사용자 조작 흐름
 
 1. 아래쪽 Render Settings 탭을 엽니다. (안 보이면 Window > Reset Layout)
@@ -372,7 +378,9 @@ GPU 인스턴싱은 같은 메시를 쓰는 오브젝트들을 한 번에 그리
 5. Debug View를 Depth로 바꾸면 깊이 화면이 나옵니다.
 6. Light의 Yaw / Pitch를 움직이면 그림자가 돌고 길이가 바뀝니다. Depth Bias를 0으로 내리면 acne를 볼 수 있습니다.
 7. Debug View를 Shadow Map으로 바꾸면 빛에서 본 깊이가 나옵니다.
-8. Reset to Default로 처음 설정으로 돌아갑니다. 설정은 껐다 켜도 남아 있습니다.
+8. MSAA 4x를 껐다 켜면서 가장자리 계단을 비교합니다.
+9. SSAO를 켜고 Debug View > SSAO에서 AO만 봅니다. Radius / Intensity로 범위와 진하기를 바꿉니다. Debug View > Normal은 뷰 공간 노멀을 색으로 보여 줍니다.
+10. Reset to Default로 처음 설정으로 돌아갑니다. 설정은 껐다 켜도 남아 있습니다.
 
 #### 주요 모듈
 
@@ -381,11 +389,15 @@ GPU 인스턴싱은 같은 메시를 쓰는 오브젝트들을 한 번에 그리
 | `RenderSettings`, `RenderStats` | Renderer (공개, 값 구조체) | 에디터와 렌더러가 주고받는 값. DX12 타입 없음 |
 | `Frustum`, `IsAABBInFrustum` | Core | 평면 6개 뽑기, 상자 판정 |
 | `DX12Renderer` | Renderer (내부) | 패스 순서 정하기, 컬링, 통계 세기 |
-| `DepthViewPass` | Renderer (내부) | 깊이 텍스처 → 흑백 화면 (씬 깊이, 섀도우맵) |
+| `DebugViewPass` | Renderer (내부) | 디버그 화면 (깊이, 섀도우맵, 노멀, SSAO) |
+| `RenderTexture` | Renderer (내부) | 씬 뷰 크기를 따라가는 텍스처 + RTV/DSV + SRV |
+| `NormalDepthPass` | Renderer (내부) | 프리패스 노멀 / 깊이 텍스처, 그리기 전후 상태 전환 |
+| `SsaoPass` | Renderer (내부) | 샘플 커널, 노이즈, SSAO / 블러 PSO, AO 텍스처 두 장 |
+| `SceneViewTarget` | Renderer (내부) | 씬 뷰 1x / 4x 텍스처, MSAA resolve |
 | `SceneDrawing` | Renderer (내부) | 오브젝트 모으기, MeshId 묶기, 목록 그리기, 빛 행렬 계산 (메인 / 섀도우 패스가 같이 씀) |
 | `SkyboxPass` | Renderer (내부) | 큐브맵 만들기, 하늘 그리기 |
 | `ShadowMapPass` | Renderer (내부) | 섀도우맵 텍스처, 그리기 전후 상태 전환 |
-| `ScenePipeline` | Renderer (내부) | 메시 PSO 5개 (Lit, 인스턴싱, 하이라이트, 섀도우 깊이 2개) |
+| `ScenePipeline` | Renderer (내부) | 메시 PSO 10개 (Lit, 인스턴싱, 하이라이트 x 1x / 4x, 섀도우 깊이 2개, 프리패스 2개) |
 | `ShaderCompiler` | Renderer (내부) | HLSL 컴파일 (파이프라인과 패스가 같이 씀) |
 | `RenderSettingsPresenter` / `RenderSettingsView` | Editor/UI | 패널 |
 | `RenderSettingsStore` | Editor/Services | `render_settings.ini` 읽기 / 쓰기 |
@@ -405,7 +417,7 @@ sequenceDiagram
     P->>St: Save(settings, far)
     App->>R: SetSettings(P.GetSettings())
     App->>R: RenderScene(...)
-    Note over R: 1. 그릴 오브젝트 고르기 (컬링)<br/>2. 섀도우 패스 (컬링 전 목록)<br/>3. 메인 패스 (인스턴싱이면 MeshId별로 묶기)<br/>4. 스카이박스 / 디버그 화면 / 하이라이트
+    Note over R: 1. 그릴 오브젝트 고르기 (컬링)<br/>2. 섀도우 패스 (컬링 전 목록)<br/>3. 프리패스 + SSAO (필요할 때)<br/>4. 메인 패스 (1x / 4x, 인스턴싱이면 MeshId별로 묶기)<br/>5. 스카이박스 / 디버그 화면 / 하이라이트 / resolve
     App->>P: SetStats(R.GetLastStats())
     V->>P: GetStats() 다음 프레임에 표시
 ```
