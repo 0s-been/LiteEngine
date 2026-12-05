@@ -345,7 +345,7 @@ sequenceDiagram
 
 ### 3.6 그래픽스 기술
 
-M6까지 만든 핵심 기능 위에 그래픽스 기술을 하나씩 얹고 있습니다. 기술마다 켜고 끄면서 차이를 볼 수 있게 하는 것이 목표입니다. M10까지 Render Settings 패널, 절두체 컬링, GPU 인스턴싱, 깊이맵 보기, 큐브맵 스카이박스, 섀도우맵, SSAO, MSAA, PBR, 노멀맵을 넣었습니다. M11에서는 HDR, 톤 매핑, 감마 보정을, M12에서는 IBL을, M13에서는 FXAA와 CSM을, M14에서는 알베도 텍스처와 시차 매핑을, M15에서는 알파 블렌딩을 넣었습니다.
+M6까지 만든 핵심 기능 위에 그래픽스 기술을 하나씩 얹고 있습니다. 기술마다 켜고 끄면서 차이를 볼 수 있게 하는 것이 목표입니다. M10까지 Render Settings 패널, 절두체 컬링, GPU 인스턴싱, 깊이맵 보기, 큐브맵 스카이박스, 섀도우맵, SSAO, MSAA, PBR, 노멀맵을 넣었습니다. M11에서는 HDR, 톤 매핑, 감마 보정을, M12에서는 IBL을, M13에서는 FXAA와 CSM을, M14에서는 알베도 텍스처와 시차 매핑을, M15에서는 알파 블렌딩을, M16에서는 GPU 컬링을 넣었습니다.
 
 #### 동작 방식
 
@@ -393,6 +393,15 @@ HDR(High Dynamic Range)은 씬을 8비트(0~1) 대신 float 텍스처에 그려�
 
 알파 블렌딩(반투명)은 M15에서 넣었습니다. Inspector > Material > Opacity(Base Color의 알파)가 1보다 작으면 반투명으로 그립니다. 반투명은 "이미 그려진 색" 위에 내 색을 알파 비율로 섞는 방식이라(내 색 x 알파 + 뒤 색 x (1 - 알파)) 그리는 순서가 중요합니다. 그래서 불투명 오브젝트와 하늘을 먼저 다 그리고, 반투명 오브젝트는 카메라에서 먼 것부터 가까운 것 순서로 하나씩 그립니다(순서가 깨지면 앞의 판을 통해 뒤의 판이 안 보입니다). 반투명은 깊이를 검사만 하고 쓰지 않아서, 불투명 물체 뒤에 있으면 가려지고 다른 반투명 물체는 가리지 않습니다. 순서가 필요해서 인스턴싱으로 묶지 않습니다. 반투명 물체는 그림자를 드리우지 않고, SSAO도 받지 않습니다. Transparency > Alpha Blending을 끄면 알파를 무시하고 불투명으로 그립니다.
 
+GPU 컬링은 M16에서 넣었습니다. 지금까지의 절두체 컬링은 CPU가 오브젝트마다 상자를 절두체와 비교해서 "그릴 목록"을 만들고, 그 목록으로 드로우콜을 기록했습니다. GPU 컬링은 이 비교를 GPU가 합니다. 순서는 이렇습니다.
+
+1. CPU는 컬링하지 않고 불투명 오브젝트 전부를 인스턴싱 묶음으로 나눠서 올립니다. 인스턴스마다 메시의 로컬 상자와 묶음 번호도 같이 올립니다.
+2. 컴퓨트 셰이더 하나가 묶음마다 "그리기 인자"(인덱스 수, 인스턴스 수 = 0)를 초기화합니다.
+3. 컴퓨트 셰이더가 인스턴스 하나에 스레드 하나씩 돌면서, 월드 상자를 만들어 절두체 평면 6개와 비교합니다. 보이면 자기 묶음의 인스턴스 수를 1 늘리고(`InterlockedAdd`. 스레드 여러 개가 동시에 늘려도 값이 섞이지 않게), 늘리기 전 값을 자리 번호로 받아 결과 배열의 그 자리에 자기 데이터를 복사합니다.
+4. 그릴 때는 `DrawIndexedInstanced(인덱스 수, 인스턴스 수, ...)` 대신 `ExecuteIndirect`를 씁니다. 인자를 CPU가 넘기지 않고 GPU 버퍼(3번에서 채운 것)에서 읽으라는 명령입니다. CPU는 "몇 개가 보였는지" 모르는 채로 명령을 기록하고, 실제 개수는 GPU가 그릴 때 정해집니다.
+
+이렇게 하는 이유는 오브젝트가 아주 많을 때 CPU가 하나씩 비교하는 시간을 GPU의 수많은 스레드로 옮기기 위해서입니다. 이 프로젝트는 오브젝트가 많아야 수백 개라서 실제로 빨라지지는 않고, 구조를 직접 만들어 보는 것이 목적입니다. 그리고 GPU 결과를 CPU가 바로 읽을 수 없어서(GPU는 CPU보다 1 ~ 2프레임 늦게 돈다), Stats의 drawn / culled 수는 결과를 읽기용 버퍼에 복사해 두었다가 같은 프레임 버퍼가 다시 돌아왔을 때 읽은 2프레임 전 값입니다. 섀도우 패스(빛 절두체가 따로 있음)와 반투명(정렬이 필요함)은 지금처럼 CPU 경로로 그립니다. Optimization > GPU Culling은 Frustum Culling과 GPU Instancing이 둘 다 켜져 있어야 동작합니다.
+
 #### 사용자 조작 흐름
 
 1. 아래쪽 Render Settings 탭을 엽니다. (안 보이면 Window > Reset Layout)
@@ -407,8 +416,9 @@ HDR(High Dynamic Range)은 씬을 8비트(0~1) 대신 float 텍스처에 그려�
 10. Create > Material Test (5x5)를 누르면 구 25개가 생깁니다. 가로로 갈수록 Metallic, 안쪽으로 갈수록 Roughness가 커집니다. Light > PBR 체크로 Lambert와 비교합니다. Environment > IBL을 켜고 끄면 금속 구에 하늘이 비치는지 볼 수 있고, IBL Intensity로 간접광 세기를 바꿉니다.
 11. 오브젝트를 골라 Inspector > Material에서 Normal Map을 고르고, Light > Normal Mapping 체크로 켜고 끄며 비교합니다. Create > Texture Test를 누르면 세 가지 무늬(알베도 + 노멀맵)를 붙인 큐브와 바닥 조각이 생깁니다. Light > Parallax Mapping을 껐다 켜고 Height Scale을 바꾸면서, 카메라를 낮춰 비스듬히 보면 차이가 잘 보입니다.
 12. Create > Transparency Test를 누르면 색이 다른 반투명 판 3장이 생깁니다. 카메라를 돌려 보면 판끼리 겹친 곳에서 색이 섞이고 뒤의 오브젝트가 비칩니다. 오브젝트의 Opacity를 낮추면 반투명이 됩니다.
-13. Image 구역에서 Tone Mapping (ACES), Gamma Correction (sRGB)을 껐다 켜며 비교합니다. 둘 다 끄면 M10까지의 화면입니다. Exposure를 +3까지 올려 보면, 톤 매핑이 켜져 있을 때는 밝은 곳이 부드럽게 눌리고 꺼져 있을 때는 하얗게 뭉칩니다.
-14. Reset to Default로 처음 설정으로 돌아갑니다. 설정은 껐다 켜도 남아 있습니다.
+13. Create > Test Grid를 만들고 Optimization > GPU Culling을 켜고 끄며 화면이 같은지, Stats의 drawn / culled 수가 같은지 봅니다.
+14. Image 구역에서 Tone Mapping (ACES), Gamma Correction (sRGB)을 껐다 켜며 비교합니다. 둘 다 끄면 M10까지의 화면입니다. Exposure를 +3까지 올려 보면, 톤 매핑이 켜져 있을 때는 밝은 곳이 부드럽게 눌리고 꺼져 있을 때는 하얗게 뭉칩니다.
+15. Reset to Default로 처음 설정으로 돌아갑니다. 설정은 껐다 켜도 남아 있습니다.
 
 #### 주요 모듈
 
@@ -434,7 +444,8 @@ HDR(High Dynamic Range)은 씬을 8비트(0~1) 대신 float 텍스처에 그려�
 | `IblPass` | Renderer (내부) | 컴퓨트 셰이더로 BRDF LUT, irradiance, prefiltered 큐브맵을 한 번 계산 |
 | `ShadowMapPass` | Renderer (내부) | 섀도우맵 텍스처 배열(구간마다 한 장), 그리기 전후 상태 전환 |
 | `ShadowCascades` | Renderer (내부, 함수) | CSM 구간 나누기, 구간별 빛 행렬, 텍셀 스냅 (CPU 계산만) |
-| `ScenePipeline` | Renderer (내부) | 메시 PSO 10개 (Lit, 인스턴싱, 하이라이트 x 1x / 4x, 섀도우 깊이 2개, 프리패스 2개) |
+| `ScenePipeline` | Renderer (내부) | 메시 PSO 12개 (Lit, 인스턴싱, 하이라이트, 반투명 x 1x / 4x, 섀도우 깊이 2개, 프리패스 2개) |
+| `GpuCullingPass` | Renderer (내부) | 컴퓨트 셰이더로 절두체 컬링, 결과 인스턴스 배열과 그리기 인자 버퍼, `ExecuteIndirect`, 통계용 읽기 버퍼 |
 | `ShaderCompiler` | Renderer (내부) | HLSL 컴파일 (파이프라인과 패스가 같이 씀) |
 | `RenderSettingsPresenter` / `RenderSettingsView` | Editor/UI | 패널 |
 | `RenderSettingsStore` | Editor/Services | `render_settings.ini` 읽기 / 쓰기 |

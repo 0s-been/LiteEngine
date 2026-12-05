@@ -245,6 +245,11 @@ classDiagram
         +BeginInput() / EndInput()
         +Draw()
     }
+    class GpuCullingPass {
+        +Cull(batches, indexCounts, bounds, frustum)
+        +DrawBatch(batchIndex)
+        +ReadVisibleCount(frameIndex)
+    }
     class SkyboxPass {
         +Draw(view, projection, msaa, gamma)
     }
@@ -258,8 +263,9 @@ classDiagram
     class FrameContext {
         <<struct>>
         projection, viewProjection, frustum
-        drawableObjects, visibleObjects
-        lightViewProjection, frameAddress
+        drawableObjects, visibleObjects, transparentObjects
+        gpuCulling, gpuBatches
+        shadowCascades, frameAddress
     }
     class MeshBufferCache {
         +GetOrCreate(MeshId) MeshGpuBuffers*
@@ -286,6 +292,8 @@ classDiagram
     SkyboxPass --> DeferredReleaseQueue : 업로드 버퍼
     DX12Renderer *-- IblPass
     DX12Renderer *-- FxaaPass
+    DX12Renderer *-- GpuCullingPass
+    GpuCullingPass --> DeferredReleaseQueue : 키울 때 이전 버퍼
     FxaaPass *-- RenderTexture
     DX12Renderer ..> ShadowCascades : PrepareFrame에서 계산
     FrameContext *-- ShadowCascades
@@ -315,6 +323,22 @@ M13에서는 `FxaaPass`와 `ShadowCascades`가 생겼습니다. `FxaaPass`는 �
 M14에서는 새 클래스를 만들지 않고 기존 구조를 넓혔습니다. 알베도는 노멀맵과 같은 방식입니다. Scene은 `AlbedoMap` 번호와 이름만 알고, 번호 → 파일은 `TextureCache`가 정합니다. 시차 매핑에 쓰는 높이맵은 따로 고르게 하지 않고 노멀맵 알파 채널에 넣었습니다. 높이와 노멀은 항상 같은 무늬여야 하는데, 따로 고르게 하면 어긋난 조합이 생길 수 있어서 한 파일로 묶었습니다. 반대로 알베도는 노멀맵과 따로 고르게 했습니다. 색과 요철은 서로 다른 성질이라 "벽돌 요철 + 단색"도 의미가 있기 때문입니다.
 
 M15도 새 클래스 없이 `RenderMainPass` 안의 단계를 하나 늘렸습니다. 반투명은 셰이더가 메인 패스와 같고 블렌딩과 깊이 쓰기만 달라서 `ScenePipeline`에 PSO 종류(`Transparent`)를 하나 더했습니다. 어떤 오브젝트가 반투명인지는 `PrepareFrame`이 목록을 나눌 때 한 번만 정하고(`IsTransparentObject`), 뒤 단계들은 `FrameContext`의 목록(`drawableObjects`, `visibleObjects`, `transparentObjects`)만 봅니다. 그래서 섀도우 패스와 프리패스는 고치지 않아도 반투명이 빠집니다.
+
+M16에서는 `GpuCullingPass`가 생겼습니다. 컴퓨트 루트 시그니처와 PSO 두 개, 결과 버퍼, 커맨드 시그니처(`ExecuteIndirect`가 버퍼를 어떻게 읽을지)를 한곳에 모았습니다. 프레임 순서에는 섀도우 패스와 프리패스 사이에 `RunGpuCulling` 단계를 넣었습니다. 프리패스와 메인 패스가 같은 카메라 절두체를 쓰니까 컬링은 한 번만 하고, 두 패스는 `FrameContext.gpuCulling`을 보고 `DrawObjectList` 대신 `DrawGpuCulledBatches`로 그립니다. 그래서 CPU 경로와 GPU 경로가 "그릴 목록을 누가 정하느냐"만 다르고, PSO(인스턴싱 버전)와 셰이더는 똑같습니다. 컴퓨트 셰이더가 결과를 인스턴싱 정점 셰이더가 읽던 배열 모양(`ObjectConstantData`) 그대로 쓰기 때문에 `Mesh.hlsl`은 고치지 않았습니다. 묶음마다 결과 배열의 시작 위치를 t0 주소로 넘겨서, 셰이더는 지금처럼 `instances[SV_InstanceID]`로 읽습니다.
+
+```mermaid
+sequenceDiagram
+    participant CPU as DX12Renderer (CPU)
+    participant CS as GpuCulling.hlsl (컴퓨트)
+    participant GPU as 프리패스 / 메인 패스
+    CPU->>CPU: 불투명 전부를 묶음으로 (컬링 안 함)
+    CPU->>CS: 인스턴스, 로컬 상자, 인자 초기값 업로드
+    CS->>CS: CSResetArgs (인스턴스 수 = 0)
+    CS->>CS: CSCull (보이면 InterlockedAdd, 결과 배열에 복사)
+    CS-->>GPU: 결과 배열 (t0), 그리기 인자 버퍼
+    CPU->>GPU: 묶음마다 ExecuteIndirect (개수는 GPU 버퍼에서)
+    CS-->>CPU: 그리기 인자 복사본 (2프레임 뒤에 통계로 읽음)
+```
 
 이 그림에서 볼 점은 `DX12Renderer`가 직접 하는 일이 거의 없다는 것입니다. M1에서는 한 파일(462줄)에 다 있었는데, 바뀌는 이유별로 나눴습니다. 스왑체인은 창 크기 때문에, `SceneViewTarget`은 패널 크기 때문에, `ScenePipeline`은 셰이더 때문에 바뀝니다. `DX12Renderer`는 이것들을 프레임 순서대로 부르기만 합니다.
 
@@ -718,6 +742,9 @@ Editor는 의존성 표에서 Renderer의 `Camera`만 알 수 있어서, `StatsP
 | (M15) | `drawableObjects`, `visibleObjects` = 모든 오브젝트 | 불투명만. 반투명은 `transparentObjects`(먼 것부터) | 반투명은 그림자 / SSAO에서 빼고 따로 정렬해 그린다 | - |
 | (M15) | 메인 패스: 오브젝트 → 하늘 → 디버그 → 하이라이트 | 불투명 → 하늘 → 반투명 → 디버그 → 하이라이트 | 블렌딩은 뒤의 색이 다 그려진 뒤여야 한다 | - |
 | (M15) | 메인 패스용 프레임 상수 1벌 | 반투명용 1벌 더 (SSAO만 끔) | AO 텍스처에는 반투명 물체 뒤의 가림이 들어 있다 | - |
+| (M16) | 그릴 목록은 항상 CPU가 컬링해서 정함 | GPU 컬링을 켜면 불투명은 CPU 컬링 없이 전부 넘기고 컴퓨트 셰이더가 고름 | GPU 컬링 | - |
+| (M16) | 프레임 순서: 섀도우 → 프리패스 | 섀도우 → GPU 컬링 → 프리패스 | 프리패스도 컬링 결과로 그린다 | - |
+| (M16) | `BindSurfaceTextures`는 SceneDrawing 안의 static 함수 | 헤더에 선언 (GPU 컬링 그리기도 씀) | 같은 바인딩을 두 곳에서 써서 | - |
 
 ## 6. 프로젝트 리뷰
 
@@ -768,6 +795,9 @@ M5에서 적은 Inspector 문제(드래그마다 값을 바로 고쳐서 Command
 - 반투명 정렬은 오브젝트 위치(중심)까지 거리 기준이라, 큰 물체가 겹치거나 서로 관통하면 순서가 틀려 보일 수 있습니다. 물체 하나 안에서도 면 순서를 정렬하지 않아서, 뒷면 컬링 때문에 반투명 큐브의 안쪽 면은 보이지 않습니다.
 - 반투명 물체는 그림자를 드리우지 않습니다. 진짜 유리처럼 옅은 그림자를 만들려면 섀도우맵에 알파를 담는 다른 방법이 필요합니다.
 - 반투명 물체는 마우스 픽킹과 선택 하이라이트는 불투명과 똑같이 됩니다.
+- GPU 컬링은 카메라 절두체에만 씁니다. CSM 구간마다의 빛 절두체 컬링은 CPU 그대로입니다. 오브젝트가 수백 개라 실제로는 CPU 컬링보다 빠르지 않습니다(업로드 양은 오히려 늘어납니다).
+- GPU 컬링을 켜면 Stats의 drawn / culled는 2프레임 전 값이고, 드로우콜 수는 보인 인스턴스가 0개인 묶음도 셉니다(`ExecuteIndirect` 명령은 기록되니까).
+- GPU 컬링 결과 버퍼는 한 벌이라서, 다음 프레임 컴퓨트가 같은 버퍼를 덮어씁니다. 같은 큐에서 순서대로 실행돼서 괜찮지만, 나중에 컴퓨트 큐를 따로 쓰게 되면 프레임마다 버퍼를 나눠야 합니다.
 - Inspector에서 드래그하는 도중에 Ctrl+Z를 누르면, 되돌린 뒤 놓을 때 "드래그 전 값 → 지금 값" Command가 또 기록됩니다. 드래그하면서 단축키를 누르는 경우는 거의 없을 것 같아서 막지 않았습니다. 이 동작은 직접 확인해 보지는 않았고, 코드를 보고 추정한 것입니다.
 - Redo를 Ctrl+X로 정해서, 나중에 잘라내기 / 붙여넣기를 넣게 되면 키가 겹칩니다.
 - `RestoreObject`는 세대 값을 예전 값으로 되돌립니다. Undo / Redo가 순서대로만 실행된다는 가정에 기대고 있어서, 나중에 "특정 Command만 골라서 되돌리기" 같은 기능이 생기면 이 가정이 깨집니다.
