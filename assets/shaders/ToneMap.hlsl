@@ -1,5 +1,15 @@
 // 톤 매핑: 씬 뷰의 HDR 컬러를 읽어서 표시용 텍스처(0 ~ 1)에 쓴다. 프레임의 마지막 패스
+//   1. 노출: 색에 2^EV를 곱한다
+//   2. 톤 매핑: 0 ~ 무한대 밝기를 0 ~ 1로 부드럽게 줄인다 (ACES 근사 곡선)
+//      톤 매핑을 끄면 1에서 그냥 자른다. 그러면 1보다 밝은 곳은 전부 같은 흰색이 된다
 // [주의] HDR 텍스처와 표시용 텍스처는 크기가 같아서 픽셀 좌표로 바로 읽는다
+
+cbuffer ToneMapConstants : register(b0)
+{
+    float exposureScale; // 2^EV (CPU에서 계산)
+    float toneMapping;   // 1이면 ACES, 0이면 자르기
+    float passthrough;   // 1이면 디버그 화면: 아무것도 하지 않고 그대로 쓴다
+};
 
 Texture2D<float4> hdrTexture : register(t0);
 
@@ -18,10 +28,43 @@ VSOutput VSFullscreen(uint vertexId : SV_VertexID)
     return output;
 }
 
+// ACES 영화용 톤 커브를 식 하나로 근사한 것 (Krzysztof Narkowicz, 2016)
+//   어두운 곳은 거의 그대로, 밝은 곳은 점점 눌러서 아무리 밝아도 1을 넘지 않는다
+//   예: 0.18 → 약 0.27,  1 → 약 0.80,  4 → 약 0.97
+float3 ToneMapAces(float3 color)
+{
+    float a = 2.51f;
+    float b = 0.03f;
+    float c = 2.43f;
+    float d = 0.59f;
+    float e = 0.14f;
+    float3 numerator = color * (a * color + b);
+    float3 denominator = color * (c * color + d) + e;
+    return saturate(numerator / denominator);
+}
+
 float4 PSToneMap(VSOutput input) : SV_TARGET
 {
     float3 color = hdrTexture.Load(int3(input.position.xy, 0)).rgb;
 
-    // 지금은 그대로 복사한다 (8비트 텍스처에 쓰면서 0 ~ 1 밖은 잘린다)
-    return float4(saturate(color), 1.0f);
+    // 디버그 화면: 값 그대로
+    if (passthrough > 0.5f)
+    {
+        return float4(saturate(color), 1.0f);
+    }
+
+    // 1. 노출
+    color = color * exposureScale;
+
+    // 2. 톤 매핑 (또는 자르기)
+    if (toneMapping > 0.5f)
+    {
+        color = ToneMapAces(color);
+    }
+    else
+    {
+        color = saturate(color);
+    }
+
+    return float4(color, 1.0f);
 }

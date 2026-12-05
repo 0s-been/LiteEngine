@@ -489,7 +489,10 @@ namespace le::renderer
     void DX12Renderer::RenderPostProcess(FrameContext& frame)
     {
         m_sceneView->BeginDisplay(frame.commandList);
-        m_toneMapPass->Draw(frame.commandList, m_sceneView->GetColorSrv());
+        // 디버그 화면은 깊이 같은 값을 그대로 보여 줘야 해서 노출 / 톤 매핑을 건너뛴다
+        bool passthrough = m_settings.debugView != DebugView::Final;
+        m_toneMapPass->Draw(frame.commandList, m_sceneView->GetColorSrv(), m_settings.exposure, m_settings.toneMapping,
+                            passthrough);
         m_sceneView->EndDisplay(frame.commandList);
     }
 

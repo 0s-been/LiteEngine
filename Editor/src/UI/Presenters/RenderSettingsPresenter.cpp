@@ -17,6 +17,9 @@ namespace le::editor
     const float kMaxSsaoRadius = 2.0f;
     const float kMinSsaoIntensity = 0.5f;
     const float kMaxSsaoIntensity = 4.0f;
+    // 노출 범위 (EV). ±3이면 8배 어둡게 ~ 8배 밝게
+    const float kMinExposure = -3.0f;
+    const float kMaxExposure = 3.0f;
 
     // 화면에 보여 줄 DebugView 이름. 순서는 DebugView enum과 같다
     static const char* kDebugViewNames[] = { "Final", "Depth", "Shadow Map", "Normal", "SSAO" };
@@ -33,6 +36,7 @@ namespace le::editor
         m_store.Load(m_settings, farPlane);
         ClampLightAngles();
         ClampSsaoValues();
+        ClampExposure();
         m_camera.SetFarPlane(farPlane);
     }
 
@@ -122,6 +126,45 @@ namespace le::editor
     {
         m_settings.msaa = enabled;
         SaveSettings();
+    }
+
+    void RenderSettingsPresenter::OnToneMappingChanged(bool enabled)
+    {
+        m_settings.toneMapping = enabled;
+        SaveSettings();
+    }
+
+    void RenderSettingsPresenter::OnExposureChanged(float exposure)
+    {
+        m_settings.exposure = exposure;
+        ClampExposure();
+    }
+
+    void RenderSettingsPresenter::OnExposureEditFinished()
+    {
+        SaveSettings();
+    }
+
+    float RenderSettingsPresenter::GetMinExposure() const
+    {
+        return kMinExposure;
+    }
+
+    float RenderSettingsPresenter::GetMaxExposure() const
+    {
+        return kMaxExposure;
+    }
+
+    void RenderSettingsPresenter::ClampExposure()
+    {
+        if (m_settings.exposure < kMinExposure)
+        {
+            m_settings.exposure = kMinExposure;
+        }
+        if (m_settings.exposure > kMaxExposure)
+        {
+            m_settings.exposure = kMaxExposure;
+        }
     }
 
     void RenderSettingsPresenter::OnPbrChanged(bool enabled)

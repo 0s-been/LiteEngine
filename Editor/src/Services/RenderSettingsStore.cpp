@@ -78,6 +78,15 @@ namespace le::editor
             {
                 outSettings.msaa = ParseBool(value, outSettings.msaa);
             }
+            else if (key == "toneMapping")
+            {
+                outSettings.toneMapping = ParseBool(value, outSettings.toneMapping);
+            }
+            else if (key == "exposure")
+            {
+                // 숫자가 아니면 0(기본값)이 된다. 범위는 Presenter가 자른다
+                outSettings.exposure = static_cast<float>(std::atof(value.c_str()));
+            }
             else if (key == "normalMapping")
             {
                 outSettings.normalMapping = ParseBool(value, outSettings.normalMapping);
@@ -152,6 +161,8 @@ namespace le::editor
         file << "instancing=" << (settings.instancing ? 1 : 0) << "\n";
         file << "skybox=" << (settings.skybox ? 1 : 0) << "\n";
         file << "msaa=" << (settings.msaa ? 1 : 0) << "\n";
+        file << "toneMapping=" << (settings.toneMapping ? 1 : 0) << "\n";
+        file << "exposure=" << settings.exposure << "\n";
         file << "normalMapping=" << (settings.normalMapping ? 1 : 0) << "\n";
         file << "pbr=" << (settings.pbr ? 1 : 0) << "\n";
         file << "ssao=" << (settings.ssao ? 1 : 0) << "\n";

@@ -5,6 +5,7 @@
 
 #include "Core/Log.h"
 
+#include <cmath>
 #include <d3dx12.h>
 
 namespace le::renderer
@@ -12,7 +13,9 @@ namespace le::renderer
     const wchar_t* kToneMapShaderFileName = L"ToneMap.hlsl";
 
     // 루트 시그니처 파라미터 번호. ToneMap.hlsl의 register와 맞춘다
-    const UINT kToneMapRootParamTexture = 0; // t0: HDR 씬 컬러 (디스크립터 테이블)
+    const UINT kToneMapRootParamConstants = 0; // b0: exposureScale, toneMapping, passthrough (루트 상수 3개)
+    const UINT kToneMapRootParamTexture = 1;   // t0: HDR 씬 컬러 (디스크립터 테이블)
+    const UINT kToneMapConstantCount = 3;
 
     ToneMapPass::ToneMapPass(DX12Device& device)
         : m_device(device)
@@ -81,10 +84,19 @@ namespace le::renderer
         m_rootSignature.Reset();
     }
 
-    void ToneMapPass::Draw(ID3D12GraphicsCommandList* commandList, D3D12_GPU_DESCRIPTOR_HANDLE hdrColorSrv)
+    void ToneMapPass::Draw(ID3D12GraphicsCommandList* commandList, D3D12_GPU_DESCRIPTOR_HANDLE hdrColorSrv,
+                           float exposure, bool toneMapping, bool passthrough)
     {
+        // 1. 노출 EV → 곱할 배율 (EV +1 = 두 배). 셰이더에서 매 픽셀 pow를 하지 않으려고 여기서 한 번 계산한다
+        float constants[kToneMapConstantCount];
+        constants[0] = std::pow(2.0f, exposure);
+        constants[1] = toneMapping ? 1.0f : 0.0f;
+        constants[2] = passthrough ? 1.0f : 0.0f;
+
+        // 2. 그리기
         commandList->SetGraphicsRootSignature(m_rootSignature.Get());
         commandList->SetPipelineState(m_pipelineState.Get());
+        commandList->SetGraphicsRoot32BitConstants(kToneMapRootParamConstants, kToneMapConstantCount, constants, 0);
         commandList->SetGraphicsRootDescriptorTable(kToneMapRootParamTexture, hdrColorSrv);
         commandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 
@@ -97,11 +109,14 @@ namespace le::renderer
         CD3DX12_DESCRIPTOR_RANGE textureRange;
         textureRange.Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 0);
 
-        CD3DX12_ROOT_PARAMETER parameters[1];
+        // 값이 몇 개뿐이라 상수 버퍼 대신 루트 상수로 바로 넣는다 (DebugViewPass와 같은 방법)
+        CD3DX12_ROOT_PARAMETER parameters[2];
+        parameters[kToneMapRootParamConstants].InitAsConstants(kToneMapConstantCount, 0, 0,
+                                                               D3D12_SHADER_VISIBILITY_PIXEL);
         parameters[kToneMapRootParamTexture].InitAsDescriptorTable(1, &textureRange, D3D12_SHADER_VISIBILITY_PIXEL);
 
         CD3DX12_ROOT_SIGNATURE_DESC desc;
-        desc.Init(1, parameters, 0, nullptr, D3D12_ROOT_SIGNATURE_FLAG_NONE);
+        desc.Init(2, parameters, 0, nullptr, D3D12_ROOT_SIGNATURE_FLAG_NONE);
 
         ComPtr<ID3DBlob> serialized;
         ComPtr<ID3DBlob> errors;

@@ -25,6 +25,8 @@ namespace le::renderer
         bool instancing = true;
         bool skybox = true;          // 큐브맵 하늘 (끄면 단색 배경)
         bool msaa = true;            // 씬 뷰를 4x MSAA로 그리고 resolve (끄면 1x, 가장자리가 계단진다)
+        bool toneMapping = true;     // HDR 색을 ACES 곡선으로 0 ~ 1에 맞춘다 (끄면 1에서 잘라서 밝은 곳이 하얗게 뭉친다)
+        float exposure = 0.0f;       // 노출 (EV). 톤 매핑 전에 색에 2^exposure를 곱한다. +1이면 두 배 밝게
         bool normalMapping = true;   // 머티리얼의 노멀맵을 쓴다 (끄면 정점 노멀만)
         bool pbr = true;             // PBR(Cook-Torrance, metallic / roughness). 끄면 예전 Lambert
         bool ssao = true;            // 화면 공간 앰비언트 오클루전 (구석, 물체가 닿는 곳의 ambient를 줄인다)

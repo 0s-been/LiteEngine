@@ -42,6 +42,24 @@ namespace le::editor
             ImGui::EndCombo();
         }
 
+        // 1-1. 이미지: HDR 색을 화면 색으로 바꾸는 방법 (톤 매핑 패스)
+        ImGui::SeparatorText("Image");
+        bool toneMapping = settings.toneMapping;
+        if (ImGui::Checkbox("Tone Mapping (ACES)", &toneMapping))
+        {
+            m_presenter.OnToneMappingChanged(toneMapping);
+        }
+        float exposure = settings.exposure;
+        if (ImGui::SliderFloat("Exposure", &exposure, m_presenter.GetMinExposure(), m_presenter.GetMaxExposure(),
+                               "%+.1f EV"))
+        {
+            m_presenter.OnExposureChanged(exposure);
+        }
+        if (ImGui::IsItemDeactivatedAfterEdit())
+        {
+            m_presenter.OnExposureEditFinished();
+        }
+
         // 2. 카메라: 절두체 길이(far). 거리라서 가까운 쪽을 세밀하게 고를 수 있게 로그 눈금 슬라이더를 쓴다
         ImGui::SeparatorText("Camera");
         float farPlane = m_presenter.GetFarPlane();
