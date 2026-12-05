@@ -18,6 +18,7 @@ namespace le::editor
         , m_nameBuffer()
         , m_nameEditing(false)
         , m_nameBufferOwner()
+        , m_colorWasActive(false)
     {
     }
 
@@ -119,19 +120,46 @@ namespace le::editor
             ImGui::SeparatorText("Mesh Renderer");
             ImGui::Text("Mesh: %s", state.meshName.c_str());
 
-            // [주의] 색 고르기 팝업(picker)은 따로 뜨는 창이라 "잡았다 / 놓았다"를 알 수 없어서 끈다.
-            //        켜 두면 팝업에서 색을 움직일 때마다 Undo가 하나씩 쌓인다. 숫자 칸 드래그로 고친다
+            // [주의] 색 위젯은 다른 위젯과 다르게 "지난 프레임에 잡고 있었나"를 직접 기억해서 시작 / 끝을 판단한다.
+            //        색 고르기 팝업(picker) 안에서 드래그하면 IsItemActive는 맞게 나오지만,
+            //        놓을 때 IsItemDeactivated가 오지 않는다 (ImGui 소스 ColorEdit4 끝부분 확인).
             float color[3] = { state.color.r, state.color.g, state.color.b };
-            bool colorChanged = ImGui::ColorEdit3("Color", color, ImGuiColorEditFlags_NoPicker);
-            ReportEditState();
+            bool colorChanged = ImGui::ColorEdit3("Color", color);
+            bool colorActive = ImGui::IsItemActive();
+
+            // 1. 잡기 시작
+            if (colorActive && !m_colorWasActive)
+            {
+                m_presenter.OnEditBegin();
+            }
+
+            // 2. 값 반영. 잡지 않고 바뀐 경우(팝업의 원래 색 버튼 클릭 등)는 그 자리에서 시작 + 끝으로 한 번 기록한다
             if (colorChanged)
             {
+                bool singleEdit = !colorActive && !m_colorWasActive;
+                if (singleEdit)
+                {
+                    m_presenter.OnEditBegin();
+                }
+
                 scene::Color newColor = state.color;
                 newColor.r = color[0];
                 newColor.g = color[1];
                 newColor.b = color[2];
                 m_presenter.OnColorChanged(newColor);
+
+                if (singleEdit)
+                {
+                    m_presenter.OnEditEnd();
+                }
             }
+
+            // 3. 놓음
+            if (!colorActive && m_colorWasActive)
+            {
+                m_presenter.OnEditEnd();
+            }
+            m_colorWasActive = colorActive;
         }
 
         ImGui::End();

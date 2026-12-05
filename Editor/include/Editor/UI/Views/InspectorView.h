@@ -28,5 +28,6 @@ namespace le::editor
         char m_nameBuffer[128];
         bool m_nameEditing;
         core::ObjectId m_nameBufferOwner; // 이 버퍼가 어느 오브젝트의 이름인지
+        bool m_colorWasActive;            // 지난 프레임에 색 위젯(팝업 포함)을 잡고 있었는지
     };
 }
