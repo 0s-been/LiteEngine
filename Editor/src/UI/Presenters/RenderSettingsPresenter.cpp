@@ -130,6 +130,12 @@ namespace le::editor
         SaveSettings();
     }
 
+    void RenderSettingsPresenter::OnNormalMappingChanged(bool enabled)
+    {
+        m_settings.normalMapping = enabled;
+        SaveSettings();
+    }
+
     void RenderSettingsPresenter::OnSsaoChanged(bool enabled)
     {
         m_settings.ssao = enabled;

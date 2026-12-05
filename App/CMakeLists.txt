@@ -22,3 +22,11 @@ add_custom_command(TARGET LiteEditor POST_BUILD
             $<TARGET_FILE_DIR:LiteEditor>/shaders
     COMMENT "셰이더 복사"
 )
+
+# 노멀맵 텍스처(assets/textures)도 실행 파일 옆 textures/ 폴더로 복사한다
+add_custom_command(TARGET LiteEditor POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+            ${CMAKE_SOURCE_DIR}/assets/textures
+            $<TARGET_FILE_DIR:LiteEditor>/textures
+    COMMENT "텍스처 복사"
+)

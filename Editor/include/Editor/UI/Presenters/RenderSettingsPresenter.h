@@ -40,6 +40,7 @@ namespace le::editor
         void OnMsaaChanged(bool enabled);
         void OnSsaoChanged(bool enabled);
         void OnPbrChanged(bool enabled);
+        void OnNormalMappingChanged(bool enabled);
         // SSAO 슬라이더. 드래그 중에는 값만 바꾸고 놓을 때 저장한다
         void OnSsaoRadiusChanged(float radius);
         void OnSsaoIntensityChanged(float intensity);

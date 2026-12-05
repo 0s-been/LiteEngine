@@ -109,6 +109,11 @@ namespace le::editor
         {
             m_presenter.OnPbrChanged(pbr);
         }
+        bool normalMapping = settings.normalMapping;
+        if (ImGui::Checkbox("Normal Mapping", &normalMapping))
+        {
+            m_presenter.OnNormalMappingChanged(normalMapping);
+        }
         float lightYaw = settings.lightYaw;
         if (ImGui::SliderFloat("Yaw", &lightYaw, 0.0f, 360.0f, "%.0f deg"))
         {

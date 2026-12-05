@@ -2,6 +2,7 @@
 
 #include "FrameConstants.h"
 #include "MeshBufferCache.h"
+#include "TextureCache.h"
 
 #include "Core/Frustum.h"
 #include "Scene/MeshLibrary.h"
@@ -56,7 +57,8 @@ namespace le::renderer
         objectData.color[3] = color.a;
         objectData.material[0] = material.metallic;
         objectData.material[1] = material.roughness;
-        objectData.material[2] = 0.0f;
+        // 노멀맵이 없으면 셰이더가 텍스처를 읽지 않는다 (평평한 노멀맵을 읽어도 결과는 같지만 조금이라도 덜 하려고)
+        objectData.material[2] = (material.normalMap != scene::NormalMap::None) ? 1.0f : 0.0f;
         objectData.material[3] = 0.0f;
         return objectData;
     }
@@ -146,7 +148,7 @@ namespace le::renderer
         return objects;
     }
 
-    // 같은 MeshId끼리 묶는다. 묶음 수는 도형 종류 수 정도라서 목록을 직접 찾아도 충분하다
+    // 같은 MeshId + 같은 노멀맵끼리 묶는다. 묶음 수는 (도형 종류 x 노멀맵 종류) 정도라서 목록을 직접 찾아도 충분하다
     std::vector<InstanceBatch> BuildInstanceBatches(const std::vector<const scene::SceneObject*>& objects)
     {
         std::vector<InstanceBatch> batches;
@@ -157,7 +159,9 @@ namespace le::renderer
             int batchIndex = -1;
             for (size_t b = 0; b < batches.size(); ++b)
             {
-                if (batches[b].mesh.value == object->meshRenderer.mesh.value)
+                bool sameMesh = (batches[b].mesh.value == object->meshRenderer.mesh.value);
+                bool sameNormalMap = (batches[b].normalMap == object->meshRenderer.material.normalMap);
+                if (sameMesh && sameNormalMap)
                 {
                     batchIndex = static_cast<int>(b);
                     break;
@@ -167,6 +171,7 @@ namespace le::renderer
             {
                 InstanceBatch newBatch;
                 newBatch.mesh = object->meshRenderer.mesh;
+                newBatch.normalMap = object->meshRenderer.material.normalMap;
                 batches.push_back(newBatch);
                 batchIndex = static_cast<int>(batches.size()) - 1;
             }
@@ -175,6 +180,22 @@ namespace le::renderer
                 MakeObjectData(object->transform.GetWorldMatrix(), object->meshRenderer.material));
         }
         return batches;
+    }
+
+    // 노멀맵 테이블(t3)을 바꾼다. 노멀맵을 읽지 않는 패스(섀도우, 프리패스)는 bindings.normalMaps가 nullptr이다
+    static void BindNormalMap(ID3D12GraphicsCommandList* commandList, const ScenePassBindings& bindings,
+                              scene::NormalMap normalMap)
+    {
+        if (bindings.normalMaps == nullptr)
+        {
+            return;
+        }
+        D3D12_GPU_DESCRIPTOR_HANDLE srv = bindings.normalMaps->GetNormalMapSrv(normalMap);
+        if (srv.ptr == 0)
+        {
+            return;
+        }
+        commandList->SetGraphicsRootDescriptorTable(kRootParamNormalMap, srv);
     }
 
     // 오브젝트 목록을 그린다. 인스턴싱이 켜져 있으면 MeshId별로 묶어서 instancedKind로, 꺼져 있으면 하나씩 singleKind로.
@@ -192,6 +213,7 @@ namespace le::renderer
             pipeline.Bind(commandList, instancedKind, bindings);
             for (size_t b = 0; b < batches.size(); ++b)
             {
+                BindNormalMap(commandList, bindings, batches[b].normalMap);
                 if (DrawInstanceBatch(commandList, meshCache, frameConstants, meshes, batches[b]))
                 {
                     stats.drawnObjects = stats.drawnObjects + static_cast<uint32_t>(batches[b].instances.size());
@@ -206,6 +228,7 @@ namespace le::renderer
         for (size_t i = 0; i < objects.size(); ++i)
         {
             const scene::SceneObject* object = objects[i];
+            BindNormalMap(commandList, bindings, object->meshRenderer.material.normalMap);
             if (DrawMesh(commandList, meshCache, frameConstants, meshes, object->meshRenderer.mesh,
                          object->transform.GetWorldMatrix(), object->meshRenderer.material))
             {

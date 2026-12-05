@@ -31,10 +31,12 @@ namespace le::renderer
     // [설계] M7까지 DX12Renderer.cpp 안의 static 함수였는데, 섀도우 패스(M8)도 써야 하고 파일이 600줄을 넘어서 꺼냈다.
     //        DX12Renderer는 "무엇을 어떤 순서로 그릴지"만 정하고, "어떻게 그릴지"는 여기서 한다.
 
-    // GPU 인스턴싱 묶음 하나: 같은 메시를 쓰는 오브젝트들의 데이터
+    // GPU 인스턴싱 묶음 하나: 같은 메시, 같은 노멀맵을 쓰는 오브젝트들의 데이터
+    // [설계] 드로우콜 하나에는 텍스처를 하나만 묶을 수 있어서 노멀맵이 다르면 다른 묶음이 된다 (M10)
     struct InstanceBatch
     {
         scene::MeshId mesh;
+        scene::NormalMap normalMap = scene::NormalMap::None;
         std::vector<ObjectConstantData> instances;
     };
 
@@ -51,7 +53,7 @@ namespace le::renderer
     // [주의] 포인터는 RenderScene 안에서만 쓴다 (프레임을 넘겨 들고 있지 않는다)
     std::vector<const scene::SceneObject*> CollectDrawableObjects(const scene::Scene& scene);
 
-    // 같은 MeshId끼리 묶는다
+    // 같은 MeshId + 같은 노멀맵끼리 묶는다
     std::vector<InstanceBatch> BuildInstanceBatches(const std::vector<const scene::SceneObject*>& objects);
 
     // 메시 하나 / 묶음 하나를 그린다. 그렸으면 true

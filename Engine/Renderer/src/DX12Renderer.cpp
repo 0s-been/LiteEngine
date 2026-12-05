@@ -9,6 +9,7 @@
 #include "MeshBufferCache.h"
 #include "NormalDepthPass.h"
 #include "SsaoPass.h"
+#include "TextureCache.h"
 #include "SceneDrawing.h"
 #include "ScenePipeline.h"
 #include "SceneViewTarget.h"
@@ -140,6 +141,9 @@ namespace le::renderer
             return false;
         }
         m_meshCache = std::make_unique<MeshBufferCache>(*m_device, *m_deferredRelease);
+        // 텍스처는 셰이더 폴더 옆의 textures 폴더에 복사된다 (App/CMakeLists.txt)
+        m_textureCache = std::make_unique<TextureCache>(*m_device, *m_srvAllocator, *m_deferredRelease);
+        m_textureCache->Init(shaderDirectory + L"..\\textures\\");
 
         m_frameIndex = m_swapChain->GetCurrentBackBufferIndex();
         m_initialized = true;
@@ -172,7 +176,12 @@ namespace le::renderer
         {
             m_skyboxPass->Shutdown();
         }
+        if (m_textureCache != nullptr)
+        {
+            m_textureCache->Shutdown();
+        }
         m_skyboxPass.reset();
+        m_textureCache.reset();
         if (m_shadowMapPass != nullptr)
         {
             m_shadowMapPass->Shutdown();
@@ -341,6 +350,8 @@ namespace le::renderer
 
         bindings.msaa = m_settings.msaa;
         bindings.aoMap = m_ssaoPass->GetResultSrv(); // 셰이더가 읽는 테이블은 항상 채운다 (SSAO를 끄면 상수로 건너뛴다)
+        bindings.normalMaps = m_textureCache.get();   // 노멀맵은 메인 패스만 읽는다
+        m_textureCache->UploadIfNeeded(commandList);  // 첫 프레임에만 실제로 올린다 (씬 뷰 렌더 타깃을 묶기 전에)
         m_sceneView->BeginRender(commandList, m_settings.msaa);
         DrawObjectList(commandList, *m_pipeline, ScenePipelineKind::Lit, ScenePipelineKind::LitInstanced, bindings,
                        *m_meshCache, *m_frameConstants, meshes, visibleObjects, m_settings.instancing, m_stats);
@@ -425,6 +436,7 @@ namespace le::renderer
         bool useSsao = m_settings.ssao && m_normalDepthPass->IsReady() && m_ssaoPass->IsReady();
         frameData.ssaoEnabled = useSsao ? 1.0f : 0.0f;
         frameData.pbrEnabled = m_settings.pbr ? 1.0f : 0.0f;
+        frameData.normalMapping = m_settings.normalMapping ? 1.0f : 0.0f;
 
         outShadowFrameAddress = m_frameConstants->Push(&shadowFrameData, sizeof(shadowFrameData));
         outFrameAddress = m_frameConstants->Push(&frameData, sizeof(frameData));

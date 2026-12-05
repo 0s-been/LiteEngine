@@ -22,6 +22,7 @@ namespace le::renderer
     class NormalDepthPass;
     class SsaoPass;
     class SkyboxPass;
+    class TextureCache;
     class ShadowMapPass;
     class DescriptorAllocator;
     class FrameConstants;
@@ -107,6 +108,7 @@ namespace le::renderer
         std::unique_ptr<SsaoPass> m_ssaoPass;
         std::unique_ptr<ShadowMapPass> m_shadowMapPass;
         std::unique_ptr<SkyboxPass> m_skyboxPass;
+        std::unique_ptr<TextureCache> m_textureCache;
         std::unique_ptr<MeshBufferCache> m_meshCache;
 
         uint32_t m_frameIndex;

@@ -46,6 +46,10 @@ SamplerComparisonState shadowSampler : register(s0);
 // SSAO 결과 (1 = 안 가려짐). 씬 뷰와 크기가 같아서 픽셀 좌표로 바로 읽는다
 Texture2D<float> aoMap : register(t2);
 
+// 노멀맵 (탄젠트 공간. x = u 방향, y = v 방향, z = 표면 바깥). 색 0 ~ 1을 -1 ~ 1로 바꿔서 쓴다
+Texture2D<float4> normalMapTexture : register(t3);
+SamplerState textureSampler : register(s1);
+
 struct VSInput
 {
     float3 position : POSITION;
@@ -60,7 +64,7 @@ struct PSInput
     float3 normal : NORMAL;
     float4 color : COLOR;    // 일반 그리기는 상수 버퍼의 색, 인스턴싱은 인스턴스의 색
     float3 worldPosition : TEXCOORD0; // 그림자 비교, 카메라 방향 계산용
-    float2 material : TEXCOORD1;      // x = metallic, y = roughness
+    float3 material : TEXCOORD1;      // x = metallic, y = roughness, z = 1이면 노멀맵 있음
     float2 uv : TEXCOORD2;
     float3 tangent : TANGENT;         // 월드 공간 (노멀맵용)
 };
@@ -74,7 +78,7 @@ PSInput VSMain(VSInput input)
     output.normal = mul(float4(input.normal, 0.0f), normalMatrix).xyz;
     output.color = color;
     output.worldPosition = worldPosition.xyz;
-    output.material = material.xy;
+    output.material = material.xyz;
     output.uv = input.uv;
     // tangent는 표면을 따라가는 방향이라 노멀과 달리 world 행렬로 바꾼다
     output.tangent = mul(float4(input.tangent, 0.0f), world).xyz;
@@ -92,7 +96,7 @@ PSInput VSInstanced(VSInput input, uint instanceId : SV_InstanceID)
     output.normal = mul(float4(input.normal, 0.0f), instance.normalMatrix).xyz;
     output.color = instance.color;
     output.worldPosition = worldPosition.xyz;
-    output.material = instance.material.xy;
+    output.material = instance.material.xyz;
     output.uv = input.uv;
     output.tangent = mul(float4(input.tangent, 0.0f), instance.world).xyz;
     return output;
@@ -194,9 +198,27 @@ float3 ComputeDirectPbr(float3 normal, float3 toCamera, float3 toLight, float3 a
     return (diffuse + specular) * lightRadiance * NdotL * shadow;
 }
 
+// 노멀맵으로 노멀을 바꾼다. TBN = (tangent, bitangent, normal)로 탄젠트 공간 → 월드 공간
+float3 ApplyNormalMap(float3 normal, float3 tangent, float2 uv)
+{
+    // 1. 보간하면서 tangent가 normal과 수직에서 조금 벗어나서, normal 성분을 빼고 다시 정규화한다 (그람-슈미트)
+    float3 N = normal;
+    float3 T = normalize(tangent - dot(tangent, N) * N);
+    // 2. bitangent는 v가 커지는 쪽. 정점 데이터를 cross(normal, tangent)가 그쪽이 되도록 만들었다 (SceneTests에서 확인)
+    float3 B = cross(N, T);
+
+    // 3. 텍스처 값 → 탄젠트 공간 노멀 → 월드 공간
+    float3 sampled = normalMapTexture.Sample(textureSampler, uv).xyz * 2.0f - 1.0f;
+    return normalize(sampled.x * T + sampled.y * B + sampled.z * N);
+}
+
 float4 PSMain(PSInput input) : SV_TARGET
 {
     float3 normal = normalize(input.normal);
+    if (normalMapping > 0.5f && input.material.z > 0.5f)
+    {
+        normal = ApplyNormalMap(normal, input.tangent, input.uv);
+    }
     float3 toLight = -lightDirection; // 빛을 "향하는" 방향
 
     // 1. 그림자: 그림자 안이면 직접광만 줄인다. ambient는 그대로 남아서 완전히 검게 되지 않는다

@@ -46,6 +46,10 @@ add_library(Renderer STATIC
     src/ShaderCompiler.cpp
     src/ShaderConstants.h
     src/SwapChain.h
+    src/TextureCache.h
+    src/TextureCache.cpp
+    src/TextureLoader.h
+    src/TextureLoader.cpp
     src/SwapChain.cpp
 )
 target_include_directories(Renderer
@@ -53,9 +57,10 @@ target_include_directories(Renderer
     PRIVATE src
 )
 # dxguid: 누수 보고(ReportLiveObjects)에 쓰는 DXGI_DEBUG_ALL GUID가 들어 있다
+# windowscodecs, ole32: 노멀맵 PNG를 읽는 WIC (TextureLoader)
 target_link_libraries(Renderer
     PUBLIC Core Scene
-    PRIVATE d3d12 dxgi dxguid d3dcompiler d3dx12
+    PRIVATE d3d12 dxgi dxguid d3dcompiler d3dx12 windowscodecs ole32
 )
 le_set_module_options(Renderer)
 set_target_properties(Renderer PROPERTIES FOLDER "Engine")

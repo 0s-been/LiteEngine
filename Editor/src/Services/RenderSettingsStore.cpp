@@ -78,6 +78,10 @@ namespace le::editor
             {
                 outSettings.msaa = ParseBool(value, outSettings.msaa);
             }
+            else if (key == "normalMapping")
+            {
+                outSettings.normalMapping = ParseBool(value, outSettings.normalMapping);
+            }
             else if (key == "pbr")
             {
                 outSettings.pbr = ParseBool(value, outSettings.pbr);
@@ -148,6 +152,7 @@ namespace le::editor
         file << "instancing=" << (settings.instancing ? 1 : 0) << "\n";
         file << "skybox=" << (settings.skybox ? 1 : 0) << "\n";
         file << "msaa=" << (settings.msaa ? 1 : 0) << "\n";
+        file << "normalMapping=" << (settings.normalMapping ? 1 : 0) << "\n";
         file << "pbr=" << (settings.pbr ? 1 : 0) << "\n";
         file << "ssao=" << (settings.ssao ? 1 : 0) << "\n";
         file << "ssaoRadius=" << settings.ssaoRadius << "\n";

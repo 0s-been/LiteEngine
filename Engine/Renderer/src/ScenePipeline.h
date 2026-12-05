@@ -7,6 +7,7 @@
 namespace le::renderer
 {
     class DX12Device;
+    class TextureCache;
 
     // 루트 시그니처의 파라미터 번호. Mesh.hlsl의 register와 맞춘다
     const UINT kRootParamFrameConstants = 0;  // b0
@@ -14,6 +15,7 @@ namespace le::renderer
     const UINT kRootParamInstances = 2;       // t0 (인스턴싱용 StructuredBuffer, 루트 SRV)
     const UINT kRootParamShadowMap = 3;       // t1 (섀도우맵, 디스크립터 테이블)
     const UINT kRootParamAoMap = 4;           // t2 (SSAO 결과, 디스크립터 테이블)
+    const UINT kRootParamNormalMap = 5;       // t3 (노멀맵, 디스크립터 테이블. 오브젝트마다 바뀐다)
 
     // 어떤 방식으로 그릴지
     enum class ScenePipelineKind
@@ -34,6 +36,8 @@ namespace le::renderer
         D3D12_GPU_DESCRIPTOR_HANDLE shadowMap = {}; // t1. ptr이 0이면 넣지 않는다 (섀도우 패스는 자기 자신을 읽지 않는다)
         D3D12_GPU_DESCRIPTOR_HANDLE aoMap = {};  // t2. ptr이 0이면 넣지 않는다 (메인 패스만 읽는다)
         bool msaa = false;                       // 씬 뷰를 4x MSAA로 그리는 중인지 (Lit / LitInstanced / Highlight만 해당)
+        // 노멀맵(t3)을 오브젝트 / 묶음마다 넣을 때 쓴다. nullptr이면 넣지 않는다 (메인 패스만 노멀맵을 읽는다)
+        const TextureCache* normalMaps = nullptr;
     };
 
     // 샘플 수별 PSO 배열의 번호
