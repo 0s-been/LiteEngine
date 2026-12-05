@@ -21,6 +21,7 @@ namespace le::editor
 {
     class ObjectActions;
     class Selection;
+    class Shortcuts;
 
     // Objects 패널이 그릴 한 줄 (ViewModel)
     struct ObjectListItem
@@ -37,7 +38,7 @@ namespace le::editor
     {
     public:
         ObjectListPresenter(const scene::Scene& scene, Selection& selection, ObjectActions& actions,
-                            core::EventBus& events);
+                            const Shortcuts& shortcuts, core::EventBus& events);
         ~ObjectListPresenter();
 
         ObjectListPresenter(const ObjectListPresenter&) = delete;
@@ -57,12 +58,17 @@ namespace le::editor
         void OnDeleteSelected();
         bool HasSelection() const;
 
+        // F2가 눌렸으면 이름을 바꿀 오브젝트를 돌려준다 (정확히 1개 선택일 때만)
+        bool GetRenameRequest(core::ObjectId& outId) const;
+        const std::string& GetDeleteShortcutLabel() const;
+
     private:
         void RebuildItems();
 
         const scene::Scene& m_scene;
         Selection& m_selection;
         ObjectActions& m_actions;
+        const Shortcuts& m_shortcuts;
         core::EventBus& m_events;
 
         std::vector<uint32_t> m_subscriptions;

@@ -35,6 +35,9 @@ namespace le::editor
         const std::vector<ObjectListItem>& items = m_presenter.GetItems();
         bool anyItemClicked = false;
 
+        core::ObjectId renameTargetId;
+        bool renameRequested = m_presenter.GetRenameRequest(renameTargetId);
+
         for (size_t i = 0; i < items.size(); ++i)
         {
             const ObjectListItem& item = items[i];
@@ -104,9 +107,8 @@ namespace le::editor
                     ImGui::PopStyleColor();
                 }
 
-                // 3. F2: 선택된 줄 하나를 이름 바꾸기 (패널에 포커스가 있을 때만)
-                // TODO(M4): Shortcuts로 옮긴다
-                if (item.selected && ImGui::IsWindowFocused() && ImGui::IsKeyPressed(ImGuiKey_F2))
+                // 3. F2(Shortcuts): 선택된 줄 하나를 이름 바꾸기
+                if (renameRequested && item.id == renameTargetId)
                 {
                     BeginRename(item.id, item.name.c_str());
                 }
@@ -153,7 +155,7 @@ namespace le::editor
         }
 
         // TODO(M6): Duplicate
-        if (ImGui::MenuItem("Delete", nullptr, false, m_presenter.HasSelection()))
+        if (ImGui::MenuItem("Delete", m_presenter.GetDeleteShortcutLabel().c_str(), false, m_presenter.HasSelection()))
         {
             m_presenter.OnDeleteSelected();
         }

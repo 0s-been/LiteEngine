@@ -70,7 +70,7 @@ namespace le::editor
         // File
         if (ImGui::BeginMenu("File"))
         {
-            if (ImGui::MenuItem("New Scene"))
+            if (ImGui::MenuItem("New Scene", m_presenter.GetNewSceneShortcutLabel().c_str()))
             {
                 m_presenter.OnNewSceneClicked();
             }
@@ -82,10 +82,10 @@ namespace le::editor
             ImGui::EndMenu();
         }
 
-        // Edit (TODO(M4): 단축키 표시, TODO(M6): Undo / Redo / Duplicate)
+        // Edit (TODO(M6): Undo / Redo / Duplicate)
         if (ImGui::BeginMenu("Edit"))
         {
-            if (ImGui::MenuItem("Delete", nullptr, false, m_presenter.CanDelete()))
+            if (ImGui::MenuItem("Delete", m_presenter.GetDeleteShortcutLabel().c_str(), false, m_presenter.CanDelete()))
             {
                 m_presenter.OnDeleteClicked();
             }

@@ -7,6 +7,7 @@
 #include "Editor/Services/EditorCamera.h"
 #include "Editor/Services/ObjectActions.h"
 #include "Editor/Services/Selection.h"
+#include "Editor/Services/Shortcuts.h"
 #include "Editor/UI/Presenters/ConsolePresenter.h"
 #include "Editor/UI/Presenters/EditorShellPresenter.h"
 #include "Editor/UI/Presenters/InspectorPresenter.h"
@@ -101,15 +102,16 @@ namespace le::app
         m_selection = std::make_unique<editor::Selection>(*m_events);
         m_objectActions = std::make_unique<editor::ObjectActions>(*m_scene, *m_meshLibrary, *m_selection);
         m_editorCamera = std::make_unique<editor::EditorCamera>();
+        m_shortcuts = std::make_unique<editor::Shortcuts>(*m_scene, *m_selection, *m_objectActions, *m_editorCamera);
 
         // 7. Editor UI: Presenter를 만들고 View에 넘겨 패널로 등록한다
         //    [설계] 패널을 추가할 때는 여기에 Presenter 생성 한 줄 + AddPanel 한 줄만 늘어난다
         m_scenePresenter = std::make_unique<editor::ScenePresenter>();
         m_objectListPresenter = std::make_unique<editor::ObjectListPresenter>(*m_scene, *m_selection,
-                                                                              *m_objectActions, *m_events);
+                                                                              *m_objectActions, *m_shortcuts, *m_events);
         m_inspectorPresenter = std::make_unique<editor::InspectorPresenter>(*m_scene, *m_meshLibrary,
                                                                             *m_selection, *m_objectActions);
-        m_shellPresenter = std::make_unique<editor::EditorShellPresenter>(*m_objectActions, *m_selection);
+        m_shellPresenter = std::make_unique<editor::EditorShellPresenter>(*m_objectActions, *m_selection, *m_shortcuts);
         m_shellView = std::make_unique<editor::EditorShellView>(*m_shellPresenter);
         m_shellView->AddPanel(std::make_unique<editor::ObjectListView>(*m_objectListPresenter));
         m_shellView->AddPanel(std::make_unique<editor::SceneView>(*m_scenePresenter));
@@ -170,9 +172,9 @@ namespace le::app
         m_shellView->Draw();
         m_renderer->ResizeSceneView(m_scenePresenter->GetViewportWidth(), m_scenePresenter->GetViewportHeight());
 
-        // 4. 카메라 (입력 분배: 글자 입력 중이면 키보드를 막고, 드래그는 씬 뷰 위에서만 시작한다)
-        //    TODO(M4): shortcuts.Update()
+        // 4. 단축키와 카메라 (입력 분배: 글자 입력 중이면 키보드를 막고, 드래그는 씬 뷰 위에서만 시작한다)
         bool keyboardBlocked = m_imgui->IsTextInputActive();
+        m_shortcuts->Update(*m_input, keyboardBlocked);
         m_editorCamera->Update(*m_input, deltaTime, m_scenePresenter->IsViewportHovered(), keyboardBlocked);
 
         // 5. 지울 표시가 된 오브젝트를 실제로 지운다 (ObjectDestroyed → Selection, Objects 목록 갱신)
@@ -207,6 +209,7 @@ namespace le::app
         m_inspectorPresenter.reset();
         m_objectListPresenter.reset();
         m_scenePresenter.reset();
+        m_shortcuts.reset();
         m_editorCamera.reset();
         m_objectActions.reset();
         m_selection.reset();

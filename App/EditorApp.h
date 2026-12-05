@@ -36,6 +36,7 @@ namespace le::editor
     class ObjectListPresenter;
     class ScenePresenter;
     class Selection;
+    class Shortcuts;
 }
 
 namespace le::app
@@ -82,6 +83,7 @@ namespace le::app
         std::unique_ptr<editor::Selection> m_selection;
         std::unique_ptr<editor::ObjectActions> m_objectActions;
         std::unique_ptr<editor::EditorCamera> m_editorCamera;
+        std::unique_ptr<editor::Shortcuts> m_shortcuts;
 
         std::unique_ptr<editor::ScenePresenter> m_scenePresenter;
         std::unique_ptr<editor::ObjectListPresenter> m_objectListPresenter;

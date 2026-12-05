@@ -7,9 +7,11 @@ add_library(Editor STATIC
     include/Editor/Services/EditorCamera.h
     include/Editor/Services/ObjectActions.h
     include/Editor/Services/Selection.h
+    include/Editor/Services/Shortcuts.h
     src/Services/EditorCamera.cpp
     src/Services/ObjectActions.cpp
     src/Services/Selection.cpp
+    src/Services/Shortcuts.cpp
 
     # Presenters (ImGui include 금지)
     include/Editor/UI/Presenters/ConsolePresenter.h

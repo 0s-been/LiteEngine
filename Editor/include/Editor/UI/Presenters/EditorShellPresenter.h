@@ -2,12 +2,14 @@
 
 #include "Core/Primitives.h"
 
+#include <string>
 #include <vector>
 
 namespace le::editor
 {
     class ObjectActions;
     class Selection;
+    class Shortcuts;
 
     // 메인 메뉴에서 들어온 요청을 처리한다: File(New Scene, Exit), Edit(Delete), Create(도형, Empty).
     // [설계] 종료는 "화면"이 아니라 "앱의 동작"이라서 View가 직접 처리하지 않고 Presenter를 거친다.
@@ -17,7 +19,7 @@ namespace le::editor
     class EditorShellPresenter
     {
     public:
-        EditorShellPresenter(ObjectActions& actions, Selection& selection);
+        EditorShellPresenter(ObjectActions& actions, Selection& selection, const Shortcuts& shortcuts);
 
         EditorShellPresenter(const EditorShellPresenter&) = delete;
         EditorShellPresenter& operator=(const EditorShellPresenter&) = delete;
@@ -26,10 +28,12 @@ namespace le::editor
         void OnNewSceneClicked();
         void OnExitClicked();
         bool IsExitRequested() const;
+        const std::string& GetNewSceneShortcutLabel() const;
 
         // Edit
         void OnDeleteClicked();
         bool CanDelete() const;
+        const std::string& GetDeleteShortcutLabel() const;
 
         // Create: 메뉴 항목은 기본 도형 표를 그대로 읽는다 (도형이 늘면 메뉴도 저절로 는다)
         const std::vector<core::PrimitiveInfo>& GetCreatableTypes() const;
@@ -39,6 +43,7 @@ namespace le::editor
     private:
         ObjectActions& m_actions;
         Selection& m_selection;
+        const Shortcuts& m_shortcuts;
         bool m_exitRequested;
     };
 }

@@ -2,14 +2,16 @@
 
 #include "Editor/Services/ObjectActions.h"
 #include "Editor/Services/Selection.h"
+#include "Editor/Services/Shortcuts.h"
 
 #include "Core/Log.h"
 
 namespace le::editor
 {
-    EditorShellPresenter::EditorShellPresenter(ObjectActions& actions, Selection& selection)
+    EditorShellPresenter::EditorShellPresenter(ObjectActions& actions, Selection& selection, const Shortcuts& shortcuts)
         : m_actions(actions)
         , m_selection(selection)
+        , m_shortcuts(shortcuts)
         , m_exitRequested(false)
     {
     }
@@ -28,6 +30,16 @@ namespace le::editor
     bool EditorShellPresenter::IsExitRequested() const
     {
         return m_exitRequested;
+    }
+
+    const std::string& EditorShellPresenter::GetNewSceneShortcutLabel() const
+    {
+        return m_shortcuts.GetLabel(ShortcutAction::NewScene);
+    }
+
+    const std::string& EditorShellPresenter::GetDeleteShortcutLabel() const
+    {
+        return m_shortcuts.GetLabel(ShortcutAction::DeleteSelected);
     }
 
     void EditorShellPresenter::OnDeleteClicked()

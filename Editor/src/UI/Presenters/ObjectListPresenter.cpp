@@ -2,6 +2,7 @@
 
 #include "Editor/Services/ObjectActions.h"
 #include "Editor/Services/Selection.h"
+#include "Editor/Services/Shortcuts.h"
 
 #include "Core/EventBus.h"
 #include "Scene/Scene.h"
@@ -9,10 +10,11 @@
 namespace le::editor
 {
     ObjectListPresenter::ObjectListPresenter(const scene::Scene& scene, Selection& selection, ObjectActions& actions,
-                                             core::EventBus& events)
+                                             const Shortcuts& shortcuts, core::EventBus& events)
         : m_scene(scene)
         , m_selection(selection)
         , m_actions(actions)
+        , m_shortcuts(shortcuts)
         , m_events(events)
         , m_itemsDirty(true)
     {
@@ -104,6 +106,28 @@ namespace le::editor
     bool ObjectListPresenter::HasSelection() const
     {
         return m_selection.GetCount() > 0;
+    }
+
+    bool ObjectListPresenter::GetRenameRequest(core::ObjectId& outId) const
+    {
+        // [주의] Shortcuts::Update는 UI를 그린 다음에 돈다. 그래서 여기서 보는 값은 지난 프레임에 눌린 것이다.
+        //        한 프레임(약 16ms) 늦지만 눈으로는 차이가 없다.
+        if (!m_shortcuts.WasTriggered(ShortcutAction::RenameSelected))
+        {
+            return false;
+        }
+        if (m_selection.GetCount() != 1)
+        {
+            return false;
+        }
+
+        outId = m_selection.GetSelected()[0];
+        return true;
+    }
+
+    const std::string& ObjectListPresenter::GetDeleteShortcutLabel() const
+    {
+        return m_shortcuts.GetLabel(ShortcutAction::DeleteSelected);
     }
 
     void ObjectListPresenter::RebuildItems()
