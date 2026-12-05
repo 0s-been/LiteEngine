@@ -37,6 +37,8 @@ namespace le::editor
     class ObjectListPresenter;
     class ScenePresenter;
     class StatsPresenter;
+    class RenderSettingsPresenter;
+    class RenderSettingsStore;
     class Selection;
     class Shortcuts;
 }
@@ -83,6 +85,7 @@ namespace le::app
         std::unique_ptr<ImGuiLayer> m_imgui;
 
         std::unique_ptr<editor::Selection> m_selection;
+        std::unique_ptr<editor::RenderSettingsStore> m_renderSettingsStore;
         std::unique_ptr<editor::CommandHistory> m_history;
         std::unique_ptr<editor::ObjectActions> m_objectActions;
         std::unique_ptr<editor::EditorCamera> m_editorCamera;
@@ -92,6 +95,7 @@ namespace le::app
         std::unique_ptr<editor::ObjectListPresenter> m_objectListPresenter;
         std::unique_ptr<editor::InspectorPresenter> m_inspectorPresenter;
         std::unique_ptr<editor::StatsPresenter> m_statsPresenter;
+        std::unique_ptr<editor::RenderSettingsPresenter> m_renderSettingsPresenter;
         std::unique_ptr<editor::EditorShellPresenter> m_shellPresenter;
         std::unique_ptr<editor::EditorShellView> m_shellView;
     };

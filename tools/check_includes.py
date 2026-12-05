@@ -2,7 +2,7 @@
 #
 # CMake 타깃 연결로는 "모듈 단위" 의존만 막을 수 있다.
 # 그래서 "imgui는 Views 폴더에서만" 같은 폴더 단위 규칙과
-# "Editor는 Renderer의 Camera만" 같은 파일 단위 규칙은 이 스크립트로 검사한다.
+# "Editor는 Renderer의 Camera, RenderSettings만" 같은 파일 단위 규칙은 이 스크립트로 검사한다.
 #
 # 규칙 출처: CLAUDE.md 3절, docs/guide/01_Architecture.md 3절
 #
@@ -34,8 +34,8 @@ ALLOWED_MODULES = {
     "App": ["Core", "Scene", "Platform", "Renderer", "Editor"],
 }
 
-# Editor가 include 해도 되는 Renderer 헤더 (Camera 타입만)
-EDITOR_ALLOWED_RENDERER_HEADERS = ["Renderer/Camera.h"]
+# Editor가 include 해도 되는 Renderer 헤더 (DX12 타입이 없는 값 구조체만: Camera, RenderSettings)
+EDITOR_ALLOWED_RENDERER_HEADERS = ["Renderer/Camera.h", "Renderer/RenderSettings.h"]
 
 
 def get_module_name(relative_path):
@@ -131,10 +131,10 @@ def check_one_include(relative_path, module, header):
         if header_module not in allowed:
             return module + " 는 " + header_module + " 에 의존할 수 없습니다 (의존성 표 위반)"
 
-        # 5-1. Editor 는 Renderer 중 Camera 만
+        # 5-1. Editor 는 Renderer 중 Camera, RenderSettings 만
         if module == "Editor" and header_module == "Renderer":
             if header not in EDITOR_ALLOWED_RENDERER_HEADERS:
-                return "Editor 는 Renderer 의 Camera 만 include 할 수 있습니다"
+                return "Editor 는 Renderer 의 Camera, RenderSettings 만 include 할 수 있습니다"
 
         # 5-2. Renderer/DX12/ 공개 헤더는 App 에서만
         if header.startswith("Renderer/DX12/"):

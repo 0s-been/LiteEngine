@@ -173,6 +173,7 @@ namespace le::editor
         ImGui::DockBuilderDockWindow("Inspector", rightId);
         ImGui::DockBuilderDockWindow("Console", bottomId);
         ImGui::DockBuilderDockWindow("Stats", bottomId); // Console 옆 탭
+        ImGui::DockBuilderDockWindow("Render Settings", bottomId);
         ImGui::DockBuilderDockWindow("Scene", centerId);
         ImGui::DockBuilderFinish(dockSpaceId);
 

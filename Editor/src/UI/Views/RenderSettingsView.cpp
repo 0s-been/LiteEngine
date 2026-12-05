@@ -1,0 +1,72 @@
+#include "Editor/UI/Views/RenderSettingsView.h"
+
+#include "Editor/UI/Presenters/RenderSettingsPresenter.h"
+
+#include <imgui.h>
+
+namespace le::editor
+{
+    RenderSettingsView::RenderSettingsView(RenderSettingsPresenter& presenter)
+        : m_presenter(presenter)
+    {
+    }
+
+    const char* RenderSettingsView::GetName() const
+    {
+        return "Render Settings";
+    }
+
+    void RenderSettingsView::Draw(bool* open)
+    {
+        if (!ImGui::Begin(GetName(), open))
+        {
+            ImGui::End();
+            return;
+        }
+
+        const renderer::RenderSettings& settings = m_presenter.GetSettings();
+
+        // 1. 화면 표시
+        ImGui::SeparatorText("View");
+        int currentView = static_cast<int>(settings.debugView);
+        if (ImGui::BeginCombo("Debug View", m_presenter.GetDebugViewName(currentView)))
+        {
+            for (int i = 0; i < m_presenter.GetDebugViewCount(); ++i)
+            {
+                bool isSelected = (i == currentView);
+                if (ImGui::Selectable(m_presenter.GetDebugViewName(i), isSelected))
+                {
+                    m_presenter.OnDebugViewChanged(i);
+                }
+            }
+            ImGui::EndCombo();
+        }
+
+        // 2. 최적화 기술
+        ImGui::SeparatorText("Optimization");
+        bool frustumCulling = settings.frustumCulling;
+        if (ImGui::Checkbox("Frustum Culling", &frustumCulling))
+        {
+            m_presenter.OnFrustumCullingChanged(frustumCulling);
+        }
+        bool instancing = settings.instancing;
+        if (ImGui::Checkbox("GPU Instancing", &instancing))
+        {
+            m_presenter.OnInstancingChanged(instancing);
+        }
+
+        // 3. 통계 (지난 프레임 값)
+        ImGui::SeparatorText("Stats");
+        const renderer::RenderStats& stats = m_presenter.GetStats();
+        ImGui::Text("Objects     %u (drawn %u / culled %u)", stats.totalObjects, stats.drawnObjects, stats.culledObjects);
+        ImGui::Text("Draw calls  %u (instanced batches %u)", stats.drawCalls, stats.instanceBatches);
+
+        ImGui::Separator();
+        if (ImGui::Button("Reset to Default"))
+        {
+            m_presenter.OnResetClicked();
+        }
+
+        ImGui::End();
+    }
+}

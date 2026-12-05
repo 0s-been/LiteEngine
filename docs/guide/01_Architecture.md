@@ -101,7 +101,7 @@ flowchart TB
 | Scene | Core | - |
 | Platform | Core | user32 (비공개) |
 | Renderer | Core, Scene | d3d12, dxgi, d3dcompiler, d3dx12 (비공개) |
-| Editor | Core, Scene, Platform, Renderer(`Camera` 타입만) | imgui (Views만) |
+| Editor | Core, Scene, Platform, Renderer(`Camera`, `RenderSettings` 값 구조체만. M7에서 `RenderSettings` 추가) | imgui (Views만) |
 | App | 전부 | imgui 백엔드 |
 
 - CMake `target_link_libraries`로 강제한다. 허용되지 않은 모듈 헤더는 include 경로에 없어서 **컴파일 에러**가 난다.
@@ -195,7 +195,8 @@ void ObjectListView::Draw()
    editorCamera.Update(input)   씬 뷰가 hover / 조작 중일 때만
 5. scene.FlushDestroyed()       지연 삭제 처리 + ObjectDestroyed 이벤트
 6. renderer.BeginFrame()
-   renderer.RenderScene(...)    씬 뷰 오프스크린 텍스처에 그림
+   renderer.SetSettings(...)    Render Settings 패널의 값 (M7)
+   renderer.RenderScene(...)    씬 뷰 오프스크린 텍스처에 그림, 통계는 패널로 (M7)
    imgui.Render()               백버퍼에 UI (씬 뷰 텍스처 포함)
    renderer.EndFrame()          Present
 ```

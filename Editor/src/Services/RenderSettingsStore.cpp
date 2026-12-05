@@ -1,0 +1,89 @@
+#include "Editor/Services/RenderSettingsStore.h"
+
+#include "Core/Log.h"
+
+#include <fstream>
+
+namespace le::editor
+{
+    // 파일에 쓰는 DebugView 이름. 순서는 DebugView enum과 같다
+    static const char* kDebugViewKeys[] = { "Final", "Depth" };
+    static_assert(sizeof(kDebugViewKeys) / sizeof(kDebugViewKeys[0]) == static_cast<size_t>(renderer::DebugView::Count),
+                  "DebugView를 추가하면 kDebugViewKeys에도 이름을 추가해야 한다");
+
+    static bool ParseBool(const std::string& text, bool fallback)
+    {
+        if (text == "1")
+        {
+            return true;
+        }
+        if (text == "0")
+        {
+            return false;
+        }
+        return fallback;
+    }
+
+    RenderSettingsStore::RenderSettingsStore(const std::string& filePath)
+        : m_filePath(filePath)
+    {
+    }
+
+    void RenderSettingsStore::Load(renderer::RenderSettings& outSettings) const
+    {
+        std::ifstream file(m_filePath);
+        if (!file.is_open())
+        {
+            core::Log::Info("렌더 설정 파일이 없어서 기본값을 씁니다: %s", m_filePath.c_str());
+            return;
+        }
+
+        // 한 줄씩 "키=값"으로 나눠서 아는 키만 읽는다
+        std::string line;
+        while (std::getline(file, line))
+        {
+            size_t equal = line.find('=');
+            if (equal == std::string::npos)
+            {
+                continue;
+            }
+            std::string key = line.substr(0, equal);
+            std::string value = line.substr(equal + 1);
+
+            if (key == "debugView")
+            {
+                for (int i = 0; i < static_cast<int>(renderer::DebugView::Count); ++i)
+                {
+                    if (value == kDebugViewKeys[i])
+                    {
+                        outSettings.debugView = static_cast<renderer::DebugView>(i);
+                        break;
+                    }
+                }
+            }
+            else if (key == "frustumCulling")
+            {
+                outSettings.frustumCulling = ParseBool(value, outSettings.frustumCulling);
+            }
+            else if (key == "instancing")
+            {
+                outSettings.instancing = ParseBool(value, outSettings.instancing);
+            }
+        }
+        core::Log::Info("렌더 설정을 읽었습니다: %s", m_filePath.c_str());
+    }
+
+    void RenderSettingsStore::Save(const renderer::RenderSettings& settings) const
+    {
+        std::ofstream file(m_filePath);
+        if (!file.is_open())
+        {
+            core::Log::Warn("렌더 설정을 저장하지 못했습니다: %s", m_filePath.c_str());
+            return;
+        }
+
+        file << "debugView=" << kDebugViewKeys[static_cast<int>(settings.debugView)] << "\n";
+        file << "frustumCulling=" << (settings.frustumCulling ? 1 : 0) << "\n";
+        file << "instancing=" << (settings.instancing ? 1 : 0) << "\n";
+    }
+}

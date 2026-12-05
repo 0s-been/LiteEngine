@@ -6,6 +6,7 @@
 #include "Core/Log.h"
 #include "Editor/Services/Commands/CommandHistory.h"
 #include "Editor/Services/EditorCamera.h"
+#include "Editor/Services/RenderSettingsStore.h"
 #include "Editor/Services/ObjectActions.h"
 #include "Editor/Services/Selection.h"
 #include "Editor/Services/Shortcuts.h"
@@ -15,12 +16,14 @@
 #include "Editor/UI/Presenters/ObjectListPresenter.h"
 #include "Editor/UI/Presenters/ScenePresenter.h"
 #include "Editor/UI/Presenters/StatsPresenter.h"
+#include "Editor/UI/Presenters/RenderSettingsPresenter.h"
 #include "Editor/UI/Views/ConsoleView.h"
 #include "Editor/UI/Views/EditorShellView.h"
 #include "Editor/UI/Views/InspectorView.h"
 #include "Editor/UI/Views/ObjectListView.h"
 #include "Editor/UI/Views/SceneView.h"
 #include "Editor/UI/Views/StatsView.h"
+#include "Editor/UI/Views/RenderSettingsView.h"
 #include "Platform/Input.h"
 #include "Platform/Timer.h"
 #include "Platform/Window.h"
@@ -104,6 +107,7 @@ namespace le::app
         // 6. Editor 서비스
         m_selection = std::make_unique<editor::Selection>(*m_events);
         m_history = std::make_unique<editor::CommandHistory>();
+        m_renderSettingsStore = std::make_unique<editor::RenderSettingsStore>("render_settings.ini");
         m_objectActions = std::make_unique<editor::ObjectActions>(*m_scene, *m_meshLibrary, *m_selection, *m_history);
         m_editorCamera = std::make_unique<editor::EditorCamera>();
         m_shortcuts = std::make_unique<editor::Shortcuts>(*m_scene, *m_meshLibrary, *m_selection, *m_objectActions,
@@ -118,6 +122,7 @@ namespace le::app
         m_inspectorPresenter = std::make_unique<editor::InspectorPresenter>(*m_scene, *m_meshLibrary,
                                                                             *m_selection, *m_objectActions);
         m_statsPresenter = std::make_unique<editor::StatsPresenter>(*m_scene);
+        m_renderSettingsPresenter = std::make_unique<editor::RenderSettingsPresenter>(*m_renderSettingsStore);
         m_shellPresenter = std::make_unique<editor::EditorShellPresenter>(*m_objectActions, *m_history, *m_selection,
                                                                           *m_shortcuts);
         m_shellView = std::make_unique<editor::EditorShellView>(*m_shellPresenter);
@@ -126,6 +131,7 @@ namespace le::app
         m_shellView->AddPanel(std::make_unique<editor::InspectorView>(*m_inspectorPresenter));
         m_shellView->AddPanel(std::make_unique<editor::ConsoleView>(*m_consolePresenter));
         m_shellView->AddPanel(std::make_unique<editor::StatsView>(*m_statsPresenter));
+        m_shellView->AddPanel(std::make_unique<editor::RenderSettingsView>(*m_renderSettingsPresenter));
 
         // 8. 예제 씬
         CreateDefaultScene();
@@ -177,7 +183,7 @@ namespace le::app
         //    씬 뷰 텍스처 ID는 렌더러 → Presenter로, 패널 크기는 Presenter → 렌더러로 App이 옮겨 준다
         m_scenePresenter->BeginFrame();
         m_scenePresenter->SetTextureId(m_renderer->GetSceneViewTextureId());
-        m_statsPresenter->OnFrame(deltaTime, m_renderer->GetLastDrawCallCount()); // 드로우콜은 지난 프레임 값
+        m_statsPresenter->OnFrame(deltaTime, m_renderer->GetLastStats().drawCalls); // 드로우콜은 지난 프레임 값
         m_imgui->BeginFrame();
         m_shellView->Draw();
         m_renderer->ResizeSceneView(m_scenePresenter->GetViewportWidth(), m_scenePresenter->GetViewportHeight());
@@ -193,7 +199,9 @@ namespace le::app
         // 6. 그리기: 백버퍼 지우기 → 씬 뷰 텍스처에 씬 → 백버퍼에 UI → Present
         m_renderer->BeginFrame();
         renderer::Camera camera = m_editorCamera->GetCamera();
+        m_renderer->SetSettings(m_renderSettingsPresenter->GetSettings());
         m_renderer->RenderScene(*m_scene, *m_meshLibrary, camera, m_selection->GetSelected());
+        m_renderSettingsPresenter->SetStats(m_renderer->GetLastStats());
         m_imgui->Render();
         m_renderer->EndFrame();
     }
@@ -218,12 +226,14 @@ namespace le::app
         m_shellPresenter.reset();
         m_inspectorPresenter.reset();
         m_statsPresenter.reset();
+        m_renderSettingsPresenter.reset();
         m_objectListPresenter.reset();
         m_scenePresenter.reset();
         m_shortcuts.reset();
         m_editorCamera.reset();
         m_objectActions.reset();
         m_history.reset();
+        m_renderSettingsStore.reset();
         m_selection.reset();
 
         // 4. Renderer

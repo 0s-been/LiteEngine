@@ -9,6 +9,7 @@ add_library(Editor STATIC
     include/Editor/Services/Commands/ObjectCommands.h
     include/Editor/Services/Commands/PropertyCommands.h
     include/Editor/Services/EditorCamera.h
+    include/Editor/Services/RenderSettingsStore.h
     include/Editor/Services/ObjectActions.h
     include/Editor/Services/Selection.h
     include/Editor/Services/Shortcuts.h
@@ -16,6 +17,7 @@ add_library(Editor STATIC
     src/Services/Commands/ObjectCommands.cpp
     src/Services/Commands/PropertyCommands.cpp
     src/Services/EditorCamera.cpp
+    src/Services/RenderSettingsStore.cpp
     src/Services/ObjectActions.cpp
     src/Services/Selection.cpp
     src/Services/Shortcuts.cpp
@@ -25,12 +27,14 @@ add_library(Editor STATIC
     include/Editor/UI/Presenters/EditorShellPresenter.h
     include/Editor/UI/Presenters/InspectorPresenter.h
     include/Editor/UI/Presenters/ObjectListPresenter.h
+    include/Editor/UI/Presenters/RenderSettingsPresenter.h
     include/Editor/UI/Presenters/ScenePresenter.h
     include/Editor/UI/Presenters/StatsPresenter.h
     src/UI/Presenters/ConsolePresenter.cpp
     src/UI/Presenters/EditorShellPresenter.cpp
     src/UI/Presenters/InspectorPresenter.cpp
     src/UI/Presenters/ObjectListPresenter.cpp
+    src/UI/Presenters/RenderSettingsPresenter.cpp
     src/UI/Presenters/ScenePresenter.cpp
     src/UI/Presenters/StatsPresenter.cpp
 
@@ -40,12 +44,14 @@ add_library(Editor STATIC
     include/Editor/UI/Views/EditorShellView.h
     include/Editor/UI/Views/InspectorView.h
     include/Editor/UI/Views/ObjectListView.h
+    include/Editor/UI/Views/RenderSettingsView.h
     include/Editor/UI/Views/SceneView.h
     include/Editor/UI/Views/StatsView.h
     src/UI/Views/ConsoleView.cpp
     src/UI/Views/EditorShellView.cpp
     src/UI/Views/InspectorView.cpp
     src/UI/Views/ObjectListView.cpp
+    src/UI/Views/RenderSettingsView.cpp
     src/UI/Views/SceneView.cpp
     src/UI/Views/StatsView.cpp
 )
