@@ -15,9 +15,9 @@
 
 | 기능 | 상태 | 완료 기준 달성 | 관련 마일스톤 | 비고 |
 |---|---|---|---|---|
-| F1. 툴 UI | 진행 중 | 5/5 | M1, M3 | 완료 기준 5개는 M1에서 모두 통과했습니다. Objects / Inspector 내용과 Create / Edit 메뉴가 M3, M6에 남아 있어서 "진행 중"으로 두었습니다. 관련 기록: #1, #2 |
-| F2. 기본 메시 생성과 렌더링 | 진행 중 | 4/5 | M2 | "같은 도형 오브젝트가 여러 개여도 GPU 버퍼는 1개"는 오브젝트를 여러 개 만들 수 있는 M3에서 확인합니다. 지금은 도형당 버퍼 생성 로그가 한 번만 나오는 것까지 확인했습니다. |
-| F3. 오브젝트 관리 | 대기 | 0/5 | M3, M6 | |
+| F1. 툴 UI | 진행 중 | 5/5 | M1, M3 | 완료 기준 5개는 M1에서 모두 통과했습니다. M3에서 Objects / Inspector와 Create 메뉴를 채웠습니다. Edit 메뉴의 Undo / Redo / Duplicate가 M6에 남아 있어서 "진행 중"으로 두었습니다. 관련 기록: #1, #2 |
+| F2. 기본 메시 생성과 렌더링 | 진행 중 | 5/5 | M2, M5 | 마지막 기준(같은 도형 여러 개 = GPU 버퍼 1개)은 M3에서 큐브를 여러 개 만들어 확인했습니다. 명세에 있는 선택 하이라이트가 M5에 남아 있어서 "진행 중"으로 두었습니다. |
+| F3. 오브젝트 관리 | 진행 중 | 1/5 | M3, M6 | "삭제된 ID로 조회하면 nullptr"만 통과했습니다. 메뉴와 우클릭으로 생성 / 삭제는 되지만 복제와 단축키가 없어서 첫 기준은 아직입니다. Undo 관련 기준은 M6에서 합니다. |
 | F4. 픽킹 | 대기 | 0/5 | M5 | |
 | F5. 입력 처리 | 대기 | 0/4 | M4 | |
 | F6. 그래픽스 기술 | 대기 | 0/6 | M7 ~ M10 | M2가 끝난 뒤 요청으로 추가된 기능입니다. |
@@ -73,3 +73,8 @@
 - 한 일: M1 리뷰에서 400줄을 넘었다고 적은 DX12Renderer.cpp를 디바이스, 스왑체인, 커맨드로 먼저 나눴습니다. Core에 Math(Vec3, Mat4), 기본 도형 표(Primitives)를, Scene에 MeshLibrary를 만들었습니다. 씬 뷰 오프스크린 텍스처를 Scene 패널에 띄우고, 셰이더 / PSO / 메시 GPU 버퍼로 큐브, 구, 평면을 그렸습니다. F2 완료 기준 중 4개를 확인했습니다.
 - 막힌 일: 구의 인덱스 순서를 처음 생각한 대로 하면 삼각형 960개가 전부 뒤집힌다는 걸 코드에 넣기 전에 계산으로 확인해서 순서를 바꿨습니다. 실제로 화면에서 문제가 난 적은 없어서 디버깅 기록에는 넣지 않았습니다.
 - 다음에 할 일: Scene / ObjectId / Transform, Objects / Inspector 패널, Create 메뉴 (M3)
+
+### M3 씬 + 편집 UI
+- 한 일: Core에 Quat, ObjectId, EventBus를 만들고, Scene 모듈에 Scene / Transform / SceneObject를 만들었습니다. Editor에는 Selection, ObjectActions, Objects / Inspector 패널(MVP), Create / Edit / File 메뉴를 넣었습니다. 렌더러는 고정 도형 3개 대신 씬의 오브젝트를 그리게 바꿨습니다.
+- 막힌 일: ObjectId를 Scene에 두려고 했는데 Core의 EventBus가 이벤트에 ID를 실어야 해서 Core로 옮겼습니다. Scene의 조회 함수를 GetObject로 지으려다가 windows.h(wingdi.h)에 같은 이름의 매크로가 있다는 걸 알고 처음부터 FindObject로 지었습니다. (M1의 IsMinimized 일 때문에 미리 확인했습니다)
+- 다음에 할 일: Input 상태, deltaTime, EditorCamera, Shortcuts, 입력 분배 (M4)

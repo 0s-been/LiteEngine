@@ -46,13 +46,13 @@ flowchart TB
 
 이 그림에서 볼 점은 화살표가 전부 바깥에서 안쪽(Core 방향)으로만 간다는 것입니다. Core와 Scene에서 나가는 화살표에는 외부 라이브러리가 없습니다. 그리고 DX12 라이브러리는 PRIVATE으로 연결해서, Renderer를 쓰는 Editor에는 d3dx12 include 경로가 넘어가지 않습니다.
 
-| 모듈 | 하는 일 | 현재 상태 (M2) |
+| 모듈 | 하는 일 | 현재 상태 (M3) |
 |---|---|---|
-| Core | 수학, 로그, 이벤트, ID, 기하 같은 순수 계산 | `Log`, `ILogSink`, `LE_ASSERT`, `Math`, `Geometry`, `Primitives` |
-| Scene | 오브젝트, 트랜스폼, 메시 저장소, 레이캐스트 | `MeshLibrary`, `MeshId` |
+| Core | 수학, 로그, 이벤트, ID, 기하 같은 순수 계산 | `Log`, `ILogSink`, `LE_ASSERT`, `Math`(Vec3, Quat, Mat4), `Geometry`, `Primitives`, `ObjectId`, `EventBus` |
+| Scene | 오브젝트, 트랜스폼, 메시 저장소, 레이캐스트 | `MeshLibrary`, `Scene`, `SceneObject`, `Transform` |
 | Platform | Win32 창과 입력을 감쌈 | `Window`, `Input`, `KeyCode` |
 | Renderer | DX12를 `IRenderer` 뒤에 감춤 | `IRenderer`, `Camera`, `DX12Renderer`와 내부 클래스 10개 |
-| Editor | 선택, Undo, 카메라 같은 에디터 기능과 화면(MVP) | UI 셸, Console(MVP), Scene 패널, 빈 패널 2개 |
+| Editor | 선택, Undo, 카메라 같은 에디터 기능과 화면(MVP) | `Selection`, `ObjectActions`, UI 셸과 메뉴, Console / Objects / Inspector(MVP), Scene 패널 |
 | App | 모든 객체를 만들고 연결하고, 메인 루프를 돌림 | `EditorApp`, `ImGuiLayer` |
 
 ### "안쪽은 바깥을 모른다"를 지키는 방법
@@ -118,6 +118,55 @@ classDiagram
 이 그림에서 볼 점은 `PrimitiveInfo` 표입니다. 도형마다 이름과 생성 함수를 한 줄씩 적어 두고, `MeshLibrary`는 이 표를 돌면서 도형을 만듭니다. 그래서 새 도형을 추가할 때 기존 코드는 표에 한 줄만 늘어납니다. M3의 Create 메뉴도 이 표를 읽을 예정입니다.
 
 `Vec3`, `Mat4`는 DirectXMath를 감싼 단순한 구조체입니다. 처음에는 `XMFLOAT3`, `XMMATRIX`를 그대로 쓰려고 했는데, 그러면 Scene과 Renderer의 공개 헤더까지 DirectXMath를 include 해야 했습니다. DirectXMath는 `Math.cpp` 안에서만 씁니다.
+M3에서 씬 쪽 클래스가 생겼습니다.
+
+```mermaid
+classDiagram
+    class ObjectId {
+        +index: uint32
+        +generation: uint32
+    }
+    class EventBus {
+        +Subscribe(type, handler) uint32
+        +Unsubscribe(id)
+        +Publish(event)
+    }
+    class Scene {
+        +CreateObject(initial) ObjectId
+        +DestroyObject(id) bool
+        +FlushDestroyed()
+        +FindObject(id) SceneObject*
+        +SetObjectName(id, name) bool
+        +GetObjectIds() vector~ObjectId~
+    }
+    class SceneObject {
+        +name: string
+        +active: bool
+        +transform: Transform
+        +hasMeshRenderer: bool
+        +meshRenderer: MeshRenderer
+    }
+    class Transform {
+        +SetPosition() / SetRotation() / SetScale()
+        +GetWorldMatrix() Mat4
+    }
+    class MeshRenderer {
+        +mesh: MeshId
+        +color: Color
+        +visible: bool
+    }
+    Scene *-- SceneObject : 칸(Slot) 배열
+    Scene --> EventBus : 생성 / 삭제 / 이름 변경 알림
+    Scene ..> ObjectId : 돌려준다
+    SceneObject *-- Transform
+    SceneObject *-- MeshRenderer
+    MeshRenderer --> MeshId
+```
+
+이 그림에서 볼 점은 밖으로 나가는 게 `SceneObject*`가 아니라 `ObjectId`라는 것입니다. 오브젝트가 지워지면 그 칸의 `generation`이 1 올라가서, 예전 ID로 `FindObject`를 하면 `nullptr`이 나옵니다. 지워진 칸을 새 오브젝트가 다시 써도 예전 ID와 헷갈리지 않습니다.
+
+`ObjectId`는 처음에 Scene에 두려고 했는데 Core에 있습니다. `EventBus`(Core)가 이벤트에 ID를 실어야 하는데 Core는 Scene을 모르기 때문입니다. ID는 숫자 두 개짜리 단순한 값이라 Core에 있어도 이상하지 않다고 생각했습니다.
+
 ### 2.2 Platform / Renderer
 
 Platform은 M1과 같아서 Renderer만 그렸습니다. (Platform: `Window`가 Win32 메시지를 받아 `Input`에 전달합니다.)
@@ -176,6 +225,33 @@ classDiagram
 `GpuResource`는 리소스와 현재 상태를 같이 들고 있어서, 상태 전환을 `Transition()` 하나로만 합니다. 씬 뷰 텍스처는 매 프레임 SRV → RT → SRV로 바뀌는데, 상태를 직접 기억하는 대신 이 클래스에 맡겼습니다.
 
 ### 2.3 Editor Services
+
+```mermaid
+classDiagram
+    class Selection {
+        +Select(id)
+        +Toggle(id)
+        +Clear()
+        +Contains(id) bool
+        +GetSelected() vector~ObjectId~
+    }
+    class ObjectActions {
+        +CreatePrimitive(type) ObjectId
+        +CreateEmpty() ObjectId
+        +DeleteSelected()
+        +Rename(id, name) bool
+        +NewScene()
+    }
+    class EventBus
+    class Scene
+    Selection --> EventBus : SelectionChanged 발행, ObjectDestroyed 구독
+    ObjectActions --> Scene
+    ObjectActions --> Selection : 새로 만든 것을 선택
+```
+
+`ObjectActions`는 계획에 없던 클래스입니다. Create 메뉴(`EditorShellPresenter`)와 Objects 우클릭 메뉴(`ObjectListPresenter`)가 같은 일을 하는데, 각자 Scene을 고치면 같은 코드가 두 벌이 됩니다. 그래서 한 곳에 모았습니다. M6에서는 이 클래스 안만 Command 실행으로 바꾸면 되고, 부르는 쪽 Presenter는 그대로 둘 수 있을 것 같습니다.
+
+`Selection`은 `ObjectDestroyed`를 구독해서, 지워진 오브젝트를 선택 목록에서 스스로 뺍니다. 삭제하는 쪽이 "선택에서도 빼 줘"를 따로 부르지 않아도 됩니다.
 ### 2.4 Editor UI (MVP)
 
 ```mermaid
@@ -194,8 +270,20 @@ classDiagram
         +Draw()
     }
     class EditorShellPresenter {
+        +OnNewSceneClicked()
+        +OnCreatePrimitiveClicked(type)
+        +OnDeleteClicked()
         +OnExitClicked()
-        +IsExitRequested() bool
+    }
+    class ObjectListPresenter {
+        +GetItems() vector~ObjectListItem~
+        +OnClicked(id, ctrl)
+        +OnRename(id, name)
+    }
+    class InspectorPresenter {
+        +GetState() InspectorState
+        +OnPositionChanged(v)
+        +OnRotationChanged(degrees)
     }
     class ConsoleView
     class ConsolePresenter {
@@ -204,16 +292,18 @@ classDiagram
         +OnLevelToggled(level, shown)
         +OnClearClicked()
     }
-    class ObjectsView
+    class ObjectListView
     class InspectorView
     class SceneView
     EditorShellView --> EditorShellPresenter
     EditorShellView o-- IPanel : 패널 목록
     IPanel <|.. ConsoleView
-    IPanel <|.. ObjectsView
+    IPanel <|.. ObjectListView
     IPanel <|.. InspectorView
     IPanel <|.. SceneView
     ConsoleView --> ConsolePresenter
+    ObjectListView --> ObjectListPresenter
+    InspectorView --> InspectorPresenter
     ILogSink <|.. ConsolePresenter
 ```
 
@@ -221,11 +311,15 @@ classDiagram
 
 패널을 보이거나 숨기는 것과 레이아웃 초기화는 Presenter를 거치지 않고 `EditorShellView`가 직접 처리합니다. 씬 데이터와 상관없는 순수한 화면 상태라서, 이것까지 Presenter로 보내면 오히려 코드만 늘어난다고 판단했습니다. 반대로 종료는 앱의 동작이라서 Presenter를 거치게 했습니다. 이 경계가 맞는지는 아직 확신이 없습니다.
 
+M3에서 같은 고민이 또 있었습니다. Objects 패널에서 "지금 어느 줄의 이름을 고치는 중인지"와 입력 칸의 글자는 View가 들고 있습니다. 이름이 확정(Enter, 다른 곳 클릭)될 때만 Presenter에 넘깁니다.
+
+`InspectorPresenter`는 회전을 보여 줄 때 사용자가 입력한 오일러 각을 기억해 둡니다. 저장은 쿼터니언이라서 매 프레임 오일러 각으로 다시 바꾸면, 180을 입력했는데 다른 조합의 숫자로 바뀌어 보이는 일이 생깁니다. 쿼터니언이 다른 곳에서 바뀌었을 때만 다시 계산합니다.
+
 ## 3. 주요 흐름 (시퀀스 다이어그램)
 
 ### 3.1 한 프레임
 
-`EditorApp::Run`과 `EditorApp::Tick`의 실제 호출 순서입니다. 입력, 단축키, 카메라, 지연 삭제 단계는 아직 없습니다(M3, M4).
+`EditorApp::Run`과 `EditorApp::Tick`의 실제 호출 순서입니다. 입력, 단축키, 카메라 단계는 아직 없습니다(M4).
 
 ```mermaid
 sequenceDiagram
@@ -243,6 +337,7 @@ sequenceDiagram
     App->>Shell: Draw()
     Note over Shell: SceneView가 패널 크기를 SP.OnViewportResized()로 알림
     App->>R: ResizeSceneView(SP의 패널 크기)
+    App->>App: scene.FlushDestroyed() 지울 표시된 오브젝트를 실제로 지움
     App->>R: BeginFrame() 백버퍼 지우기, 상수 버퍼 영역 초기화
     App->>R: RenderScene() 씬 뷰 텍스처에 도형 그리기
     App->>UI: Render() UI(씬 뷰 텍스처 포함)를 백버퍼에
@@ -254,6 +349,31 @@ sequenceDiagram
 패널 크기가 바뀐 프레임에는 ImGui가 이미 이전 텍스처로 그리도록 기록한 뒤에 새 텍스처를 만듭니다. 그래서 이전 텍스처와 SRV 슬롯은 바로 지우지 않고 DeferredRelease로 넘깁니다.
 
 ### 3.2 메뉴로 큐브 만들기
+
+M3 기준입니다. M6에서 `ObjectActions` 안이 Command 실행으로 바뀝니다.
+
+```mermaid
+sequenceDiagram
+    participant V as EditorShellView
+    participant P as EditorShellPresenter
+    participant A as ObjectActions
+    participant S as Scene
+    participant E as EventBus
+    participant Sel as Selection
+    participant OL as ObjectListPresenter
+
+    V->>P: OnCreatePrimitiveClicked(Cube)
+    P->>A: CreatePrimitive(Cube)
+    A->>S: CreateObject(이름 Cube, MeshId)
+    S->>E: Publish(ObjectCreated)
+    E->>OL: 목록 다시 만들기 표시
+    A->>Sel: Select(새 ID)
+    Sel->>E: Publish(SelectionChanged)
+    E->>OL: 목록 다시 만들기 표시
+    Note over OL: 다음에 Objects 패널을 그릴 때 한 번만 목록을 다시 만든다
+```
+
+이 그림에서 볼 점은 `ObjectListPresenter`가 큐브를 누가 만들었는지 모른다는 것입니다. 메뉴에서 만들든 우클릭으로 만들든 이벤트만 받습니다. 이벤트를 받을 때 바로 목록을 만들지 않고 표시만 해 두기 때문에, 위처럼 이벤트가 두 번 와도 목록은 한 번만 만듭니다.
 ### 3.3 씬 뷰 클릭으로 선택하기 (픽킹)
 ### 3.4 삭제 후 Undo
 
@@ -276,6 +396,7 @@ sequenceDiagram
 
 | 날짜 | 이전 방식 | 바꾼 방식 | 바꾼 이유 | 관련 DebugLog |
 |---|---|---|---|---|
+| (M3) | `ObjectId`를 Scene 모듈에 둠 (지침 2절) | Core에 둠 | Core의 `EventBus`가 이벤트에 ID를 실어야 하는데 Core는 Scene을 모름 | - |
 | (M2 시작) | `DX12Renderer.cpp` 한 파일(462줄)에 DX12 객체를 `DX12Objects` 구조체 하나로 모아 둠 | `DX12Device`, `SwapChain`, `CommandContext`, `GpuResource` 등으로 나누고 `DX12Renderer`는 조율만 함 | 메시와 오프스크린 타깃이 들어오면 1000줄 가까이 될 것 같았습니다. 바뀌는 이유가 다른 코드를 나눴습니다 | - |
 | (M2 시작) | 백버퍼 포맷을 `ImGuiLayer.cpp`에도 따로 적음 | `DX12Renderer::GetBackBufferFormat()`으로 받음 | 한쪽만 바꾸면 어긋나는 문제 (M1 리뷰 6.1) | - |
 
@@ -289,7 +410,9 @@ M1에서 적은 `DX12Renderer.cpp` 크기 문제와 백버퍼 포맷 중복은 M
 
 그런데 같은 종류의 문제가 다른 곳에 또 생겼습니다. 씬 뷰 포맷(`R8G8B8A8_UNORM`, `D32_FLOAT`)이 `Engine/Renderer/src/SceneViewTarget.cpp`와 `Engine/Renderer/src/ScenePipeline.cpp` 두 곳에 따로 적혀 있습니다. 둘 다 Renderer 안이라서 공통 헤더로 옮기면 바로 고칠 수 있습니다.
 
-`Engine/Renderer/src/DX12Renderer.cpp`의 `RenderScene`에 도형 3개의 위치와 색이 직접 적혀 있습니다. M3에서 Scene이 생기기 전까지 쓰는 임시 코드입니다(`TODO(M3)`).
+M2에서 적은 `RenderScene`의 임시 도형 배치는 M3에서 씬 순회로 바꿨습니다.
+
+`Editor/src/UI/Presenters/InspectorPresenter.cpp`가 오브젝트 값을 매 프레임 바로 고칩니다. 드래그하는 동안 프레임마다 값이 바뀌어서, 지금 구조 그대로 M6에서 Command를 만들면 드래그 한 번에 Command가 수십 개 생깁니다. M6에서 "편집 시작 / 끝"을 View에서 받아야 합니다.
 
 `Editor/src/UI/Views/EditorShellView.cpp`의 기본 레이아웃이 패널 이름("Objects", "Console" 등)을 문자열로 직접 씁니다. 각 View의 `GetName()`과 같은 문자열이 두 곳에 있는 셈이라, 이름을 바꾸면 레이아웃이 조용히 깨집니다.
 
