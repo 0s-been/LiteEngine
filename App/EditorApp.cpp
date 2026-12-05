@@ -14,11 +14,13 @@
 #include "Editor/UI/Presenters/InspectorPresenter.h"
 #include "Editor/UI/Presenters/ObjectListPresenter.h"
 #include "Editor/UI/Presenters/ScenePresenter.h"
+#include "Editor/UI/Presenters/StatsPresenter.h"
 #include "Editor/UI/Views/ConsoleView.h"
 #include "Editor/UI/Views/EditorShellView.h"
 #include "Editor/UI/Views/InspectorView.h"
 #include "Editor/UI/Views/ObjectListView.h"
 #include "Editor/UI/Views/SceneView.h"
+#include "Editor/UI/Views/StatsView.h"
 #include "Platform/Input.h"
 #include "Platform/Timer.h"
 #include "Platform/Window.h"
@@ -115,6 +117,7 @@ namespace le::app
                                                                               *m_objectActions, *m_shortcuts, *m_events);
         m_inspectorPresenter = std::make_unique<editor::InspectorPresenter>(*m_scene, *m_meshLibrary,
                                                                             *m_selection, *m_objectActions);
+        m_statsPresenter = std::make_unique<editor::StatsPresenter>(*m_scene);
         m_shellPresenter = std::make_unique<editor::EditorShellPresenter>(*m_objectActions, *m_history, *m_selection,
                                                                           *m_shortcuts);
         m_shellView = std::make_unique<editor::EditorShellView>(*m_shellPresenter);
@@ -122,6 +125,7 @@ namespace le::app
         m_shellView->AddPanel(std::make_unique<editor::SceneView>(*m_scenePresenter));
         m_shellView->AddPanel(std::make_unique<editor::InspectorView>(*m_inspectorPresenter));
         m_shellView->AddPanel(std::make_unique<editor::ConsoleView>(*m_consolePresenter));
+        m_shellView->AddPanel(std::make_unique<editor::StatsView>(*m_statsPresenter));
 
         // 8. 예제 씬
         CreateDefaultScene();
@@ -173,6 +177,7 @@ namespace le::app
         //    씬 뷰 텍스처 ID는 렌더러 → Presenter로, 패널 크기는 Presenter → 렌더러로 App이 옮겨 준다
         m_scenePresenter->BeginFrame();
         m_scenePresenter->SetTextureId(m_renderer->GetSceneViewTextureId());
+        m_statsPresenter->OnFrame(deltaTime, m_renderer->GetLastDrawCallCount()); // 드로우콜은 지난 프레임 값
         m_imgui->BeginFrame();
         m_shellView->Draw();
         m_renderer->ResizeSceneView(m_scenePresenter->GetViewportWidth(), m_scenePresenter->GetViewportHeight());
@@ -212,6 +217,7 @@ namespace le::app
         m_shellView.reset();
         m_shellPresenter.reset();
         m_inspectorPresenter.reset();
+        m_statsPresenter.reset();
         m_objectListPresenter.reset();
         m_scenePresenter.reset();
         m_shortcuts.reset();

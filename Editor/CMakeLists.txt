@@ -26,11 +26,13 @@ add_library(Editor STATIC
     include/Editor/UI/Presenters/InspectorPresenter.h
     include/Editor/UI/Presenters/ObjectListPresenter.h
     include/Editor/UI/Presenters/ScenePresenter.h
+    include/Editor/UI/Presenters/StatsPresenter.h
     src/UI/Presenters/ConsolePresenter.cpp
     src/UI/Presenters/EditorShellPresenter.cpp
     src/UI/Presenters/InspectorPresenter.cpp
     src/UI/Presenters/ObjectListPresenter.cpp
     src/UI/Presenters/ScenePresenter.cpp
+    src/UI/Presenters/StatsPresenter.cpp
 
     # Views (ImGui는 여기서만)
     include/Editor/UI/Views/IPanel.h
@@ -39,11 +41,13 @@ add_library(Editor STATIC
     include/Editor/UI/Views/InspectorView.h
     include/Editor/UI/Views/ObjectListView.h
     include/Editor/UI/Views/SceneView.h
+    include/Editor/UI/Views/StatsView.h
     src/UI/Views/ConsoleView.cpp
     src/UI/Views/EditorShellView.cpp
     src/UI/Views/InspectorView.cpp
     src/UI/Views/ObjectListView.cpp
     src/UI/Views/SceneView.cpp
+    src/UI/Views/StatsView.cpp
 )
 target_include_directories(Editor
     PUBLIC include

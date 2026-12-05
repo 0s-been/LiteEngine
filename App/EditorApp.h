@@ -36,6 +36,7 @@ namespace le::editor
     class ObjectActions;
     class ObjectListPresenter;
     class ScenePresenter;
+    class StatsPresenter;
     class Selection;
     class Shortcuts;
 }
@@ -90,6 +91,7 @@ namespace le::app
         std::unique_ptr<editor::ScenePresenter> m_scenePresenter;
         std::unique_ptr<editor::ObjectListPresenter> m_objectListPresenter;
         std::unique_ptr<editor::InspectorPresenter> m_inspectorPresenter;
+        std::unique_ptr<editor::StatsPresenter> m_statsPresenter;
         std::unique_ptr<editor::EditorShellPresenter> m_shellPresenter;
         std::unique_ptr<editor::EditorShellView> m_shellView;
     };
