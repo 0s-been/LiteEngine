@@ -39,6 +39,10 @@ namespace le::renderer
         // M13 CSM
         float cascadeSplits[4];         // x, y, z: 구간 i가 끝나는 카메라 깊이(뷰 공간 z). w: 그림자가 흐려지기 시작하는 깊이
         float cascadeNormalOffsets[4];  // x, y, z: 구간마다 그림자 비교 위치를 노멀 쪽으로 미는 최대 거리 (텍셀 크기가 달라서). w는 안 씀
+        // M14 시차 매핑
+        float parallaxEnabled;          // 1이면 노멀맵이 있는 오브젝트에 시차 매핑 (노멀맵 알파 = 높이)
+        float parallaxScale;            // 가장 깊은 곳의 깊이 (UV 단위). 클수록 깊게 파여 보인다
+        float padding3[2];
     };
 
     // b1: 오브젝트마다 한 번
@@ -51,6 +55,6 @@ namespace le::renderer
         float material[4];              // x = metallic, y = roughness, z / w는 안 씀
     };
 
-    static_assert(sizeof(FrameConstantData) == 432, "Mesh.hlsl의 FrameConstants 크기와 달라졌습니다");
+    static_assert(sizeof(FrameConstantData) == 448, "Mesh.hlsl의 FrameConstants 크기와 달라졌습니다");
     static_assert(sizeof(ObjectConstantData) == 160, "Mesh.hlsl의 ObjectConstants 크기와 달라졌습니다");
 }

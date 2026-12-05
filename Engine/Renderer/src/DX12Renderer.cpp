@@ -421,6 +421,10 @@ namespace le::renderer
         }
         baseData.cascadeSplits[3] = cascades.fadeStartDepth;
         baseData.cascadeNormalOffsets[3] = 0.0f;
+        baseData.parallaxEnabled = 0.0f;
+        baseData.parallaxScale = 0.0f;
+        baseData.padding3[0] = 0.0f;
+        baseData.padding3[1] = 0.0f;
 
         // 2. 섀도우 패스용: 구간마다 viewProjection 자리에 그 구간의 빛 행렬을 넣는다
         for (uint32_t i = 0; i < cascades.count; ++i)
@@ -452,6 +456,8 @@ namespace le::renderer
         frameData.iblIntensity = m_settings.iblIntensity;
         frameData.prefilteredMaxMip = static_cast<float>(m_iblPass->GetPrefilteredMipCount() - 1);
         frameData.showCascades = m_settings.showCascades ? 1.0f : 0.0f;
+        frameData.parallaxEnabled = m_settings.parallax ? 1.0f : 0.0f;
+        frameData.parallaxScale = m_settings.parallaxScale;
 
         frame.frameAddress = m_frameConstants->Push(&frameData, sizeof(frameData));
         if (frame.frameAddress == 0)

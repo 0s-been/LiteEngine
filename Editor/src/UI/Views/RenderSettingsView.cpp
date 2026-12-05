@@ -160,6 +160,22 @@ namespace le::editor
         {
             m_presenter.OnNormalMappingChanged(normalMapping);
         }
+        bool parallax = settings.parallax;
+        if (ImGui::Checkbox("Parallax Mapping", &parallax))
+        {
+            m_presenter.OnParallaxChanged(parallax);
+        }
+        ImGui::BeginDisabled(!settings.parallax);
+        float parallaxScale = settings.parallaxScale;
+        if (ImGui::SliderFloat("Height Scale", &parallaxScale, 0.0f, m_presenter.GetMaxParallaxScale(), "%.3f"))
+        {
+            m_presenter.OnParallaxScaleChanged(parallaxScale);
+        }
+        if (ImGui::IsItemDeactivatedAfterEdit())
+        {
+            m_presenter.OnParallaxScaleEditFinished();
+        }
+        ImGui::EndDisabled();
         float lightYaw = settings.lightYaw;
         if (ImGui::SliderFloat("Yaw", &lightYaw, 0.0f, 360.0f, "%.0f deg"))
         {

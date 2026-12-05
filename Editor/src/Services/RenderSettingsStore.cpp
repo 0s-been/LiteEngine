@@ -104,6 +104,15 @@ namespace le::editor
                 // 숫자가 아니면 0(기본값)이 된다. 범위는 Presenter가 자른다
                 outSettings.exposure = static_cast<float>(std::atof(value.c_str()));
             }
+            else if (key == "parallax")
+            {
+                outSettings.parallax = ParseBool(value, outSettings.parallax);
+            }
+            else if (key == "parallaxScale")
+            {
+                // 숫자가 아니면 0이 된다. 범위는 Presenter가 자른다
+                outSettings.parallaxScale = static_cast<float>(std::atof(value.c_str()));
+            }
             else if (key == "normalMapping")
             {
                 outSettings.normalMapping = ParseBool(value, outSettings.normalMapping);
@@ -198,6 +207,8 @@ namespace le::editor
         file << "exposure=" << settings.exposure << "\n";
         file << "gammaCorrection=" << (settings.gammaCorrection ? 1 : 0) << "\n";
         file << "normalMapping=" << (settings.normalMapping ? 1 : 0) << "\n";
+        file << "parallax=" << (settings.parallax ? 1 : 0) << "\n";
+        file << "parallaxScale=" << settings.parallaxScale << "\n";
         file << "pbr=" << (settings.pbr ? 1 : 0) << "\n";
         file << "ssao=" << (settings.ssao ? 1 : 0) << "\n";
         file << "ssaoRadius=" << settings.ssaoRadius << "\n";

@@ -12,6 +12,8 @@ namespace le::editor
     // CSM 그림자 거리 범위. 짧을수록 가까운 그림자가 선명하고, 길수록 먼 곳까지 그림자가 생긴다
     const float kMinShadowDistance = 10.0f;
     const float kMaxShadowDistance = 200.0f;
+    // 시차 깊이 범위 (UV 단위). 너무 크면 홈 안쪽이 늘어나 보이고 층 사이 계단이 보인다
+    const float kMaxParallaxScale = 0.1f;
     // 빛 높이 범위. 0에 가까우면 그림자가 끝없이 길어져서 섀도우맵 해상도가 부족해진다
     const float kMinLightPitch = 5.0f;
     const float kMaxLightPitch = 90.0f;
@@ -45,6 +47,7 @@ namespace le::editor
         ClampExposure();
         ClampIblIntensity();
         ClampShadowDistance();
+        ClampParallaxScale();
         m_camera.SetFarPlane(farPlane);
     }
 
@@ -427,6 +430,40 @@ namespace le::editor
         if (m_settings.shadowDistance > kMaxShadowDistance)
         {
             m_settings.shadowDistance = kMaxShadowDistance;
+        }
+    }
+
+    void RenderSettingsPresenter::OnParallaxChanged(bool enabled)
+    {
+        m_settings.parallax = enabled;
+        SaveSettings();
+    }
+
+    void RenderSettingsPresenter::OnParallaxScaleChanged(float scale)
+    {
+        m_settings.parallaxScale = scale;
+        ClampParallaxScale();
+    }
+
+    void RenderSettingsPresenter::OnParallaxScaleEditFinished()
+    {
+        SaveSettings();
+    }
+
+    float RenderSettingsPresenter::GetMaxParallaxScale() const
+    {
+        return kMaxParallaxScale;
+    }
+
+    void RenderSettingsPresenter::ClampParallaxScale()
+    {
+        if (m_settings.parallaxScale < 0.0f)
+        {
+            m_settings.parallaxScale = 0.0f;
+        }
+        if (m_settings.parallaxScale > kMaxParallaxScale)
+        {
+            m_settings.parallaxScale = kMaxParallaxScale;
         }
     }
 

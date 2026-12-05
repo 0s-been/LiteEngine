@@ -55,6 +55,11 @@ namespace le::editor
         void OnSsaoChanged(bool enabled);
         void OnPbrChanged(bool enabled);
         void OnNormalMappingChanged(bool enabled);
+        void OnParallaxChanged(bool enabled);
+        // 시차 깊이 슬라이더. 드래그 중에는 값만 바꾸고 놓을 때 저장한다
+        void OnParallaxScaleChanged(float scale);
+        void OnParallaxScaleEditFinished();
+        float GetMaxParallaxScale() const;
         // SSAO 슬라이더. 드래그 중에는 값만 바꾸고 놓을 때 저장한다
         void OnSsaoRadiusChanged(float radius);
         void OnSsaoIntensityChanged(float intensity);
@@ -95,6 +100,7 @@ namespace le::editor
         void ClampExposure();
         void ClampIblIntensity();
         void ClampShadowDistance();
+        void ClampParallaxScale();
 
         RenderSettingsStore& m_store;
         EditorCamera& m_camera;

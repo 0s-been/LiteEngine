@@ -25,6 +25,9 @@ cbuffer FrameConstants : register(b0)
     float showCascades;           // 1이면 구간마다 색을 칠한다 (디버그)
     float4 cascadeSplits;         // xyz: 구간 i가 끝나는 카메라 깊이, w: 그림자가 흐려지기 시작하는 깊이
     float4 cascadeNormalOffsets;  // xyz: 구간마다 normal offset 최대 거리 (월드 단위)
+    float parallaxEnabled;        // 1이면 시차 매핑 (노멀맵이 있는 오브젝트만)
+    float parallaxScale;          // 가장 깊은 곳의 깊이 (UV 단위)
+    float2 framePadding3;
 };
 
 cbuffer ObjectConstants : register(b1)
@@ -305,13 +308,79 @@ float3 ApplyNormalMap(float3 normal, float3 tangent, float2 uv)
     return normalize(sampled.x * T + sampled.y * B + sampled.z * N);
 }
 
+// 시차 매핑 (Parallax Occlusion Mapping, M14)
+// 노멀맵 알파의 높이(1 = 표면, 0 = 가장 깊은 곳)를 "실제로 파인 홈"으로 보고, 보는 방향으로 들어가는 시선이
+// 홈의 바닥과 처음 만나는 곳의 UV를 찾는다. 그 UV로 색과 노멀을 읽으면 비스듬히 볼 때 앞쪽 턱이 뒤쪽을 가린다.
+//   1. 시선을 탄젠트 공간으로 바꾼다 (x = u 방향, y = v 방향, z = 표면 바깥)
+//   2. 깊이 0 ~ 1을 층 여러 개로 나누고, 한 층 내려갈 때마다 시선 방향으로 UV를 조금씩 민다
+//   3. "지금 층의 깊이 >= 높이맵의 깊이"가 되면 홈 바닥에 닿은 것이다
+//   4. 마지막 두 층 사이를 직선으로 보간해서 계단처럼 보이지 않게 한다
+// [주의] 실루엣(물체 가장자리 모양)은 바뀌지 않는다. 그림자와 SSAO도 평평한 면 기준이다
+float2 ApplyParallax(float3 normal, float3 tangent, float3 toCamera, float2 uv)
+{
+    // 1. 탄젠트 공간의 시선 (ApplyNormalMap과 같은 T, B, N)
+    float3 N = normal;
+    float3 T = normalize(tangent - dot(tangent, N) * N);
+    float3 B = cross(N, T);
+    float3 viewTangent = float3(dot(toCamera, T), dot(toCamera, B), dot(toCamera, N));
+    viewTangent = normalize(viewTangent);
+
+    // 2. 비스듬히 볼수록 UV가 많이 밀려서 층을 많이 쓴다 (8 ~ 32층)
+    float layerCount = lerp(32.0f, 8.0f, saturate(viewTangent.z));
+    float layerDepth = 1.0f / layerCount;
+    // 깊이 1(가장 깊은 곳)까지 내려갔을 때 밀리는 UV. z가 0에 가까우면 끝없이 커져서 0.1로 막는다
+    float2 maxShift = viewTangent.xy / max(viewTangent.z, 0.1f) * parallaxScale;
+    float2 uvStep = maxShift / layerCount;
+
+    // 반복문 안에서 Sample을 쓰면 밉 레벨을 구하는 미분이 불안정해서, 원래 UV의 미분을 미리 구해 SampleGrad로 읽는다
+    float2 uvDx = ddx(uv);
+    float2 uvDy = ddy(uv);
+
+    // 3. 한 층씩 내려간다
+    float2 currentUv = uv;
+    float currentLayer = 0.0f;
+    float currentDepth = 1.0f - normalMapTexture.SampleGrad(textureSampler, currentUv, uvDx, uvDy).a;
+    [loop]
+    for (int i = 0; i < 32; ++i)
+    {
+        if (currentLayer >= currentDepth || (float)i >= layerCount)
+        {
+            break;
+        }
+        currentUv = currentUv - uvStep;
+        currentLayer = currentLayer + layerDepth;
+        currentDepth = 1.0f - normalMapTexture.SampleGrad(textureSampler, currentUv, uvDx, uvDy).a;
+    }
+
+    // 4. 바로 앞 층(아직 홈 위)과 지금 층(홈 아래) 사이에서 높이맵과 만나는 곳을 비율로 찾는다
+    float2 previousUv = currentUv + uvStep;
+    float afterGap = currentDepth - currentLayer;
+    float previousDepth = 1.0f - normalMapTexture.SampleGrad(textureSampler, previousUv, uvDx, uvDy).a;
+    float beforeGap = previousDepth - (currentLayer - layerDepth);
+    float weight = 0.0f;
+    if (afterGap - beforeGap != 0.0f)
+    {
+        weight = afterGap / (afterGap - beforeGap);
+    }
+    return lerp(currentUv, previousUv, saturate(weight));
+}
+
 float4 PSMain(PSInput input) : SV_TARGET
 {
     float3 normal = normalize(input.normal);
     float3 geometryNormal = normal; // 그림자 normal offset은 노멀맵 적용 전 노멀로
+    float3 toCamera = normalize(cameraPosition - input.worldPosition);
+
+    // 0. 시차 매핑: 색과 노멀을 읽을 UV를 시선 방향으로 민다 (노멀맵이 있는 오브젝트만. 알파에 높이가 있다)
+    float2 uv = input.uv;
+    if (parallaxEnabled > 0.5f && input.material.z > 0.5f)
+    {
+        uv = ApplyParallax(normal, input.tangent, toCamera, input.uv);
+    }
+
     if (normalMapping > 0.5f && input.material.z > 0.5f)
     {
-        normal = ApplyNormalMap(normal, input.tangent, input.uv);
+        normal = ApplyNormalMap(normal, input.tangent, uv);
     }
     float3 toLight = -lightDirection; // 빛을 "향하는" 방향
 
@@ -345,7 +414,7 @@ float4 PSMain(PSInput input) : SV_TARGET
     // 3. 조명. 간접광은 IBL을 켜면 하늘에서 계산한 값, 끄면 예전처럼 "ambient * 색"
     //    색 선택기에서 고른 색과 알베도 텍스처는 "화면에 보이는 색"(sRGB)이라서, 빛 계산 전에 선형 값으로 바꾼다
     //    둘을 먼저 곱하고 바꿔도 결과가 같다 (pow(a * b) = pow(a) * pow(b))
-    float3 albedo = input.color.rgb * albedoMapTexture.Sample(textureSampler, input.uv).rgb;
+    float3 albedo = input.color.rgb * albedoMapTexture.Sample(textureSampler, uv).rgb;
     if (gammaCorrection > 0.5f)
     {
         albedo = SrgbToLinear(albedo);
@@ -353,7 +422,6 @@ float4 PSMain(PSInput input) : SV_TARGET
     float3 litColor = float3(0.0f, 0.0f, 0.0f);
     if (pbrEnabled > 0.5f)
     {
-        float3 toCamera = normalize(cameraPosition - input.worldPosition);
         float3 direct = ComputeDirectPbr(normal, toCamera, toLight, albedo, input.material.x, input.material.y, shadow);
         float3 indirect = albedo * ambientLight;
         if (iblEnabled > 0.5f)

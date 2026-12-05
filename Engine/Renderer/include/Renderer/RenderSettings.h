@@ -31,6 +31,8 @@ namespace le::renderer
         bool toneMapping = true;     // HDR 색을 ACES 곡선으로 0 ~ 1에 맞춘다 (끄면 1에서 잘라서 밝은 곳이 하얗게 뭉친다)
         float exposure = 0.0f;       // 노출 (EV). 톤 매핑 전에 색에 2^exposure를 곱한다. +1이면 두 배 밝게
         bool gammaCorrection = true; // 색을 선형으로 바꿔 계산하고 마지막에 sRGB로 되돌린다 (끄면 M10까지의 계산 방식)
+        bool parallax = true;        // 시차 매핑: 노멀맵 알파(높이)로 UV를 밀어 홈이 파인 것처럼 (노멀맵이 있는 오브젝트만)
+        float parallaxScale = 0.04f; // 가장 깊은 곳의 깊이 (UV 단위, 0 ~ 0.1)
         bool normalMapping = true;   // 머티리얼의 노멀맵을 쓴다 (끄면 정점 노멀만)
         bool pbr = true;             // PBR(Cook-Torrance, metallic / roughness). 끄면 예전 Lambert
         bool ssao = true;            // 화면 공간 앰비언트 오클루전 (구석, 물체가 닿는 곳의 ambient를 줄인다)
