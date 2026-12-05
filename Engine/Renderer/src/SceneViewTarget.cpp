@@ -26,6 +26,9 @@ namespace le::renderer
         , m_dsvIndex(0)
         , m_srvIndex(0)
         , m_hasSrv(false)
+        , m_displayRtvIndex(0)
+        , m_displaySrvIndex(0)
+        , m_hasDisplaySrv(false)
         , m_msaaRtvIndex(0)
         , m_msaaDsvIndex(0)
         , m_msaaActive(false)
@@ -55,6 +58,10 @@ namespace le::renderer
         {
             return false;
         }
+        if (!m_rtvAllocator.Allocate(m_displayRtvIndex))
+        {
+            return false;
+        }
         return true;
     }
 
@@ -64,10 +71,16 @@ namespace le::renderer
         m_depth.Release();
         m_msaaColor.Release();
         m_msaaDepth.Release();
+        m_displayColor.Release();
         if (m_hasSrv)
         {
             m_srvAllocator.Free(m_srvIndex);
             m_hasSrv = false;
+        }
+        if (m_hasDisplaySrv)
+        {
+            m_srvAllocator.Free(m_displaySrvIndex);
+            m_hasDisplaySrv = false;
         }
         m_width = 0;
         m_height = 0;
@@ -97,7 +110,8 @@ namespace le::renderer
 
     bool SceneViewTarget::IsReady() const
     {
-        return m_color.IsValid();
+        // 마지막에 만드는 표시용 텍스처까지 있어야 준비된 것이다
+        return m_color.IsValid() && m_displayColor.IsValid();
     }
 
     void SceneViewTarget::BeginRender(ID3D12GraphicsCommandList* commandList, bool msaa)
@@ -148,19 +162,50 @@ namespace le::renderer
             commandList->ResolveSubresource(m_color.Get(), 0, m_msaaColor.Get(), 0, kSceneColorFormat);
         }
 
-        // 2. ImGui가 읽을 수 있게 셰이더 리소스 상태로
+        // 2. 톤 매핑 패스가 읽을 수 있게 셰이더 리소스 상태로
         m_color.Transition(commandList, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         m_msaaActive = false;
     }
 
+    void SceneViewTarget::BeginDisplay(ID3D12GraphicsCommandList* commandList)
+    {
+        // 1. 표시용 컬러를 렌더 타깃으로. 풀스크린 삼각형이 모든 픽셀을 덮어서 지우기는 하지 않는다
+        m_displayColor.Transition(commandList, D3D12_RESOURCE_STATE_RENDER_TARGET);
+        D3D12_CPU_DESCRIPTOR_HANDLE rtv = m_rtvAllocator.GetCpuHandle(m_displayRtvIndex);
+        commandList->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
+
+        // 2. 뷰포트와 시저 (씬과 같은 크기)
+        D3D12_VIEWPORT viewport = {};
+        viewport.Width = static_cast<float>(m_width);
+        viewport.Height = static_cast<float>(m_height);
+        viewport.MinDepth = 0.0f;
+        viewport.MaxDepth = 1.0f;
+        commandList->RSSetViewports(1, &viewport);
+
+        D3D12_RECT scissor = {};
+        scissor.right = static_cast<LONG>(m_width);
+        scissor.bottom = static_cast<LONG>(m_height);
+        commandList->RSSetScissorRects(1, &scissor);
+    }
+
+    void SceneViewTarget::EndDisplay(ID3D12GraphicsCommandList* commandList)
+    {
+        m_displayColor.Transition(commandList, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    }
+
+    D3D12_GPU_DESCRIPTOR_HANDLE SceneViewTarget::GetColorSrv() const
+    {
+        return m_srvAllocator.GetGpuHandle(m_srvIndex);
+    }
+
     uint64_t SceneViewTarget::GetTextureId() const
     {
-        if (!m_hasSrv)
+        if (!m_hasDisplaySrv)
         {
             return 0;
         }
         // ImGui DX12 백엔드는 텍스처 ID를 SRV의 GPU 핸들 값으로 쓴다
-        return m_srvAllocator.GetGpuHandle(m_srvIndex).ptr;
+        return m_srvAllocator.GetGpuHandle(m_displaySrvIndex).ptr;
     }
 
     uint32_t SceneViewTarget::GetWidth() const
@@ -178,7 +223,7 @@ namespace le::renderer
         ID3D12Device* device = m_device.GetDevice();
         CD3DX12_HEAP_PROPERTIES defaultHeap(D3D12_HEAP_TYPE_DEFAULT);
 
-        // 1. 컬러 텍스처. 처음 상태는 ImGui가 읽는 PIXEL_SHADER_RESOURCE
+        // 1. HDR 컬러 텍스처. 처음 상태는 셰이더가 읽는 PIXEL_SHADER_RESOURCE
         CD3DX12_RESOURCE_DESC colorDesc = CD3DX12_RESOURCE_DESC::Tex2D(
             kSceneColorFormat, width, height, 1, 1, 1, 0, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET);
         D3D12_CLEAR_VALUE colorClear = {};
@@ -271,6 +316,30 @@ namespace le::renderer
         m_hasSrv = true;
         device->CreateShaderResourceView(m_color.Get(), nullptr, m_srvAllocator.GetCpuHandle(m_srvIndex));
 
+        // 5. 표시용 컬러 (톤 매핑 결과, 8비트). 지우지 않아서 clear 값은 주지 않는다
+        CD3DX12_RESOURCE_DESC displayDesc = CD3DX12_RESOURCE_DESC::Tex2D(
+            kSceneDisplayFormat, width, height, 1, 1, 1, 0, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET);
+        ComPtr<ID3D12Resource> displayColor;
+        hr = device->CreateCommittedResource(&defaultHeap, D3D12_HEAP_FLAG_NONE, &displayDesc,
+                                             D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, nullptr,
+                                             IID_PPV_ARGS(&displayColor));
+        if (FAILED(hr))
+        {
+            core::Log::Error("씬 뷰 표시용 텍스처 생성 실패 (hr = 0x%08X)", static_cast<unsigned int>(hr));
+            return false;
+        }
+        displayColor->SetName(L"SceneViewDisplayColor");
+        m_displayColor.Attach(displayColor.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+
+        device->CreateRenderTargetView(m_displayColor.Get(), nullptr, m_rtvAllocator.GetCpuHandle(m_displayRtvIndex));
+        if (!m_srvAllocator.Allocate(m_displaySrvIndex))
+        {
+            return false;
+        }
+        m_hasDisplaySrv = true;
+        device->CreateShaderResourceView(m_displayColor.Get(), nullptr,
+                                         m_srvAllocator.GetCpuHandle(m_displaySrvIndex));
+
         m_width = width;
         m_height = height;
         return true;
@@ -305,6 +374,16 @@ namespace le::renderer
         {
             m_deferredRelease.ReleaseSrv(m_srvIndex, fenceValue);
             m_hasSrv = false;
+        }
+        if (m_displayColor.IsValid())
+        {
+            m_deferredRelease.ReleaseResource(m_displayColor.Get(), fenceValue);
+            m_displayColor.Release();
+        }
+        if (m_hasDisplaySrv)
+        {
+            m_deferredRelease.ReleaseSrv(m_displaySrvIndex, fenceValue);
+            m_hasDisplaySrv = false;
         }
     }
 }

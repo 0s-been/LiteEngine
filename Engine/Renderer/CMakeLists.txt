@@ -23,6 +23,7 @@ add_library(Renderer STATIC
     src/GpuResource.h
     src/FrameConstants.h
     src/FrameConstants.cpp
+    src/FrameContext.h
     src/GpuResource.cpp
     src/MeshBufferCache.h
     src/MeshBufferCache.cpp
@@ -50,6 +51,8 @@ add_library(Renderer STATIC
     src/TextureCache.cpp
     src/TextureLoader.h
     src/TextureLoader.cpp
+    src/ToneMapPass.h
+    src/ToneMapPass.cpp
     src/SwapChain.cpp
 )
 target_include_directories(Renderer

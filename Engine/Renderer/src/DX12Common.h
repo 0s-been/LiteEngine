@@ -21,7 +21,10 @@ namespace le::renderer
     const DXGI_FORMAT kBackBufferFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
 
     // 씬 뷰 오프스크린 타깃 포맷. 텍스처(SceneViewTarget)와 PSO(ScenePipeline)가 같은 값을 써야 해서 여기 한 곳에서 정한다
-    const DXGI_FORMAT kSceneColorFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
+    // M11부터 씬은 HDR(1보다 밝은 값도 담는 float)로 그리고, 톤 매핑 패스가 0 ~ 1의 표시용 텍스처로 바꾼다
+    const DXGI_FORMAT kSceneColorFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
+    // 톤 매핑 결과(표시용). ImGui가 Scene 패널에 이 텍스처를 그린다
+    const DXGI_FORMAT kSceneDisplayFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
     const DXGI_FORMAT kSceneDepthFormat = DXGI_FORMAT_D32_FLOAT;            // DSV, PSO에서 보는 포맷
     // 깊이 텍스처를 셰이더에서도 읽으려면(깊이맵 보기, M7) 리소스는 TYPELESS로 만들고 뷰마다 포맷을 따로 준다
     const DXGI_FORMAT kSceneDepthResourceFormat = DXGI_FORMAT_R32_TYPELESS;

@@ -30,6 +30,7 @@ namespace le::renderer
     class ScenePipeline;
     class SceneViewTarget;
     class SwapChain;
+    class ToneMapPass;
     struct FrameContext;
     struct ScenePassBindings;
 
@@ -89,6 +90,7 @@ namespace le::renderer
         void RenderShadowPass(FrameContext& frame);
         void RenderPrepass(FrameContext& frame);
         void RenderMainPass(FrameContext& frame);
+        void RenderPostProcess(FrameContext& frame);
         void DrawHighlights(FrameContext& frame, const ScenePassBindings& bindings);
         // SSAO를 돌려야 하는지 (켜져 있거나, SSAO 디버그 화면을 보는 중)
         bool NeedsSsao() const;
@@ -113,6 +115,7 @@ namespace le::renderer
         std::unique_ptr<SsaoPass> m_ssaoPass;
         std::unique_ptr<ShadowMapPass> m_shadowMapPass;
         std::unique_ptr<SkyboxPass> m_skyboxPass;
+        std::unique_ptr<ToneMapPass> m_toneMapPass;
         std::unique_ptr<TextureCache> m_textureCache;
         std::unique_ptr<MeshBufferCache> m_meshCache;
 

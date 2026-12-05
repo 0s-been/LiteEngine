@@ -18,6 +18,7 @@
 #include "SkyboxPass.h"
 #include "ShaderConstants.h"
 #include "SwapChain.h"
+#include "ToneMapPass.h"
 
 #include "Core/Assert.h"
 #include "Core/Frustum.h"
@@ -143,6 +144,11 @@ namespace le::renderer
         {
             return false;
         }
+        m_toneMapPass = std::make_unique<ToneMapPass>(*m_device);
+        if (!m_toneMapPass->Init(shaderDirectory))
+        {
+            return false;
+        }
         m_meshCache = std::make_unique<MeshBufferCache>(*m_device, *m_deferredRelease);
         // 텍스처는 셰이더 폴더 옆의 textures 폴더에 복사된다 (App/CMakeLists.txt)
         m_textureCache = std::make_unique<TextureCache>(*m_device, *m_srvAllocator, *m_deferredRelease);
@@ -175,6 +181,11 @@ namespace le::renderer
             m_meshCache->Shutdown();
         }
         m_meshCache.reset();
+        if (m_toneMapPass != nullptr)
+        {
+            m_toneMapPass->Shutdown();
+        }
+        m_toneMapPass.reset();
         if (m_skyboxPass != nullptr)
         {
             m_skyboxPass->Shutdown();
@@ -280,10 +291,12 @@ namespace le::renderer
         RenderShadowPass(frame);
         // 3. 프리패스 + SSAO: 뷰 공간 노멀 / 깊이 → AO (필요할 때만)
         RenderPrepass(frame);
-        // 4. 메인 패스: 오브젝트, 스카이박스, 디버그 화면, 하이라이트 → 씬 뷰 텍스처 (MSAA면 resolve까지)
+        // 4. 메인 패스: 오브젝트, 스카이박스, 디버그 화면, 하이라이트 → HDR 씬 텍스처 (MSAA면 resolve까지)
         RenderMainPass(frame);
+        // 5. 후처리: HDR 씬 텍스처 → 톤 매핑 → 표시용 텍스처 (Scene 패널이 보여 주는 것)
+        RenderPostProcess(frame);
 
-        // 5. 이 다음에 ImGui가 백버퍼에 그리기 때문에 렌더 타깃을 백버퍼로 되돌려 둔다
+        // 6. 이 다음에 ImGui가 백버퍼에 그리기 때문에 렌더 타깃을 백버퍼로 되돌려 둔다
         D3D12_CPU_DESCRIPTOR_HANDLE rtv = m_swapChain->GetRtv(m_frameIndex);
         frame.commandList->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
     }
@@ -468,6 +481,16 @@ namespace le::renderer
         DrawHighlights(frame, bindings);
 
         m_sceneView->EndRender(commandList);
+    }
+
+    // 후처리
+    //   읽기: HDR 씬 텍스처 (메인 패스 결과)
+    //   쓰기: 표시용 텍스처 (ImGui가 Scene 패널에 그린다)
+    void DX12Renderer::RenderPostProcess(FrameContext& frame)
+    {
+        m_sceneView->BeginDisplay(frame.commandList);
+        m_toneMapPass->Draw(frame.commandList, m_sceneView->GetColorSrv());
+        m_sceneView->EndDisplay(frame.commandList);
     }
 
     void DX12Renderer::DrawHighlights(FrameContext& frame, const ScenePassBindings& bindings)
