@@ -8,7 +8,7 @@
 namespace le::editor
 {
     // 파일에 쓰는 DebugView 이름. 순서는 DebugView enum과 같다
-    static const char* kDebugViewKeys[] = { "Final", "Depth" };
+    static const char* kDebugViewKeys[] = { "Final", "Depth", "ShadowMap" };
     static_assert(sizeof(kDebugViewKeys) / sizeof(kDebugViewKeys[0]) == static_cast<size_t>(renderer::DebugView::Count),
                   "DebugView를 추가하면 kDebugViewKeys에도 이름을 추가해야 한다");
 

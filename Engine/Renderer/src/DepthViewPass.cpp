@@ -12,9 +12,12 @@ namespace le::renderer
     const wchar_t* kDepthViewShaderFileName = L"DepthView.hlsl";
 
     // 루트 시그니처 파라미터 번호. DepthView.hlsl의 register와 맞춘다
-    const UINT kDepthRootParamConstants = 0; // b0: near, far, maxDistance, padding (루트 상수 4개)
+    const UINT kDepthRootParamConstants = 0; // b0: near, far, maxDistance, mode, targetWidth, targetHeight (루트 상수 6개)
     const UINT kDepthRootParamTexture = 1;   // t0: 깊이 텍스처 (디스크립터 테이블)
-    const UINT kDepthConstantCount = 4;
+    const UINT kDepthConstantCount = 6;
+    // DepthView.hlsl의 mode 값
+    const float kModeSceneDepth = 0.0f;
+    const float kModeShadowMap = 1.0f;
 
     DepthViewPass::DepthViewPass(DX12Device& device)
         : m_device(device)
@@ -86,12 +89,25 @@ namespace le::renderer
     void DepthViewPass::Draw(ID3D12GraphicsCommandList* commandList, D3D12_GPU_DESCRIPTOR_HANDLE depthSrv,
                              float nearPlane, float farPlane, float maxDistance)
     {
-        float constants[kDepthConstantCount] = { nearPlane, farPlane, maxDistance, 0.0f };
+        float constants[kDepthConstantCount] = { nearPlane, farPlane, maxDistance, kModeSceneDepth, 0.0f, 0.0f };
+        DrawWithConstants(commandList, depthSrv, constants);
+    }
 
+    void DepthViewPass::DrawShadowMap(ID3D12GraphicsCommandList* commandList, D3D12_GPU_DESCRIPTOR_HANDLE shadowMapSrv,
+                                      uint32_t targetWidth, uint32_t targetHeight)
+    {
+        float constants[kDepthConstantCount] = { 0.0f, 0.0f, 0.0f, kModeShadowMap,
+                                                 static_cast<float>(targetWidth), static_cast<float>(targetHeight) };
+        DrawWithConstants(commandList, shadowMapSrv, constants);
+    }
+
+    void DepthViewPass::DrawWithConstants(ID3D12GraphicsCommandList* commandList, D3D12_GPU_DESCRIPTOR_HANDLE textureSrv,
+                                          const float* constants)
+    {
         commandList->SetGraphicsRootSignature(m_rootSignature.Get());
         commandList->SetPipelineState(m_pipelineState.Get());
         commandList->SetGraphicsRoot32BitConstants(kDepthRootParamConstants, kDepthConstantCount, constants, 0);
-        commandList->SetGraphicsRootDescriptorTable(kDepthRootParamTexture, depthSrv);
+        commandList->SetGraphicsRootDescriptorTable(kDepthRootParamTexture, textureSrv);
         commandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 
         // 정점 버퍼 없이 정점 3개 (셰이더가 SV_VertexID로 위치를 만든다)

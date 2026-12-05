@@ -335,6 +335,14 @@ namespace le::renderer
                                   maxDistance);
             m_sceneView->EndDepthRead(commandList);
         }
+        else if (m_settings.debugView == DebugView::ShadowMap)
+        {
+            // 섀도우맵 보기: 씬 깊이는 읽지 않지만 깊이 보기 PSO가 DSV 없이 만들어져서 같은 방식으로 DSV를 푼다
+            m_sceneView->BeginDepthRead(commandList);
+            m_depthViewPass->DrawShadowMap(commandList, m_shadowMapPass->GetSrv(), m_sceneView->GetWidth(),
+                                           m_sceneView->GetHeight());
+            m_sceneView->EndDepthRead(commandList);
+        }
 
         // 7. 선택 하이라이트: 선택된 오브젝트를 와이어프레임으로 한 번 더 그린다
         if (!selected.empty())

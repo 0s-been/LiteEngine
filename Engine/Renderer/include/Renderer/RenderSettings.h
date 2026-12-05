@@ -9,6 +9,7 @@ namespace le::renderer
     {
         Final,  // 보통 화면
         Depth,  // 깊이 버퍼를 선형 깊이로 (가까우면 어둡고 멀면 밝다)
+        ShadowMap, // 섀도우맵 (빛에서 가까우면 어둡다). 정사각형이라 씬 뷰 가운데에 그린다
         Count
     };
 
