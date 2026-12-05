@@ -18,10 +18,11 @@ namespace le::editor
         RenderSettingsStore(const RenderSettingsStore&) = delete;
         RenderSettingsStore& operator=(const RenderSettingsStore&) = delete;
 
-        // 파일이 없거나 모르는 줄이 있으면 그 값은 outSettings에 원래 들어 있던 값(기본값)으로 둔다
-        void Load(renderer::RenderSettings& outSettings) const;
+        // 파일이 없거나 모르는 줄이 있으면 그 값은 원래 들어 있던 값(기본값)으로 둔다
+        // cameraFarPlane: 카메라 far 거리. 렌더러 설정은 아니지만 같은 패널에서 바꾸는 값이라 같은 파일에 둔다
+        void Load(renderer::RenderSettings& outSettings, float& outCameraFarPlane) const;
         // 실패하면 경고 로그만 남긴다 (설정 저장 실패로 에디터를 멈출 필요는 없다)
-        void Save(const renderer::RenderSettings& settings) const;
+        void Save(const renderer::RenderSettings& settings, float cameraFarPlane) const;
 
     private:
         std::string m_filePath;

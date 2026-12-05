@@ -17,6 +17,9 @@ namespace le::editor
     const float kMaxPitchDegrees = 89.0f;        // 90도가 되면 위 방향 벡터와 겹쳐서 뷰 행렬을 만들 수 없다
     const float kFocusDistanceScale = 2.5f;      // 포커스할 때 크기의 몇 배 거리에서 볼지
     const float kMinFocusDistance = 1.5f;
+    // far 범위. 아래 값은 near(0.1)보다 충분히 커야 한다 (같아지면 투영 행렬을 만들 수 없다)
+    const float kMinFarPlane = 2.0f;
+    const float kMaxFarPlane = 1000.0f;
 
     // 처음 위치: (0, 3, -7)에서 원점을 본다 (M2, M3의 고정 카메라와 같은 화면)
     const float kInitialYawDegrees = 0.0f;
@@ -98,6 +101,41 @@ namespace le::editor
         renderer::Camera camera = m_lens;
         camera.view = core::Mat4::LookAtLH(GetPosition(), m_pivot, core::Vec3(0.0f, 1.0f, 0.0f));
         return camera;
+    }
+
+    void EditorCamera::SetFarPlane(float farPlane)
+    {
+        if (farPlane < kMinFarPlane)
+        {
+            farPlane = kMinFarPlane;
+        }
+        if (farPlane > kMaxFarPlane)
+        {
+            farPlane = kMaxFarPlane;
+        }
+        m_lens.farPlane = farPlane;
+    }
+
+    float EditorCamera::GetFarPlane() const
+    {
+        return m_lens.farPlane;
+    }
+
+    float EditorCamera::GetDefaultFarPlane()
+    {
+        // renderer::Camera의 기본값을 그대로 쓴다
+        renderer::Camera defaultCamera;
+        return defaultCamera.farPlane;
+    }
+
+    float EditorCamera::GetMinFarPlane()
+    {
+        return kMinFarPlane;
+    }
+
+    float EditorCamera::GetMaxFarPlane()
+    {
+        return kMaxFarPlane;
     }
 
     core::Ray EditorCamera::ScreenPointToRay(float x, float y, float viewportWidth, float viewportHeight) const

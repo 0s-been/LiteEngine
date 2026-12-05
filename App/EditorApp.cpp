@@ -122,7 +122,8 @@ namespace le::app
         m_inspectorPresenter = std::make_unique<editor::InspectorPresenter>(*m_scene, *m_meshLibrary,
                                                                             *m_selection, *m_objectActions);
         m_statsPresenter = std::make_unique<editor::StatsPresenter>(*m_scene);
-        m_renderSettingsPresenter = std::make_unique<editor::RenderSettingsPresenter>(*m_renderSettingsStore);
+        m_renderSettingsPresenter = std::make_unique<editor::RenderSettingsPresenter>(*m_renderSettingsStore,
+                                                                                      *m_editorCamera);
         m_shellPresenter = std::make_unique<editor::EditorShellPresenter>(*m_objectActions, *m_history, *m_selection,
                                                                           *m_shortcuts);
         m_shellView = std::make_unique<editor::EditorShellView>(*m_shellPresenter);

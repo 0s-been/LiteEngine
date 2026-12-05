@@ -433,9 +433,15 @@ namespace le::renderer
         //      하이라이트는 그다음에 그려서 깊이 화면에서도 무엇을 골랐는지 보이게 한다
         if (m_settings.debugView == DebugView::Depth)
         {
+            // far가 흰색 거리보다 짧으면 far까지를 0 ~ 1로 쓴다 (안 그러면 화면 전체가 어둡게만 보인다)
+            float maxDistance = kDepthViewMaxDistance;
+            if (camera.farPlane < maxDistance)
+            {
+                maxDistance = camera.farPlane;
+            }
             m_sceneView->BeginDepthRead(commandList);
             m_depthViewPass->Draw(commandList, m_sceneView->GetDepthSrv(), camera.nearPlane, camera.farPlane,
-                                  kDepthViewMaxDistance);
+                                  maxDistance);
             m_sceneView->EndDepthRead(commandList);
         }
 

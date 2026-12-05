@@ -42,7 +42,20 @@ namespace le::editor
             ImGui::EndCombo();
         }
 
-        // 2. 최적화 기술
+        // 2. 카메라: 절두체 길이(far). 거리라서 가까운 쪽을 세밀하게 고를 수 있게 로그 눈금 슬라이더를 쓴다
+        ImGui::SeparatorText("Camera");
+        float farPlane = m_presenter.GetFarPlane();
+        if (ImGui::SliderFloat("Far Plane", &farPlane, m_presenter.GetMinFarPlane(), m_presenter.GetMaxFarPlane(),
+                               "%.1f", ImGuiSliderFlags_Logarithmic))
+        {
+            m_presenter.OnFarPlaneChanged(farPlane);
+        }
+        if (ImGui::IsItemDeactivatedAfterEdit())
+        {
+            m_presenter.OnFarPlaneEditFinished();
+        }
+
+        // 3. 최적화 기술
         ImGui::SeparatorText("Optimization");
         bool frustumCulling = settings.frustumCulling;
         if (ImGui::Checkbox("Frustum Culling", &frustumCulling))
@@ -55,7 +68,7 @@ namespace le::editor
             m_presenter.OnInstancingChanged(instancing);
         }
 
-        // 3. 통계 (지난 프레임 값)
+        // 4. 통계 (지난 프레임 값)
         ImGui::SeparatorText("Stats");
         const renderer::RenderStats& stats = m_presenter.GetStats();
         ImGui::Text("Objects     %u (drawn %u / culled %u)", stats.totalObjects, stats.drawnObjects, stats.culledObjects);

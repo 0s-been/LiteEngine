@@ -4,6 +4,7 @@
 
 namespace le::editor
 {
+    class EditorCamera;
     class RenderSettingsStore;
 
     // Render Settings 패널: 그래픽스 기술 켜기 / 끄기, 디버그 화면 선택, 렌더 통계.
@@ -13,8 +14,8 @@ namespace le::editor
     class RenderSettingsPresenter
     {
     public:
-        // 만들 때 저장된 설정을 읽는다
-        explicit RenderSettingsPresenter(RenderSettingsStore& store);
+        // 만들 때 저장된 설정을 읽고, 카메라 far도 적용한다
+        RenderSettingsPresenter(RenderSettingsStore& store, EditorCamera& camera);
 
         RenderSettingsPresenter(const RenderSettingsPresenter&) = delete;
         RenderSettingsPresenter& operator=(const RenderSettingsPresenter&) = delete;
@@ -27,17 +28,24 @@ namespace le::editor
         const renderer::RenderStats& GetStats() const;
         int GetDebugViewCount() const;
         const char* GetDebugViewName(int index) const;
+        float GetFarPlane() const;
+        float GetMinFarPlane() const;
+        float GetMaxFarPlane() const;
 
         // View에서 들어오는 사용자 조작
         void OnDebugViewChanged(int index);
         void OnFrustumCullingChanged(bool enabled);
         void OnInstancingChanged(bool enabled);
+        // 슬라이더를 드래그하는 동안은 값만 바꾸고, 놓을 때(OnFarPlaneEditFinished) 저장한다 (매 프레임 파일 쓰기 방지)
+        void OnFarPlaneChanged(float farPlane);
+        void OnFarPlaneEditFinished();
         void OnResetClicked();
 
     private:
         void SaveSettings();
 
         RenderSettingsStore& m_store;
+        EditorCamera& m_camera;
         renderer::RenderSettings m_settings;
         renderer::RenderStats m_stats;
     };

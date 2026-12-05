@@ -1,5 +1,6 @@
 #include "Editor/UI/Presenters/RenderSettingsPresenter.h"
 
+#include "Editor/Services/EditorCamera.h"
 #include "Editor/Services/RenderSettingsStore.h"
 
 #include "Core/Log.h"
@@ -11,12 +12,15 @@ namespace le::editor
     static_assert(sizeof(kDebugViewNames) / sizeof(kDebugViewNames[0]) == static_cast<size_t>(renderer::DebugView::Count),
                   "DebugView를 추가하면 kDebugViewNames에도 이름을 추가해야 한다");
 
-    RenderSettingsPresenter::RenderSettingsPresenter(RenderSettingsStore& store)
+    RenderSettingsPresenter::RenderSettingsPresenter(RenderSettingsStore& store, EditorCamera& camera)
         : m_store(store)
+        , m_camera(camera)
         , m_settings()
         , m_stats()
     {
-        m_store.Load(m_settings);
+        float farPlane = m_camera.GetFarPlane();
+        m_store.Load(m_settings, farPlane);
+        m_camera.SetFarPlane(farPlane);
     }
 
     const renderer::RenderSettings& RenderSettingsPresenter::GetSettings() const
@@ -48,6 +52,31 @@ namespace le::editor
         return kDebugViewNames[index];
     }
 
+    float RenderSettingsPresenter::GetFarPlane() const
+    {
+        return m_camera.GetFarPlane();
+    }
+
+    float RenderSettingsPresenter::GetMinFarPlane() const
+    {
+        return EditorCamera::GetMinFarPlane();
+    }
+
+    float RenderSettingsPresenter::GetMaxFarPlane() const
+    {
+        return EditorCamera::GetMaxFarPlane();
+    }
+
+    void RenderSettingsPresenter::OnFarPlaneChanged(float farPlane)
+    {
+        m_camera.SetFarPlane(farPlane);
+    }
+
+    void RenderSettingsPresenter::OnFarPlaneEditFinished()
+    {
+        SaveSettings();
+    }
+
     void RenderSettingsPresenter::OnDebugViewChanged(int index)
     {
         if (index < 0 || index >= GetDebugViewCount())
@@ -73,12 +102,13 @@ namespace le::editor
     void RenderSettingsPresenter::OnResetClicked()
     {
         m_settings = renderer::RenderSettings();
+        m_camera.SetFarPlane(EditorCamera::GetDefaultFarPlane());
         SaveSettings();
         core::Log::Info("렌더 설정을 기본값으로 되돌렸습니다");
     }
 
     void RenderSettingsPresenter::SaveSettings()
     {
-        m_store.Save(m_settings);
+        m_store.Save(m_settings, m_camera.GetFarPlane());
     }
 }

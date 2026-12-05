@@ -2,6 +2,7 @@
 
 #include "Core/Log.h"
 
+#include <cstdlib>
 #include <fstream>
 
 namespace le::editor
@@ -29,7 +30,7 @@ namespace le::editor
     {
     }
 
-    void RenderSettingsStore::Load(renderer::RenderSettings& outSettings) const
+    void RenderSettingsStore::Load(renderer::RenderSettings& outSettings, float& outCameraFarPlane) const
     {
         std::ifstream file(m_filePath);
         if (!file.is_open())
@@ -69,11 +70,20 @@ namespace le::editor
             {
                 outSettings.instancing = ParseBool(value, outSettings.instancing);
             }
+            else if (key == "cameraFarPlane")
+            {
+                // 숫자가 아니면 atof가 0을 돌려준다. 0 이하는 무시하고 범위는 EditorCamera가 자른다
+                float farPlane = static_cast<float>(std::atof(value.c_str()));
+                if (farPlane > 0.0f)
+                {
+                    outCameraFarPlane = farPlane;
+                }
+            }
         }
         core::Log::Info("렌더 설정을 읽었습니다: %s", m_filePath.c_str());
     }
 
-    void RenderSettingsStore::Save(const renderer::RenderSettings& settings) const
+    void RenderSettingsStore::Save(const renderer::RenderSettings& settings, float cameraFarPlane) const
     {
         std::ofstream file(m_filePath);
         if (!file.is_open())
@@ -85,5 +95,6 @@ namespace le::editor
         file << "debugView=" << kDebugViewKeys[static_cast<int>(settings.debugView)] << "\n";
         file << "frustumCulling=" << (settings.frustumCulling ? 1 : 0) << "\n";
         file << "instancing=" << (settings.instancing ? 1 : 0) << "\n";
+        file << "cameraFarPlane=" << cameraFarPlane << "\n";
     }
 }

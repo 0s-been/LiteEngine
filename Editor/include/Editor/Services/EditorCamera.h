@@ -41,6 +41,14 @@ namespace le::editor
         core::Vec3 GetPosition() const;
         renderer::Camera GetCamera() const;
 
+        // 절두체 길이 = 먼 평면(far)까지의 거리. 이보다 먼 것은 그려지지 않고 컬링 수에 들어간다.
+        // kMinFarPlane ~ kMaxFarPlane으로 자른다 (Render Settings > Camera)
+        void SetFarPlane(float farPlane);
+        float GetFarPlane() const;
+        static float GetDefaultFarPlane();
+        static float GetMinFarPlane();
+        static float GetMaxFarPlane();
+
     private:
         enum class DragMode
         {
