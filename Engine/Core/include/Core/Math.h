@@ -76,4 +76,9 @@ namespace le::core
     };
 
     Mat4 operator*(const Mat4& a, const Mat4& b);
+
+    // 점을 변환한다 (w = 1, 이동이 적용된다)
+    Vec3 TransformPoint(const Vec3& point, const Mat4& matrix);
+    // 방향을 변환한다 (w = 0, 이동이 적용되지 않는다). 길이는 정규화하지 않는다
+    Vec3 TransformDirection(const Vec3& direction, const Mat4& matrix);
 }

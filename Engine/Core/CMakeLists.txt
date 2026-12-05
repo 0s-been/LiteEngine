@@ -5,11 +5,14 @@ add_library(Core STATIC
     include/Core/EventBus.h
     include/Core/Geometry.h
     include/Core/ILogSink.h
+    include/Core/Intersect.h
     include/Core/Log.h
     include/Core/Math.h
     include/Core/ObjectId.h
     include/Core/Primitives.h
     src/EventBus.cpp
+    src/Geometry.cpp
+    src/Intersect.cpp
     src/Log.cpp
     src/Math.cpp
     src/Primitives.cpp

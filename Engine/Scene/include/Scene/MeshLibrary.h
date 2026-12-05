@@ -43,6 +43,8 @@ namespace le::scene
         // 없는 번호면 nullptr
         const core::MeshData* GetMesh(MeshId id) const;
         const std::string* GetMeshName(MeshId id) const;
+        // 메시 로컬 공간의 경계 상자. 없는 번호면 false
+        bool GetMeshBounds(MeshId id, core::AABB& outBounds) const;
         uint32_t GetMeshCount() const;
 
         // 기본 도형의 번호. CreatePrimitiveMeshes 전이면 잘못된 번호(IsValid() == false)
@@ -53,6 +55,7 @@ namespace le::scene
         {
             std::string name;
             core::MeshData data;
+            core::AABB bounds;   // 추가할 때 한 번만 계산한다 (픽킹, 포커스, 나중에 컬링에 쓴다)
         };
 
         std::vector<Entry> m_meshes;

@@ -36,6 +36,7 @@ namespace le::scene
         Entry entry;
         entry.name = name;
         entry.data = data;
+        entry.bounds = core::ComputeBounds(data);
         m_meshes.push_back(entry);
 
         MeshId id;
@@ -59,6 +60,16 @@ namespace le::scene
             return nullptr;
         }
         return &m_meshes[id.value].name;
+    }
+
+    bool MeshLibrary::GetMeshBounds(MeshId id, core::AABB& outBounds) const
+    {
+        if (!id.IsValid() || id.value >= m_meshes.size())
+        {
+            return false;
+        }
+        outBounds = m_meshes[id.value].bounds;
+        return true;
     }
 
     uint32_t MeshLibrary::GetMeshCount() const

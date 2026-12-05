@@ -243,4 +243,24 @@ namespace le::core
     {
         return StoreMatrix(DirectX::XMMatrixMultiply(LoadMatrix(a), LoadMatrix(b)));
     }
+
+    Vec3 TransformPoint(const Vec3& point, const Mat4& matrix)
+    {
+        // 행 벡터 규칙: (x, y, z, 1) * M
+        const float (&m)[4][4] = matrix.m;
+        float x = point.x * m[0][0] + point.y * m[1][0] + point.z * m[2][0] + m[3][0];
+        float y = point.x * m[0][1] + point.y * m[1][1] + point.z * m[2][1] + m[3][1];
+        float z = point.x * m[0][2] + point.y * m[1][2] + point.z * m[2][2] + m[3][2];
+        return Vec3(x, y, z);
+    }
+
+    Vec3 TransformDirection(const Vec3& direction, const Mat4& matrix)
+    {
+        // 행 벡터 규칙: (x, y, z, 0) * M. 마지막 행(이동)을 더하지 않는다
+        const float (&m)[4][4] = matrix.m;
+        float x = direction.x * m[0][0] + direction.y * m[1][0] + direction.z * m[2][0];
+        float y = direction.x * m[0][1] + direction.y * m[1][1] + direction.z * m[2][1];
+        float z = direction.x * m[0][2] + direction.y * m[1][2] + direction.z * m[2][2];
+        return Vec3(x, y, z);
+    }
 }

@@ -1,6 +1,9 @@
 #include "Scene/Scene.h"
 
+#include "Scene/MeshLibrary.h"
+
 #include "Core/EventBus.h"
+#include "Core/Intersect.h"
 
 namespace le::scene
 {
@@ -149,6 +152,100 @@ namespace le::scene
         event.objectId = id;
         m_events.Publish(event);
         return true;
+    }
+
+    bool Scene::Raycast(const core::Ray& worldRay, const MeshLibrary& meshes, RaycastHit& outHit) const
+    {
+        bool found = false;
+        float closestT = 1e30f;
+
+        for (size_t i = 0; i < m_order.size(); ++i)
+        {
+            core::ObjectId id = m_order[i];
+            const Slot* slot = FindSlot(id);
+            if (slot == nullptr || slot->pendingDestroy)
+            {
+                continue;
+            }
+
+            const SceneObject& object = slot->object;
+            if (!object.active || !object.hasMeshRenderer || !object.meshRenderer.visible)
+            {
+                continue;
+            }
+
+            const core::MeshData* mesh = meshes.GetMesh(object.meshRenderer.mesh);
+            core::AABB localBounds;
+            if (mesh == nullptr || !meshes.GetMeshBounds(object.meshRenderer.mesh, localBounds))
+            {
+                continue;
+            }
+
+            // 1. 월드 AABB로 먼저 거른다. 상자에 안 맞거나 이미 찾은 것보다 멀면 삼각형을 볼 필요가 없다
+            const core::Mat4& world = object.transform.GetWorldMatrix();
+            core::AABB worldBounds = core::TransformBounds(localBounds, world);
+            float boxT = 0.0f;
+            if (!core::IntersectRayAABB(worldRay, worldBounds, boxT) || boxT > closestT)
+            {
+                continue;
+            }
+
+            // 2. 레이를 오브젝트 로컬 공간으로 바꾼다
+            //    [설계] 원점은 점으로, 방향은 방향으로 역행렬을 곱하고 방향을 "정규화하지 않는다".
+            //           그러면 로컬 레이 위의 t와 월드 레이 위의 t가 같은 점을 가리킨다.
+            //           (로컬 점 = 월드 점 * 역행렬 이고, 이 변환은 직선 위의 비율을 그대로 유지한다)
+            //           그래서 회전 / 비균일 스케일이 다른 오브젝트끼리도 t를 그대로 비교할 수 있다.
+            //           정규화하면 오브젝트마다 t의 단위가 달라져서 비교할 수 없게 된다.
+            core::Mat4 inverseWorld = core::Mat4::Inverse(world);
+            core::Ray localRay;
+            localRay.origin = core::TransformPoint(worldRay.origin, inverseWorld);
+            localRay.direction = core::TransformDirection(worldRay.direction, inverseWorld);
+
+            // 3. 삼각형을 전부 검사해서 가장 가까운 t
+            for (size_t index = 0; index + 2 < mesh->indices.size(); index += 3)
+            {
+                const core::Vec3& a = mesh->vertices[mesh->indices[index]].position;
+                const core::Vec3& b = mesh->vertices[mesh->indices[index + 1]].position;
+                const core::Vec3& c = mesh->vertices[mesh->indices[index + 2]].position;
+
+                float t = 0.0f;
+                if (core::IntersectRayTriangle(localRay, a, b, c, t) && t < closestT)
+                {
+                    closestT = t;
+                    outHit.id = id;
+                    found = true;
+                }
+            }
+        }
+
+        if (found)
+        {
+            outHit.t = closestT;
+            outHit.point = worldRay.origin + worldRay.direction * closestT;
+        }
+        return found;
+    }
+
+    core::AABB Scene::GetWorldBounds(core::ObjectId id, const MeshLibrary& meshes) const
+    {
+        core::AABB result;
+        const SceneObject* object = FindObject(id);
+        if (object == nullptr)
+        {
+            return result;
+        }
+
+        const core::Mat4& world = object->transform.GetWorldMatrix();
+        core::AABB localBounds;
+        if (!object->hasMeshRenderer || !meshes.GetMeshBounds(object->meshRenderer.mesh, localBounds))
+        {
+            // 메시가 없으면 위치 한 점
+            core::Vec3 position = object->transform.GetPosition();
+            result.min = position;
+            result.max = position;
+            return result;
+        }
+        return core::TransformBounds(localBounds, world);
     }
 
     const std::vector<core::ObjectId>& Scene::GetObjectIds() const

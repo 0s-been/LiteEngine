@@ -2,6 +2,7 @@
 
 #include "Scene/SceneObject.h"
 
+#include "Core/Geometry.h"
 #include "Core/ObjectId.h"
 
 #include <cstdint>
@@ -15,6 +16,16 @@ namespace le::core
 
 namespace le::scene
 {
+    class MeshLibrary;
+
+    // 레이캐스트 결과
+    struct RaycastHit
+    {
+        core::ObjectId id;
+        float t = 0.0f;       // 레이 위의 위치. 월드 레이 방향이 정규화되어 있으면 이게 곧 거리다
+        core::Vec3 point;     // 월드 공간에서 맞은 점
+    };
+
     // 오브젝트들을 담는 그릇. 만들기 / 지우기 / 찾기 / 순회를 한다.
     // [설계] 오브젝트는 칸(Slot) 배열에 들어 있고 밖에는 ObjectId만 나간다. 지워진 칸은 다음 생성 때 다시 쓴다.
     // [설계] 지우기는 바로 하지 않고 표시만 한다(DestroyObject). 프레임 끝의 FlushDestroyed에서 실제로 지운다.
@@ -46,6 +57,13 @@ namespace le::scene
 
         // 이름은 Objects 목록에 보이는 값이라서 바꿀 때 ObjectChanged를 발행한다. 없는 ID면 false
         bool SetObjectName(core::ObjectId id, const std::string& name);
+
+        // 월드 레이에 맞는 가장 가까운 오브젝트를 찾는다. 하나도 안 맞으면 false
+        // 비활성, 메시 없음, 안 보이기, 지울 표시가 된 오브젝트는 건너뛴다
+        bool Raycast(const core::Ray& worldRay, const MeshLibrary& meshes, RaycastHit& outHit) const;
+
+        // 오브젝트의 월드 경계 상자. 메시가 없으면 위치에 크기 0인 상자
+        core::AABB GetWorldBounds(core::ObjectId id, const MeshLibrary& meshes) const;
 
         // 살아 있는 오브젝트 ID (만든 순서)
         const std::vector<core::ObjectId>& GetObjectIds() const;
