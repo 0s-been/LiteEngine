@@ -12,6 +12,7 @@
 #include "SwapChain.h"
 
 #include "Core/Assert.h"
+#include "Core/Frustum.h"
 #include "Core/Log.h"
 #include "Scene/MeshLibrary.h"
 #include "Scene/Scene.h"
@@ -45,6 +46,19 @@ namespace le::renderer
             return nullptr;
         }
         return object;
+    }
+
+    // 오브젝트의 월드 AABB가 절두체 안에 있는지 (밖이면 그리지 않는다)
+    static bool IsInFrustum(const scene::SceneObject& object, const scene::MeshLibrary& meshes,
+                            const core::Frustum& frustum)
+    {
+        core::AABB localBounds;
+        if (!meshes.GetMeshBounds(object.meshRenderer.mesh, localBounds))
+        {
+            return true; // 상자를 모르면 일단 그린다
+        }
+        core::AABB worldBounds = core::TransformBounds(localBounds, object.transform.GetWorldMatrix());
+        return core::IsAABBInFrustum(frustum, worldBounds);
     }
 
     // 메시 하나를 그린다: 오브젝트 상수 올리기 → 루트 CBV 지정 → 버퍼 지정 → DrawIndexed
@@ -275,6 +289,10 @@ namespace le::renderer
         commandList->SetGraphicsRootConstantBufferView(kRootParamFrameConstants, frameAddress);
 
         // 3. 씬의 오브젝트를 만든 순서대로 그린다
+        //    3-1. 그릴 오브젝트를 고른다. 절두체 컬링이 켜져 있으면 화면 밖 오브젝트는 뺀다
+        //         [주의] 포인터는 이 함수 안에서만 쓴다 (프레임을 넘겨 들고 있지 않는다)
+        core::Frustum frustum = core::Frustum::FromViewProjection(viewProjection);
+        std::vector<const scene::SceneObject*> visibleObjects;
         const std::vector<core::ObjectId>& objectIds = scene.GetObjectIds();
         for (size_t i = 0; i < objectIds.size(); ++i)
         {
@@ -285,6 +303,18 @@ namespace le::renderer
             }
 
             m_stats.totalObjects = m_stats.totalObjects + 1;
+            if (m_settings.frustumCulling && !IsInFrustum(*object, meshes, frustum))
+            {
+                m_stats.culledObjects = m_stats.culledObjects + 1;
+                continue;
+            }
+            visibleObjects.push_back(object);
+        }
+
+        //    3-2. 하나씩 그린다
+        for (size_t i = 0; i < visibleObjects.size(); ++i)
+        {
+            const scene::SceneObject* object = visibleObjects[i];
             if (DrawMesh(commandList, *m_meshCache, *m_frameConstants, meshes, object->meshRenderer.mesh,
                          object->transform.GetWorldMatrix(), object->meshRenderer.color))
             {
@@ -304,6 +334,10 @@ namespace le::renderer
             {
                 const scene::SceneObject* object = FindDrawableObject(scene, selected[i]);
                 if (object == nullptr)
+                {
+                    continue;
+                }
+                if (m_settings.frustumCulling && !IsInFrustum(*object, meshes, frustum))
                 {
                     continue;
                 }
