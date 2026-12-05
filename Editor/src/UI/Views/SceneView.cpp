@@ -37,6 +37,9 @@ namespace le::editor
             if (textureId != 0)
             {
                 ImGui::Image(ImTextureRef(static_cast<ImTextureID>(textureId)), size);
+
+                // 3. 마우스가 이미지 위에 있으면 알린다 (다른 창이 위에 겹쳐 있으면 false가 나온다)
+                m_presenter.OnViewportHovered(ImGui::IsItemHovered());
             }
         }
         ImGui::End();

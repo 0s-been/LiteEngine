@@ -32,6 +32,9 @@ namespace le::app
         // renderer.BeginFrame() 다음, renderer.EndFrame() 전에 호출 (커맨드 리스트가 열려 있어야 한다)
         void Render();
 
+        // UI가 글자 입력 칸을 잡고 있나. 이때는 단축키와 카메라 키를 막는다 (입력 분배)
+        bool IsTextInputActive() const;
+
     private:
         platform::Window& m_window;
         renderer::DX12Renderer& m_renderer;

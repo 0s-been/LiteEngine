@@ -4,6 +4,7 @@
 
 #include "Core/EventBus.h"
 #include "Core/Log.h"
+#include "Editor/Services/EditorCamera.h"
 #include "Editor/Services/ObjectActions.h"
 #include "Editor/Services/Selection.h"
 #include "Editor/UI/Presenters/ConsolePresenter.h"
@@ -17,6 +18,7 @@
 #include "Editor/UI/Views/ObjectListView.h"
 #include "Editor/UI/Views/SceneView.h"
 #include "Platform/Input.h"
+#include "Platform/Timer.h"
 #include "Platform/Window.h"
 #include "Renderer/DX12/DX12Renderer.h"
 #include "Scene/MeshLibrary.h"
@@ -32,9 +34,6 @@ namespace le::app
     const uint32_t kInitialWindowHeight = 900;
     // 최소화 중에는 그리지 않으니 CPU를 쉬게 한다
     const DWORD kMinimizedSleepMs = 10;
-    // 임시 고정 카메라 위치 (TODO(M4): EditorCamera로 교체)
-    const le::core::Vec3 kFixedCameraPosition(0.0f, 3.0f, -7.0f);
-    const le::core::Vec3 kFixedCameraTarget(0.0f, 0.0f, 0.0f);
 
     // 실행 파일이 있는 폴더 (끝에 \ 포함). 셰이더는 빌드 후 이 폴더의 shaders\로 복사된다
     // [설계] 경로를 정하는 건 조립하는 쪽(App)의 일이라서 렌더러에는 폴더 경로만 넘긴다
@@ -76,6 +75,7 @@ namespace le::app
 
         // 3. Platform
         m_input = std::make_unique<platform::Input>();
+        m_timer = std::make_unique<platform::Timer>();
         m_window = std::make_unique<platform::Window>(*m_input);
         if (!m_window->Create(L"LiteEditor", kInitialWindowWidth, kInitialWindowHeight))
         {
@@ -100,6 +100,7 @@ namespace le::app
         // 6. Editor 서비스
         m_selection = std::make_unique<editor::Selection>(*m_events);
         m_objectActions = std::make_unique<editor::ObjectActions>(*m_scene, *m_meshLibrary, *m_selection);
+        m_editorCamera = std::make_unique<editor::EditorCamera>();
 
         // 7. Editor UI: Presenter를 만들고 View에 넘겨 패널로 등록한다
         //    [설계] 패널을 추가할 때는 여기에 Presenter 생성 한 줄 + AddPanel 한 줄만 늘어난다
@@ -115,9 +116,8 @@ namespace le::app
         m_shellView->AddPanel(std::make_unique<editor::InspectorView>(*m_inspectorPresenter));
         m_shellView->AddPanel(std::make_unique<editor::ConsoleView>(*m_consolePresenter));
 
-        // 8. 예제 씬과 임시 카메라
+        // 8. 예제 씬
         CreateDefaultScene();
-        m_camera.view = core::Mat4::LookAtLH(kFixedCameraPosition, kFixedCameraTarget, core::Vec3(0.0f, 1.0f, 0.0f));
 
         core::Log::Info("초기화 완료");
         return true;
@@ -147,7 +147,11 @@ namespace le::app
     {
         // 프레임 순서는 docs/guide/01_Architecture.md 6절을 따른다
 
-        // 0. 창 크기 변경 / 최소화 처리
+        // 2. 이번 프레임 입력 확정, deltaTime
+        m_input->NewFrame();
+        float deltaTime = m_timer->Tick();
+
+        // 창 크기 변경 / 최소화 처리
         if (m_window->ConsumeResized())
         {
             m_renderer->ResizeSwapChain(m_window->GetWidth(), m_window->GetHeight());
@@ -158,21 +162,26 @@ namespace le::app
             return;
         }
 
-        // TODO(M4): input.NewFrame(), shortcuts.Update(), editorCamera.Update()
-
         // 3. UI: View → Presenter
         //    씬 뷰 텍스처 ID는 렌더러 → Presenter로, 패널 크기는 Presenter → 렌더러로 App이 옮겨 준다
+        m_scenePresenter->BeginFrame();
         m_scenePresenter->SetTextureId(m_renderer->GetSceneViewTextureId());
         m_imgui->BeginFrame();
         m_shellView->Draw();
         m_renderer->ResizeSceneView(m_scenePresenter->GetViewportWidth(), m_scenePresenter->GetViewportHeight());
+
+        // 4. 카메라 (입력 분배: 글자 입력 중이면 키보드를 막고, 드래그는 씬 뷰 위에서만 시작한다)
+        //    TODO(M4): shortcuts.Update()
+        bool keyboardBlocked = m_imgui->IsTextInputActive();
+        m_editorCamera->Update(*m_input, deltaTime, m_scenePresenter->IsViewportHovered(), keyboardBlocked);
 
         // 5. 지울 표시가 된 오브젝트를 실제로 지운다 (ObjectDestroyed → Selection, Objects 목록 갱신)
         m_scene->FlushDestroyed();
 
         // 6. 그리기: 백버퍼 지우기 → 씬 뷰 텍스처에 씬 → 백버퍼에 UI → Present
         m_renderer->BeginFrame();
-        m_renderer->RenderScene(*m_scene, *m_meshLibrary, m_camera, m_selection->GetSelected());
+        renderer::Camera camera = m_editorCamera->GetCamera();
+        m_renderer->RenderScene(*m_scene, *m_meshLibrary, camera, m_selection->GetSelected());
         m_imgui->Render();
         m_renderer->EndFrame();
     }
@@ -198,6 +207,7 @@ namespace le::app
         m_inspectorPresenter.reset();
         m_objectListPresenter.reset();
         m_scenePresenter.reset();
+        m_editorCamera.reset();
         m_objectActions.reset();
         m_selection.reset();
 
@@ -210,6 +220,7 @@ namespace le::app
 
         // 5. Platform
         m_window.reset();
+        m_timer.reset();
         m_input.reset();
 
         // 6. 도메인 (구독자가 모두 사라진 뒤에 이벤트 버스를 지운다)

@@ -6,6 +6,7 @@ namespace le::editor
         : m_viewportWidth(0)
         , m_viewportHeight(0)
         , m_textureId(0)
+        , m_viewportHovered(false)
     {
     }
 
@@ -23,6 +24,21 @@ namespace le::editor
     uint32_t ScenePresenter::GetViewportHeight() const
     {
         return m_viewportHeight;
+    }
+
+    void ScenePresenter::BeginFrame()
+    {
+        m_viewportHovered = false;
+    }
+
+    void ScenePresenter::OnViewportHovered(bool hovered)
+    {
+        m_viewportHovered = hovered;
+    }
+
+    bool ScenePresenter::IsViewportHovered() const
+    {
+        return m_viewportHovered;
     }
 
     void ScenePresenter::SetTextureId(uint64_t textureId)

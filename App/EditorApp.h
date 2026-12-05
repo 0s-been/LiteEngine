@@ -1,7 +1,5 @@
 #pragma once
 
-#include "Renderer/Camera.h"
-
 #include <memory>
 
 namespace le::core
@@ -12,6 +10,7 @@ namespace le::core
 namespace le::platform
 {
     class Input;
+    class Timer;
     class Window;
 }
 
@@ -30,6 +29,7 @@ namespace le::editor
 {
     class ConsolePresenter;
     class EditorShellPresenter;
+    class EditorCamera;
     class EditorShellView;
     class InspectorPresenter;
     class ObjectActions;
@@ -74,20 +74,19 @@ namespace le::app
         std::unique_ptr<scene::Scene> m_scene;
 
         std::unique_ptr<platform::Input> m_input;
+        std::unique_ptr<platform::Timer> m_timer;
         std::unique_ptr<platform::Window> m_window;
         std::unique_ptr<renderer::DX12Renderer> m_renderer;
         std::unique_ptr<ImGuiLayer> m_imgui;
 
         std::unique_ptr<editor::Selection> m_selection;
         std::unique_ptr<editor::ObjectActions> m_objectActions;
+        std::unique_ptr<editor::EditorCamera> m_editorCamera;
 
         std::unique_ptr<editor::ScenePresenter> m_scenePresenter;
         std::unique_ptr<editor::ObjectListPresenter> m_objectListPresenter;
         std::unique_ptr<editor::InspectorPresenter> m_inspectorPresenter;
         std::unique_ptr<editor::EditorShellPresenter> m_shellPresenter;
         std::unique_ptr<editor::EditorShellView> m_shellView;
-
-        // TODO(M4): EditorCamera가 생기면 그쪽에서 만든 값을 쓴다. 지금은 고정 위치다
-        renderer::Camera m_camera;
     };
 }

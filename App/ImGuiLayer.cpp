@@ -148,6 +148,15 @@ namespace le::app
         ImGui::NewFrame();
     }
 
+    bool ImGuiLayer::IsTextInputActive() const
+    {
+        if (!m_initialized)
+        {
+            return false;
+        }
+        return ImGui::GetIO().WantTextInput;
+    }
+
     void ImGuiLayer::Render()
     {
         ImGui::Render();

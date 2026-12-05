@@ -4,8 +4,10 @@
 #        tools/check_includes.py로 검사한다.
 add_library(Editor STATIC
     # Services (Model 쪽 에디터 기능)
+    include/Editor/Services/EditorCamera.h
     include/Editor/Services/ObjectActions.h
     include/Editor/Services/Selection.h
+    src/Services/EditorCamera.cpp
     src/Services/ObjectActions.cpp
     src/Services/Selection.cpp
 
