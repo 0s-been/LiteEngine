@@ -20,8 +20,6 @@ namespace le::app
     const float kFontSize = 16.0f;
     // [주의] ImGui 기본 폰트에는 한글이 없어서 로그의 한글이 ?로 나온다. Windows 기본 한글 폰트를 쓴다
     const char* kKoreanFontPath = "C:\\Windows\\Fonts\\malgun.ttf";
-    // DX12Renderer의 백버퍼 포맷(kBackBufferFormat)과 같아야 한다
-    const DXGI_FORMAT kImGuiRtvFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
 
     // Window의 메시지 훅. ImGui가 마우스 / 키보드 메시지를 먼저 받는다
     static bool HandleWin32Message(void* windowHandle, uint32_t message, uint64_t wParam, int64_t lParam)
@@ -105,7 +103,7 @@ namespace le::app
         initInfo.Device = m_renderer.GetDevice();
         initInfo.CommandQueue = m_renderer.GetCommandQueue();
         initInfo.NumFramesInFlight = static_cast<int>(m_renderer.GetFrameCount());
-        initInfo.RTVFormat = kImGuiRtvFormat;
+        initInfo.RTVFormat = static_cast<DXGI_FORMAT>(m_renderer.GetBackBufferFormat());
         initInfo.DSVFormat = DXGI_FORMAT_UNKNOWN;
         initInfo.UserData = &m_renderer;
         initInfo.SrvDescriptorHeap = m_renderer.GetSrvHeap();

@@ -14,9 +14,16 @@ struct ID3D12DescriptorHeap;
 
 namespace le::renderer
 {
-    struct DX12Objects;
+    class CommandContext;
+    class DX12Device;
+    class DeferredReleaseQueue;
+    class DescriptorAllocator;
+    class SwapChain;
 
-    // IRenderer의 DX12 구현. 디바이스, 스왑체인, 프레임 동기화, 디스크립터 힙을 관리한다.
+    // IRenderer의 DX12 구현.
+    // [설계] 실제 일은 src/ 안의 작은 클래스들(디바이스, 스왑체인, 커맨드 등)이 하고,
+    //        DX12Renderer는 그것들을 만들고 프레임 순서대로 부르는 조율만 한다.
+    //        멤버를 전방 선언한 클래스의 unique_ptr로만 들고 있어서 이 헤더에 DX12 타입이 없다.
     // [주의] 이 헤더는 App에서만 include 한다. Editor는 IRenderer만 안다.
     class DX12Renderer : public IRenderer
     {
@@ -45,6 +52,8 @@ namespace le::renderer
         ID3D12GraphicsCommandList* GetCommandList() const;
         ID3D12DescriptorHeap* GetSrvHeap() const;
         uint32_t GetFrameCount() const;
+        // DXGI_FORMAT 값. 헤더에 dxgi 타입을 넣지 않으려고 uint32_t로 돌려준다
+        uint32_t GetBackBufferFormat() const;
 
         // 공유 SRV 힙에서 슬롯 하나를 빌린다. 핸들은 D3D12_CPU/GPU_DESCRIPTOR_HANDLE의 ptr 값이다.
         bool AllocateSrv(uint64_t& outCpuHandle, uint64_t& outGpuHandle);
@@ -52,17 +61,15 @@ namespace le::renderer
         void FreeSrv(uint64_t cpuHandle);
 
     private:
-        bool CreateBackBufferViews();
-        void ReleaseBackBuffers();
-        void WaitForFrame(uint32_t frameIndex);
-        void FlushDebugMessages();
+        // 선언 순서 = 생성 순서. 아래쪽이 위쪽을 참조한다
+        std::unique_ptr<DX12Device> m_device;
+        std::unique_ptr<DescriptorAllocator> m_rtvAllocator;
+        std::unique_ptr<DescriptorAllocator> m_srvAllocator;   // 셰이더에서 보이는 힙. ImGui와 공유한다
+        std::unique_ptr<DeferredReleaseQueue> m_deferredRelease;
+        std::unique_ptr<SwapChain> m_swapChain;
+        std::unique_ptr<CommandContext> m_commands;
 
-        std::unique_ptr<DX12Objects> m_dx;
-        uint32_t m_width;
-        uint32_t m_height;
         uint32_t m_frameIndex;
-        uint64_t m_fenceValue;              // 마지막으로 Signal 한 값
-        uint64_t m_frameFenceValues[2];     // 프레임마다 끝났을 때의 펜스 값 (kFrameCount = 2)
         bool m_initialized;
     };
 }

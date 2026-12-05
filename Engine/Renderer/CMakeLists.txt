@@ -4,14 +4,22 @@
 add_library(Renderer STATIC
     include/Renderer/IRenderer.h
     include/Renderer/DX12/DX12Renderer.h
+
+    src/CommandContext.h
+    src/CommandContext.cpp
     src/DX12Common.h
     src/DX12Common.cpp
-    src/DX12Objects.h
+    src/DX12Device.h
+    src/DX12Device.cpp
     src/DX12Renderer.cpp
     src/DeferredReleaseQueue.h
     src/DeferredReleaseQueue.cpp
     src/DescriptorAllocator.h
     src/DescriptorAllocator.cpp
+    src/GpuResource.h
+    src/GpuResource.cpp
+    src/SwapChain.h
+    src/SwapChain.cpp
 )
 target_include_directories(Renderer
     PUBLIC include
