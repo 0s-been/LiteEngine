@@ -7,6 +7,7 @@
 #include "DescriptorAllocator.h"
 #include "FrameConstants.h"
 #include "MeshBufferCache.h"
+#include "SceneDrawing.h"
 #include "ScenePipeline.h"
 #include "SceneViewTarget.h"
 #include "ShaderConstants.h"
@@ -24,8 +25,7 @@ namespace le::renderer
     const uint32_t kDsvHeapCapacity = 4;
     const uint32_t kSrvHeapCapacity = 256;
     const float kBackBufferClearColor[4] = { 0.10f, 0.10f, 0.12f, 1.0f };
-    // 한 프레임에 쓸 상수 버퍼 크기. 오브젝트 하나에 256바이트라서 약 1000개까지 그릴 수 있다
-    // 오브젝트 상수(256바이트 단위)와 인스턴스 배열이 같이 쓴다. 인스턴싱을 끄고 오브젝트 약 4000개까지 들어간다
+    // 한 프레임에 쓸 업로드 영역 크기. 오브젝트 상수(256바이트 단위)와 인스턴스 배열이 같이 쓴다. 인스턴싱을 끄고 오브젝트 약 4000개까지 들어간다
     const uint32_t kConstantBytesPerFrame = 1024 * 1024;
     // 깊이맵 보기에서 이 거리(월드 단위)부터 흰색. 기본 씬과 Test Grid가 잘 보이는 값으로 정했다
     const float kDepthViewMaxDistance = 30.0f;
@@ -35,125 +35,6 @@ namespace le::renderer
     const float kAmbient = 0.2f;
     // 선택 하이라이트 색 (주황)
     const scene::Color kHighlightColor = { 1.0f, 0.6f, 0.1f, 1.0f };
-
-    // 이 오브젝트를 그려야 하는지. 일반 그리기와 하이라이트가 같은 조건을 쓴다
-    // 그리지 않는 것: 없는 ID, 지울 표시, 비활성, 메시 없음(Empty), 안 보이기
-    static const scene::SceneObject* FindDrawableObject(const scene::Scene& scene, core::ObjectId id)
-    {
-        const scene::SceneObject* object = scene.FindObject(id);
-        if (object == nullptr || scene.IsPendingDestroy(id))
-        {
-            return nullptr;
-        }
-        if (!object->active || !object->hasMeshRenderer || !object->meshRenderer.visible)
-        {
-            return nullptr;
-        }
-        return object;
-    }
-
-    // 오브젝트의 월드 AABB가 절두체 안에 있는지 (밖이면 그리지 않는다)
-    static bool IsInFrustum(const scene::SceneObject& object, const scene::MeshLibrary& meshes,
-                            const core::Frustum& frustum)
-    {
-        core::AABB localBounds;
-        if (!meshes.GetMeshBounds(object.meshRenderer.mesh, localBounds))
-        {
-            return true; // 상자를 모르면 일단 그린다
-        }
-        core::AABB worldBounds = core::TransformBounds(localBounds, object.transform.GetWorldMatrix());
-        return core::IsAABBInFrustum(frustum, worldBounds);
-    }
-
-    // 오브젝트 하나의 셰이더 데이터 (월드, 법선 행렬, 색). 일반 그리기와 인스턴싱이 같이 쓴다
-    //   법선 행렬 = world의 역행렬의 전치. 셰이더로 넘기는 행렬은 전부 한 번 더 전치한다
-    static ObjectConstantData MakeObjectData(const core::Mat4& world, const scene::Color& color)
-    {
-        ObjectConstantData objectData;
-        core::Mat4 normalMatrix = core::Mat4::Transpose(core::Mat4::Inverse(world));
-        objectData.world = core::Mat4::Transpose(world);
-        objectData.normalMatrix = core::Mat4::Transpose(normalMatrix);
-        objectData.color[0] = color.r;
-        objectData.color[1] = color.g;
-        objectData.color[2] = color.b;
-        objectData.color[3] = color.a;
-        return objectData;
-    }
-
-    // GPU 인스턴싱 묶음 하나: 같은 메시를 쓰는 오브젝트들의 데이터
-    struct InstanceBatch
-    {
-        scene::MeshId mesh;
-        std::vector<ObjectConstantData> instances;
-    };
-
-    // 묶음 하나를 DrawIndexedInstanced 한 번으로 그린다. 그렸으면 true
-    static bool DrawInstanceBatch(ID3D12GraphicsCommandList* commandList, MeshBufferCache& meshCache,
-                                  FrameConstants& frameConstants, const scene::MeshLibrary& meshes,
-                                  const InstanceBatch& batch)
-    {
-        // 1. GPU 버퍼 (처음이면 여기서 업로드)
-        const core::MeshData* meshData = meshes.GetMesh(batch.mesh);
-        if (meshData == nullptr)
-        {
-            return false;
-        }
-        const MeshGpuBuffers* buffers = meshCache.GetOrCreate(commandList, batch.mesh, *meshData);
-        if (buffers == nullptr)
-        {
-            return false;
-        }
-
-        // 2. 인스턴스 배열을 한 번에 올리고 루트 SRV(t0)로 넘긴다
-        uint32_t bytes = static_cast<uint32_t>(sizeof(ObjectConstantData) * batch.instances.size());
-        uint64_t instanceAddress = frameConstants.Push(batch.instances.data(), bytes);
-        if (instanceAddress == 0)
-        {
-            return false;
-        }
-        commandList->SetGraphicsRootShaderResourceView(kRootParamInstances, instanceAddress);
-
-        // 3. 그리기: 인스턴스 수만큼 한 번에
-        commandList->IASetVertexBuffers(0, 1, &buffers->vertexView);
-        commandList->IASetIndexBuffer(&buffers->indexView);
-        commandList->DrawIndexedInstanced(buffers->indexCount, static_cast<UINT>(batch.instances.size()), 0, 0, 0);
-        return true;
-    }
-
-    // 메시 하나를 그린다: 오브젝트 상수 올리기 → 루트 CBV 지정 → 버퍼 지정 → DrawIndexed
-    // 실제로 그렸으면 true (드로우콜 수를 세려고)
-    static bool DrawMesh(ID3D12GraphicsCommandList* commandList, MeshBufferCache& meshCache,
-                         FrameConstants& frameConstants, const scene::MeshLibrary& meshes,
-                         scene::MeshId meshId, const core::Mat4& world, const scene::Color& color)
-    {
-        // 1. CPU 메시 데이터와 GPU 버퍼 (처음이면 여기서 업로드)
-        const core::MeshData* meshData = meshes.GetMesh(meshId);
-        if (meshData == nullptr)
-        {
-            return false;
-        }
-        const MeshGpuBuffers* buffers = meshCache.GetOrCreate(commandList, meshId, *meshData);
-        if (buffers == nullptr)
-        {
-            return false;
-        }
-
-        // 2. 오브젝트 상수
-        ObjectConstantData objectData = MakeObjectData(world, color);
-
-        uint64_t objectAddress = frameConstants.Push(&objectData, sizeof(objectData));
-        if (objectAddress == 0)
-        {
-            return false;
-        }
-
-        // 3. 그리기
-        commandList->SetGraphicsRootConstantBufferView(kRootParamObjectConstants, objectAddress);
-        commandList->IASetVertexBuffers(0, 1, &buffers->vertexView);
-        commandList->IASetIndexBuffer(&buffers->indexView);
-        commandList->DrawIndexedInstanced(buffers->indexCount, 1, 0, 0, 0);
-        return true;
-    }
 
     DX12Renderer::DX12Renderer()
         : m_frameIndex(0)
@@ -346,23 +227,15 @@ namespace le::renderer
         // 2. 씬 뷰 텍스처에 그리기 시작
         m_stats = RenderStats();
         m_sceneView->BeginRender(commandList);
-        m_pipeline->Bind(commandList, ScenePipelineKind::Lit);
-        commandList->SetGraphicsRootConstantBufferView(kRootParamFrameConstants, frameAddress);
 
-        // 3. 씬의 오브젝트를 만든 순서대로 그린다
+        // 3. 씬의 오브젝트를 그린다
         //    3-1. 그릴 오브젝트를 고른다. 절두체 컬링이 켜져 있으면 화면 밖 오브젝트는 뺀다
-        //         [주의] 포인터는 이 함수 안에서만 쓴다 (프레임을 넘겨 들고 있지 않는다)
         core::Frustum frustum = core::Frustum::FromViewProjection(viewProjection);
+        std::vector<const scene::SceneObject*> drawableObjects = CollectDrawableObjects(scene);
         std::vector<const scene::SceneObject*> visibleObjects;
-        const std::vector<core::ObjectId>& objectIds = scene.GetObjectIds();
-        for (size_t i = 0; i < objectIds.size(); ++i)
+        for (size_t i = 0; i < drawableObjects.size(); ++i)
         {
-            const scene::SceneObject* object = FindDrawableObject(scene, objectIds[i]);
-            if (object == nullptr)
-            {
-                continue;
-            }
-
+            const scene::SceneObject* object = drawableObjects[i];
             m_stats.totalObjects = m_stats.totalObjects + 1;
             if (m_settings.frustumCulling && !IsInFrustum(*object, meshes, frustum))
             {
@@ -372,62 +245,9 @@ namespace le::renderer
             visibleObjects.push_back(object);
         }
 
-        if (m_settings.instancing)
-        {
-            //    3-2a. GPU 인스턴싱: 같은 MeshId끼리 묶어서 묶음마다 한 번만 그린다
-            //          묶음 수는 도형 종류 수 정도라서 목록을 직접 찾아도 충분하다
-            std::vector<InstanceBatch> batches;
-            for (size_t i = 0; i < visibleObjects.size(); ++i)
-            {
-                const scene::SceneObject* object = visibleObjects[i];
-
-                int batchIndex = -1;
-                for (size_t b = 0; b < batches.size(); ++b)
-                {
-                    if (batches[b].mesh.value == object->meshRenderer.mesh.value)
-                    {
-                        batchIndex = static_cast<int>(b);
-                        break;
-                    }
-                }
-                if (batchIndex < 0)
-                {
-                    InstanceBatch newBatch;
-                    newBatch.mesh = object->meshRenderer.mesh;
-                    batches.push_back(newBatch);
-                    batchIndex = static_cast<int>(batches.size()) - 1;
-                }
-
-                batches[batchIndex].instances.push_back(
-                    MakeObjectData(object->transform.GetWorldMatrix(), object->meshRenderer.color));
-            }
-
-            m_pipeline->Bind(commandList, ScenePipelineKind::LitInstanced);
-            commandList->SetGraphicsRootConstantBufferView(kRootParamFrameConstants, frameAddress);
-            for (size_t b = 0; b < batches.size(); ++b)
-            {
-                if (DrawInstanceBatch(commandList, *m_meshCache, *m_frameConstants, meshes, batches[b]))
-                {
-                    m_stats.drawnObjects = m_stats.drawnObjects + static_cast<uint32_t>(batches[b].instances.size());
-                    m_stats.drawCalls = m_stats.drawCalls + 1;
-                    m_stats.instanceBatches = m_stats.instanceBatches + 1;
-                }
-            }
-        }
-        else
-        {
-            //    3-2b. 인스턴싱 끔: 오브젝트마다 한 번씩 그린다 (M6까지의 방식)
-            for (size_t i = 0; i < visibleObjects.size(); ++i)
-            {
-                const scene::SceneObject* object = visibleObjects[i];
-                if (DrawMesh(commandList, *m_meshCache, *m_frameConstants, meshes, object->meshRenderer.mesh,
-                             object->transform.GetWorldMatrix(), object->meshRenderer.color))
-                {
-                    m_stats.drawnObjects = m_stats.drawnObjects + 1;
-                    m_stats.drawCalls = m_stats.drawCalls + 1;
-                }
-            }
-        }
+        //    3-2. 그리기 (인스턴싱이 켜져 있으면 MeshId별로 묶어서)
+        DrawObjectList(commandList, *m_pipeline, ScenePipelineKind::Lit, ScenePipelineKind::LitInstanced, frameAddress,
+                       *m_meshCache, *m_frameConstants, meshes, visibleObjects, m_settings.instancing, m_stats);
 
         // 3-3. 깊이맵 보기: 방금 그린 깊이를 읽어서 컬러를 흑백 깊이 화면으로 덮어쓴다
         //      하이라이트는 그다음에 그려서 깊이 화면에서도 무엇을 골랐는지 보이게 한다

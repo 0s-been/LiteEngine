@@ -1,0 +1,211 @@
+#include "SceneDrawing.h"
+
+#include "FrameConstants.h"
+#include "MeshBufferCache.h"
+
+#include "Core/Frustum.h"
+#include "Scene/MeshLibrary.h"
+#include "Scene/Scene.h"
+
+namespace le::renderer
+{
+    // 이 오브젝트를 그려야 하는지. 일반 그리기와 하이라이트가 같은 조건을 쓴다
+    // 그리지 않는 것: 없는 ID, 지울 표시, 비활성, 메시 없음(Empty), 안 보이기
+    const scene::SceneObject* FindDrawableObject(const scene::Scene& scene, core::ObjectId id)
+    {
+        const scene::SceneObject* object = scene.FindObject(id);
+        if (object == nullptr || scene.IsPendingDestroy(id))
+        {
+            return nullptr;
+        }
+        if (!object->active || !object->hasMeshRenderer || !object->meshRenderer.visible)
+        {
+            return nullptr;
+        }
+        return object;
+    }
+
+    // 오브젝트의 월드 AABB가 절두체 안에 있는지 (밖이면 그리지 않는다)
+    bool IsInFrustum(const scene::SceneObject& object, const scene::MeshLibrary& meshes,
+                            const core::Frustum& frustum)
+    {
+        core::AABB localBounds;
+        if (!meshes.GetMeshBounds(object.meshRenderer.mesh, localBounds))
+        {
+            return true; // 상자를 모르면 일단 그린다
+        }
+        core::AABB worldBounds = core::TransformBounds(localBounds, object.transform.GetWorldMatrix());
+        return core::IsAABBInFrustum(frustum, worldBounds);
+    }
+
+    // 오브젝트 하나의 셰이더 데이터 (월드, 법선 행렬, 색). 일반 그리기와 인스턴싱이 같이 쓴다
+    //   법선 행렬 = world의 역행렬의 전치. 셰이더로 넘기는 행렬은 전부 한 번 더 전치한다
+    ObjectConstantData MakeObjectData(const core::Mat4& world, const scene::Color& color)
+    {
+        ObjectConstantData objectData;
+        core::Mat4 normalMatrix = core::Mat4::Transpose(core::Mat4::Inverse(world));
+        objectData.world = core::Mat4::Transpose(world);
+        objectData.normalMatrix = core::Mat4::Transpose(normalMatrix);
+        objectData.color[0] = color.r;
+        objectData.color[1] = color.g;
+        objectData.color[2] = color.b;
+        objectData.color[3] = color.a;
+        return objectData;
+    }
+
+    // 묶음 하나를 DrawIndexedInstanced 한 번으로 그린다. 그렸으면 true
+    bool DrawInstanceBatch(ID3D12GraphicsCommandList* commandList, MeshBufferCache& meshCache,
+                                  FrameConstants& frameConstants, const scene::MeshLibrary& meshes,
+                                  const InstanceBatch& batch)
+    {
+        // 1. GPU 버퍼 (처음이면 여기서 업로드)
+        const core::MeshData* meshData = meshes.GetMesh(batch.mesh);
+        if (meshData == nullptr)
+        {
+            return false;
+        }
+        const MeshGpuBuffers* buffers = meshCache.GetOrCreate(commandList, batch.mesh, *meshData);
+        if (buffers == nullptr)
+        {
+            return false;
+        }
+
+        // 2. 인스턴스 배열을 한 번에 올리고 루트 SRV(t0)로 넘긴다
+        uint32_t bytes = static_cast<uint32_t>(sizeof(ObjectConstantData) * batch.instances.size());
+        uint64_t instanceAddress = frameConstants.Push(batch.instances.data(), bytes);
+        if (instanceAddress == 0)
+        {
+            return false;
+        }
+        commandList->SetGraphicsRootShaderResourceView(kRootParamInstances, instanceAddress);
+
+        // 3. 그리기: 인스턴스 수만큼 한 번에
+        commandList->IASetVertexBuffers(0, 1, &buffers->vertexView);
+        commandList->IASetIndexBuffer(&buffers->indexView);
+        commandList->DrawIndexedInstanced(buffers->indexCount, static_cast<UINT>(batch.instances.size()), 0, 0, 0);
+        return true;
+    }
+
+    // 메시 하나를 그린다: 오브젝트 상수 올리기 → 루트 CBV 지정 → 버퍼 지정 → DrawIndexed
+    // 실제로 그렸으면 true (드로우콜 수를 세려고)
+    bool DrawMesh(ID3D12GraphicsCommandList* commandList, MeshBufferCache& meshCache,
+                         FrameConstants& frameConstants, const scene::MeshLibrary& meshes,
+                         scene::MeshId meshId, const core::Mat4& world, const scene::Color& color)
+    {
+        // 1. CPU 메시 데이터와 GPU 버퍼 (처음이면 여기서 업로드)
+        const core::MeshData* meshData = meshes.GetMesh(meshId);
+        if (meshData == nullptr)
+        {
+            return false;
+        }
+        const MeshGpuBuffers* buffers = meshCache.GetOrCreate(commandList, meshId, *meshData);
+        if (buffers == nullptr)
+        {
+            return false;
+        }
+
+        // 2. 오브젝트 상수
+        ObjectConstantData objectData = MakeObjectData(world, color);
+
+        uint64_t objectAddress = frameConstants.Push(&objectData, sizeof(objectData));
+        if (objectAddress == 0)
+        {
+            return false;
+        }
+
+        // 3. 그리기
+        commandList->SetGraphicsRootConstantBufferView(kRootParamObjectConstants, objectAddress);
+        commandList->IASetVertexBuffers(0, 1, &buffers->vertexView);
+        commandList->IASetIndexBuffer(&buffers->indexView);
+        commandList->DrawIndexedInstanced(buffers->indexCount, 1, 0, 0, 0);
+        return true;
+    }
+
+    // 그릴 수 있는 오브젝트를 만든 순서대로 모두 모은다 (카메라 컬링 전)
+    // [주의] 포인터는 RenderScene 안에서만 쓴다 (프레임을 넘겨 들고 있지 않는다)
+    std::vector<const scene::SceneObject*> CollectDrawableObjects(const scene::Scene& scene)
+    {
+        std::vector<const scene::SceneObject*> objects;
+        const std::vector<core::ObjectId>& objectIds = scene.GetObjectIds();
+        for (size_t i = 0; i < objectIds.size(); ++i)
+        {
+            const scene::SceneObject* object = FindDrawableObject(scene, objectIds[i]);
+            if (object != nullptr)
+            {
+                objects.push_back(object);
+            }
+        }
+        return objects;
+    }
+
+    // 같은 MeshId끼리 묶는다. 묶음 수는 도형 종류 수 정도라서 목록을 직접 찾아도 충분하다
+    std::vector<InstanceBatch> BuildInstanceBatches(const std::vector<const scene::SceneObject*>& objects)
+    {
+        std::vector<InstanceBatch> batches;
+        for (size_t i = 0; i < objects.size(); ++i)
+        {
+            const scene::SceneObject* object = objects[i];
+
+            int batchIndex = -1;
+            for (size_t b = 0; b < batches.size(); ++b)
+            {
+                if (batches[b].mesh.value == object->meshRenderer.mesh.value)
+                {
+                    batchIndex = static_cast<int>(b);
+                    break;
+                }
+            }
+            if (batchIndex < 0)
+            {
+                InstanceBatch newBatch;
+                newBatch.mesh = object->meshRenderer.mesh;
+                batches.push_back(newBatch);
+                batchIndex = static_cast<int>(batches.size()) - 1;
+            }
+
+            batches[batchIndex].instances.push_back(
+                MakeObjectData(object->transform.GetWorldMatrix(), object->meshRenderer.color));
+        }
+        return batches;
+    }
+
+    // 오브젝트 목록을 그린다. 인스턴싱이 켜져 있으면 MeshId별로 묶어서 instancedKind로, 꺼져 있으면 하나씩 singleKind로.
+    // 메인 패스와 섀도우 패스가 같이 쓴다 (PSO 종류만 다르다). 그린 수는 stats에 더한다
+    // [주의] Bind가 루트 시그니처를 다시 지정해서, 프레임 상수(frameAddress)도 여기서 다시 넣는다
+    void DrawObjectList(ID3D12GraphicsCommandList* commandList, ScenePipeline& pipeline,
+                               ScenePipelineKind singleKind, ScenePipelineKind instancedKind, uint64_t frameAddress,
+                               MeshBufferCache& meshCache, FrameConstants& frameConstants,
+                               const scene::MeshLibrary& meshes, const std::vector<const scene::SceneObject*>& objects,
+                               bool instancing, RenderStats& stats)
+    {
+        if (instancing)
+        {
+            std::vector<InstanceBatch> batches = BuildInstanceBatches(objects);
+            pipeline.Bind(commandList, instancedKind);
+            commandList->SetGraphicsRootConstantBufferView(kRootParamFrameConstants, frameAddress);
+            for (size_t b = 0; b < batches.size(); ++b)
+            {
+                if (DrawInstanceBatch(commandList, meshCache, frameConstants, meshes, batches[b]))
+                {
+                    stats.drawnObjects = stats.drawnObjects + static_cast<uint32_t>(batches[b].instances.size());
+                    stats.drawCalls = stats.drawCalls + 1;
+                    stats.instanceBatches = stats.instanceBatches + 1;
+                }
+            }
+            return;
+        }
+
+        pipeline.Bind(commandList, singleKind);
+        commandList->SetGraphicsRootConstantBufferView(kRootParamFrameConstants, frameAddress);
+        for (size_t i = 0; i < objects.size(); ++i)
+        {
+            const scene::SceneObject* object = objects[i];
+            if (DrawMesh(commandList, meshCache, frameConstants, meshes, object->meshRenderer.mesh,
+                         object->transform.GetWorldMatrix(), object->meshRenderer.color))
+            {
+                stats.drawnObjects = stats.drawnObjects + 1;
+                stats.drawCalls = stats.drawCalls + 1;
+            }
+        }
+    }
+}
