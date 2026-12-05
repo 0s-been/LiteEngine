@@ -138,6 +138,19 @@ namespace le::editor
             {
                 outSettings.shadows = ParseBool(value, outSettings.shadows);
             }
+            else if (key == "cascadedShadows")
+            {
+                outSettings.cascadedShadows = ParseBool(value, outSettings.cascadedShadows);
+            }
+            else if (key == "shadowDistance")
+            {
+                // 숫자가 아니면 0이 된다. 범위는 Presenter가 자른다
+                outSettings.shadowDistance = static_cast<float>(std::atof(value.c_str()));
+            }
+            else if (key == "showCascades")
+            {
+                outSettings.showCascades = ParseBool(value, outSettings.showCascades);
+            }
             else if (key == "softShadows")
             {
                 outSettings.softShadows = ParseBool(value, outSettings.softShadows);
@@ -193,6 +206,9 @@ namespace le::editor
         file << "lightPitch=" << settings.lightPitch << "\n";
         file << "shadows=" << (settings.shadows ? 1 : 0) << "\n";
         file << "softShadows=" << (settings.softShadows ? 1 : 0) << "\n";
+        file << "cascadedShadows=" << (settings.cascadedShadows ? 1 : 0) << "\n";
+        file << "shadowDistance=" << settings.shadowDistance << "\n";
+        file << "showCascades=" << (settings.showCascades ? 1 : 0) << "\n";
         file << "shadowBias=" << settings.shadowBias << "\n";
         file << "cameraFarPlane=" << cameraFarPlane << "\n";
     }

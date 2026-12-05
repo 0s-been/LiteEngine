@@ -278,45 +278,4 @@ namespace le::renderer
         core::Vec3 direction(std::sin(yaw) * horizontal, -std::sin(pitch), std::cos(yaw) * horizontal);
         return core::Normalize(direction);
     }
-
-    // 빛 투영이 감싸는 구의 반지름 (씬 상자의 대각선 절반)
-    static float GetShadowSphereRadius(const core::AABB& sceneBounds)
-    {
-        float radius = core::Length(sceneBounds.GetSize()) * 0.5f;
-        if (radius < 0.01f)
-        {
-            radius = 0.01f;
-        }
-        return radius;
-    }
-
-    core::Mat4 MakeDirectionalLightViewProjection(const core::Vec3& lightDirection, const core::AABB& sceneBounds)
-    {
-        // 1. 씬 상자를 감싸는 구. 빛이 어느 방향이든 구는 같은 크기라서 상자를 매번 다시 투영할 필요가 없다
-        core::Vec3 center = sceneBounds.GetCenter();
-        float radius = GetShadowSphereRadius(sceneBounds);
-
-        // 2. 빛 카메라: 구 바깥(빛이 오는 쪽)에서 중심을 본다
-        //    빛이 거의 수직이면 위 방향 (0, 1, 0)과 겹쳐서 뷰 행렬을 만들 수 없어 z축을 위로 쓴다
-        core::Vec3 direction = core::Normalize(lightDirection);
-        core::Vec3 up(0.0f, 1.0f, 0.0f);
-        if (std::fabs(direction.y) > 0.99f)
-        {
-            up = core::Vec3(0.0f, 0.0f, 1.0f);
-        }
-        core::Vec3 eye = center - direction * (radius * 2.0f);
-        core::Mat4 lightView = core::Mat4::LookAtLH(eye, center, up);
-
-        // 3. 직교 투영: 가로 / 세로는 구의 지름, 깊이는 eye에서 구의 앞 ~ 뒤 (radius ~ 3 * radius)
-        core::Mat4 lightProjection = core::Mat4::OrthographicOffCenterLH(-radius, radius, -radius, radius,
-                                                                         radius, radius * 3.0f);
-        return lightView * lightProjection;
-    }
-
-    float ComputeShadowTexelWorldSize(const core::AABB& sceneBounds, uint32_t shadowMapSize)
-    {
-        // 직교 투영의 가로 폭이 구의 지름(2 * radius)이라서, 그걸 텍셀 수로 나누면 된다
-        float diameter = GetShadowSphereRadius(sceneBounds) * 2.0f;
-        return diameter / static_cast<float>(shadowMapSize);
-    }
 }

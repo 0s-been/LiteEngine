@@ -9,6 +9,9 @@ namespace le::editor
 {
     // 그림자 bias 슬라이더의 최댓값. 이보다 크면 그림자가 물체에서 떨어져 보이는 게 너무 커서 의미가 없다
     const float kMaxShadowBias = 0.01f;
+    // CSM 그림자 거리 범위. 짧을수록 가까운 그림자가 선명하고, 길수록 먼 곳까지 그림자가 생긴다
+    const float kMinShadowDistance = 10.0f;
+    const float kMaxShadowDistance = 200.0f;
     // 빛 높이 범위. 0에 가까우면 그림자가 끝없이 길어져서 섀도우맵 해상도가 부족해진다
     const float kMinLightPitch = 5.0f;
     const float kMaxLightPitch = 90.0f;
@@ -41,6 +44,7 @@ namespace le::editor
         ClampSsaoValues();
         ClampExposure();
         ClampIblIntensity();
+        ClampShadowDistance();
         m_camera.SetFarPlane(farPlane);
     }
 
@@ -379,6 +383,51 @@ namespace le::editor
     float RenderSettingsPresenter::GetMaxShadowBias() const
     {
         return kMaxShadowBias;
+    }
+
+    void RenderSettingsPresenter::OnCascadedShadowsChanged(bool enabled)
+    {
+        m_settings.cascadedShadows = enabled;
+        SaveSettings();
+    }
+
+    void RenderSettingsPresenter::OnShowCascadesChanged(bool enabled)
+    {
+        m_settings.showCascades = enabled;
+        SaveSettings();
+    }
+
+    void RenderSettingsPresenter::OnShadowDistanceChanged(float distance)
+    {
+        m_settings.shadowDistance = distance;
+        ClampShadowDistance();
+    }
+
+    void RenderSettingsPresenter::OnShadowDistanceEditFinished()
+    {
+        SaveSettings();
+    }
+
+    float RenderSettingsPresenter::GetMinShadowDistance() const
+    {
+        return kMinShadowDistance;
+    }
+
+    float RenderSettingsPresenter::GetMaxShadowDistance() const
+    {
+        return kMaxShadowDistance;
+    }
+
+    void RenderSettingsPresenter::ClampShadowDistance()
+    {
+        if (m_settings.shadowDistance < kMinShadowDistance)
+        {
+            m_settings.shadowDistance = kMinShadowDistance;
+        }
+        if (m_settings.shadowDistance > kMaxShadowDistance)
+        {
+            m_settings.shadowDistance = kMaxShadowDistance;
+        }
     }
 
     void RenderSettingsPresenter::OnResetClicked()

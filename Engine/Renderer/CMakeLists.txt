@@ -37,6 +37,8 @@ add_library(Renderer STATIC
     src/SsaoPass.cpp
     src/FxaaPass.h
     src/FxaaPass.cpp
+    src/ShadowCascades.h
+    src/ShadowCascades.cpp
     src/ShadowMapPass.h
     src/ShadowMapPass.cpp
     src/SkyboxPass.h

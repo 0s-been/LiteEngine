@@ -2,6 +2,8 @@
 
 #include "Core/Math.h"
 
+#include <cstdint>
+
 namespace le::renderer
 {
     // CSM 구간 수의 최대값. 섀도우맵 배열 장 수, 프레임 상수의 빛 행렬 수와 같다 (Mesh.hlsl도 3으로 맞춘다)

@@ -203,6 +203,29 @@ namespace le::editor
         {
             m_presenter.OnShadowBiasEditFinished();
         }
+        bool cascadedShadows = settings.cascadedShadows;
+        if (ImGui::Checkbox("Cascaded Shadows (CSM 3)", &cascadedShadows))
+        {
+            m_presenter.OnCascadedShadowsChanged(cascadedShadows);
+        }
+        // 그림자 거리와 구간 색칠은 CSM일 때만 의미가 있다
+        ImGui::BeginDisabled(!settings.cascadedShadows);
+        float shadowDistance = settings.shadowDistance;
+        if (ImGui::SliderFloat("Shadow Distance", &shadowDistance, m_presenter.GetMinShadowDistance(),
+                               m_presenter.GetMaxShadowDistance(), "%.0f"))
+        {
+            m_presenter.OnShadowDistanceChanged(shadowDistance);
+        }
+        if (ImGui::IsItemDeactivatedAfterEdit())
+        {
+            m_presenter.OnShadowDistanceEditFinished();
+        }
+        bool showCascades = settings.showCascades;
+        if (ImGui::Checkbox("Show Cascades", &showCascades))
+        {
+            m_presenter.OnShowCascadesChanged(showCascades);
+        }
+        ImGui::EndDisabled();
         ImGui::EndDisabled();
 
         // 8. 최적화 기술

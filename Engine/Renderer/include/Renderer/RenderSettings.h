@@ -42,6 +42,9 @@ namespace le::renderer
         float lightPitch = 54.0f;
         bool shadows = true;         // 방향광 섀도우맵
         bool softShadows = true;     // PCF 3x3 (끄면 한 번만 비교해서 경계가 계단진다)
+        bool cascadedShadows = true; // CSM: 카메라 가까운 곳부터 구간 3개로 나눠 섀도우맵을 한 장씩 (끄면 씬 전체에 한 장)
+        float shadowDistance = 50.0f; // CSM에서 그림자를 그리는 카메라 깊이 (이보다 멀면 그림자가 없다)
+        bool showCascades = false;   // CSM 구간마다 색을 칠한다 (빨강, 초록, 파랑)
         float shadowBias = 0.002f;   // 섀도우맵 깊이(0 ~ 1) 단위. 너무 작으면 줄무늬(acne), 너무 크면 그림자가 뜬다
     };
 

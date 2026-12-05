@@ -16,6 +16,7 @@
 #include "ScenePipeline.h"
 #include "SceneViewTarget.h"
 #include "ShadowMapPass.h"
+#include "ShadowCascades.h"
 #include "SkyboxPass.h"
 #include "ShaderConstants.h"
 #include "SwapChain.h"
@@ -43,8 +44,8 @@ namespace le::renderer
     const float kAmbient = 0.2f;
     // 그림자 비교 위치를 노멀 방향으로 미는 거리 (섀도우맵 텍셀 몇 개 크기만큼). 화면을 보면서 정했다
     const float kShadowNormalOffsetTexels = 1.5f;
-    // "그림자 거리 제한 없음"을 나타내는 아주 큰 깊이 (CSM을 끄면 구간 1개가 끝없이 이어진다)
-    const float kNoShadowLimit = 1.0e30f;
+    // CSM 구간 수 (섀도우맵 배열 장 수 kMaxShadowCascades까지)
+    const uint32_t kShadowCascadeCount = 3;
     // 선택 하이라이트 색 (주황)
     const scene::Color kHighlightColor = { 1.0f, 0.6f, 0.1f, 1.0f };
 
@@ -356,22 +357,25 @@ namespace le::renderer
             frame.visibleObjects.push_back(object);
         }
 
-        // 3. 빛 행렬: 씬 전체 상자에 맞춘다. 그릴 것이 없으면 그림자도 없다
+        // 3. 빛 행렬: CSM이면 카메라 절두체를 구간으로 나눠서, 아니면 씬 전체 상자에 맞춘다.
+        //    그릴 것이 없으면 그림자도 없다
         frame.lightDirection = MakeLightDirection(m_settings.lightYaw, m_settings.lightPitch);
         core::AABB sceneBounds;
         frame.drawShadows = m_settings.shadows && ComputeObjectsBounds(frame.drawableObjects, *frame.meshes, sceneBounds);
-        frame.cascadeCount = 1;
-        for (uint32_t i = 0; i < kMaxShadowCascades; ++i)
-        {
-            frame.lightViewProjections[i] = core::Mat4::Identity();
-            frame.cascadeSplits[i] = kNoShadowLimit;
-            frame.shadowTexelWorldSizes[i] = 0.0f;
-        }
-        frame.shadowFadeStart = kNoShadowLimit;
+        frame.shadowCascades = MakeEmptyShadowCascades();
         if (frame.drawShadows)
         {
-            frame.lightViewProjections[0] = MakeDirectionalLightViewProjection(frame.lightDirection, sceneBounds);
-            frame.shadowTexelWorldSizes[0] = ComputeShadowTexelWorldSize(sceneBounds, m_shadowMapPass->GetSize());
+            if (m_settings.cascadedShadows)
+            {
+                frame.shadowCascades = MakeShadowCascades(camera, aspectRatio, m_settings.shadowDistance,
+                                                          kShadowCascadeCount, frame.lightDirection, sceneBounds,
+                                                          m_shadowMapPass->GetSize());
+            }
+            else
+            {
+                frame.shadowCascades = MakeSingleShadowCascade(frame.lightDirection, sceneBounds,
+                                                               m_shadowMapPass->GetSize());
+            }
         }
 
         // 4. 프레임 상수: 섀도우 패스(구간마다 빛 시점)와 나머지 패스(카메라 시점)
@@ -386,9 +390,10 @@ namespace le::renderer
         FrameConstantData baseData;
         baseData.viewProjection = core::Mat4::Transpose(frame.viewProjection);
         baseData.view = core::Mat4::Transpose(view);
+        const ShadowCascades& cascades = frame.shadowCascades;
         for (uint32_t i = 0; i < kMaxShadowCascades; ++i)
         {
-            baseData.lightViewProjections[i] = core::Mat4::Transpose(frame.lightViewProjections[i]);
+            baseData.lightViewProjections[i] = core::Mat4::Transpose(cascades.lightViewProjections[i]);
         }
         baseData.lightDirection = frame.lightDirection;
         baseData.ambient = kAmbient;
@@ -399,7 +404,7 @@ namespace le::renderer
         baseData.ssaoEnabled = 0.0f;
         baseData.pbrEnabled = 0.0f;
         baseData.normalMapping = 0.0f;
-        baseData.cascadeCount = static_cast<float>(frame.cascadeCount);
+        baseData.cascadeCount = static_cast<float>(cascades.count);
         // 카메라 위치 = 뷰 행렬의 역행렬(카메라 → 월드)의 이동 부분 (4번째 행)
         core::Mat4 cameraToWorld = core::Mat4::Inverse(view);
         baseData.cameraPosition = core::Vec3(cameraToWorld.m[3][0], cameraToWorld.m[3][1], cameraToWorld.m[3][2]);
@@ -410,18 +415,18 @@ namespace le::renderer
         baseData.showCascades = 0.0f;
         for (uint32_t i = 0; i < kMaxShadowCascades; ++i)
         {
-            baseData.cascadeSplits[i] = frame.cascadeSplits[i];
+            baseData.cascadeSplits[i] = cascades.splitDepths[i];
             // normal offset: 텍셀 kShadowNormalOffsetTexels개만큼. PCF 3x3은 옆 텍셀까지 읽어서 1개보다 조금 더 민다
-            baseData.cascadeNormalOffsets[i] = frame.shadowTexelWorldSizes[i] * kShadowNormalOffsetTexels;
+            baseData.cascadeNormalOffsets[i] = cascades.texelWorldSizes[i] * kShadowNormalOffsetTexels;
         }
-        baseData.cascadeSplits[3] = frame.shadowFadeStart;
+        baseData.cascadeSplits[3] = cascades.fadeStartDepth;
         baseData.cascadeNormalOffsets[3] = 0.0f;
 
         // 2. 섀도우 패스용: 구간마다 viewProjection 자리에 그 구간의 빛 행렬을 넣는다
-        for (uint32_t i = 0; i < frame.cascadeCount; ++i)
+        for (uint32_t i = 0; i < cascades.count; ++i)
         {
             FrameConstantData shadowFrameData = baseData;
-            shadowFrameData.viewProjection = core::Mat4::Transpose(frame.lightViewProjections[i]);
+            shadowFrameData.viewProjection = core::Mat4::Transpose(cascades.lightViewProjections[i]);
             frame.shadowFrameAddresses[i] = m_frameConstants->Push(&shadowFrameData, sizeof(shadowFrameData));
             if (frame.shadowFrameAddresses[i] == 0)
             {
@@ -446,6 +451,7 @@ namespace le::renderer
         frameData.iblEnabled = useIbl ? 1.0f : 0.0f;
         frameData.iblIntensity = m_settings.iblIntensity;
         frameData.prefilteredMaxMip = static_cast<float>(m_iblPass->GetPrefilteredMipCount() - 1);
+        frameData.showCascades = m_settings.showCascades ? 1.0f : 0.0f;
 
         frame.frameAddress = m_frameConstants->Push(&frameData, sizeof(frameData));
         if (frame.frameAddress == 0)
@@ -462,7 +468,9 @@ namespace le::renderer
     {
         // 그림자를 꺼도 상태 전환은 해서 메인 패스가 항상 "읽을 수 있는 상태"의 섀도우맵을 받게 한다
         m_shadowMapPass->Begin(frame.commandList);
-        for (uint32_t i = 0; i < frame.cascadeCount; ++i)
+        const ShadowCascades& cascades = frame.shadowCascades;
+        std::vector<const scene::SceneObject*> cascadeObjects;
+        for (uint32_t i = 0; i < cascades.count; ++i)
         {
             // 그림자를 꺼도 지우기는 한다
             m_shadowMapPass->BeginCascade(frame.commandList, i);
@@ -471,12 +479,29 @@ namespace le::renderer
                 continue;
             }
 
+            // 이 구간의 빛 절두체(직교 상자) 밖 오브젝트는 건너뛴다. 구간이 3개라 드로우콜이 그대로 3배가 되지 않게
+            const std::vector<const scene::SceneObject*>* objects = &frame.drawableObjects;
+            if (m_settings.frustumCulling)
+            {
+                core::Frustum lightFrustum = core::Frustum::FromViewProjection(cascades.lightViewProjections[i]);
+                cascadeObjects.clear();
+                for (size_t k = 0; k < frame.drawableObjects.size(); ++k)
+                {
+                    const scene::SceneObject* object = frame.drawableObjects[k];
+                    if (IsInFrustum(*object, *frame.meshes, lightFrustum))
+                    {
+                        cascadeObjects.push_back(object);
+                    }
+                }
+                objects = &cascadeObjects;
+            }
+
             ScenePassBindings shadowBindings;
             shadowBindings.frameAddress = frame.shadowFrameAddresses[i];
             RenderStats shadowStats;
             DrawObjectList(frame.commandList, *m_pipeline, ScenePipelineKind::ShadowDepth,
                            ScenePipelineKind::ShadowDepthInstanced, shadowBindings, *m_meshCache, *m_frameConstants,
-                           *frame.meshes, frame.drawableObjects, m_settings.instancing, shadowStats);
+                           *frame.meshes, *objects, m_settings.instancing, shadowStats);
             m_stats.shadowDrawCalls = m_stats.shadowDrawCalls + shadowStats.drawCalls;
         }
         m_shadowMapPass->End(frame.commandList);
@@ -564,7 +589,7 @@ namespace le::renderer
         }
 
         // 3. 디버그 화면: 하이라이트는 그다음에 그려서 디버그 화면에서도 무엇을 골랐는지 보이게 한다
-        DrawDebugView(commandList, *frame.camera, frame.cascadeCount);
+        DrawDebugView(commandList, *frame.camera, frame.shadowCascades.count);
 
         // 4. 선택 하이라이트
         DrawHighlights(frame, bindings);

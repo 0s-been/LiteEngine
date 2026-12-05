@@ -75,6 +75,13 @@ namespace le::editor
         void OnShadowBiasChanged(float bias);
         void OnShadowBiasEditFinished();
         float GetMaxShadowBias() const;
+        void OnCascadedShadowsChanged(bool enabled);
+        void OnShowCascadesChanged(bool enabled);
+        // 그림자 거리 슬라이더 (CSM). 드래그 중에는 값만 바꾸고 놓을 때 저장한다
+        void OnShadowDistanceChanged(float distance);
+        void OnShadowDistanceEditFinished();
+        float GetMinShadowDistance() const;
+        float GetMaxShadowDistance() const;
         // 슬라이더를 드래그하는 동안은 값만 바꾸고, 놓을 때(OnFarPlaneEditFinished) 저장한다 (매 프레임 파일 쓰기 방지)
         void OnFarPlaneChanged(float farPlane);
         void OnFarPlaneEditFinished();
@@ -87,6 +94,7 @@ namespace le::editor
         void ClampSsaoValues();
         void ClampExposure();
         void ClampIblIntensity();
+        void ClampShadowDistance();
 
         RenderSettingsStore& m_store;
         EditorCamera& m_camera;
