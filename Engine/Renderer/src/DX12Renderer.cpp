@@ -3,6 +3,7 @@
 #include "CommandContext.h"
 #include "DX12Device.h"
 #include "DeferredReleaseQueue.h"
+#include "DepthViewPass.h"
 #include "DescriptorAllocator.h"
 #include "FrameConstants.h"
 #include "MeshBufferCache.h"
@@ -26,6 +27,8 @@ namespace le::renderer
     // 한 프레임에 쓸 상수 버퍼 크기. 오브젝트 하나에 256바이트라서 약 1000개까지 그릴 수 있다
     // 오브젝트 상수(256바이트 단위)와 인스턴스 배열이 같이 쓴다. 인스턴싱을 끄고 오브젝트 약 4000개까지 들어간다
     const uint32_t kConstantBytesPerFrame = 1024 * 1024;
+    // 깊이맵 보기에서 이 거리(월드 단위)부터 흰색. 기본 씬과 Test Grid가 잘 보이는 값으로 정했다
+    const float kDepthViewMaxDistance = 30.0f;
 
     // 조명: 빛이 나아가는 방향(위 앞쪽에서 비스듬히 내려옴)과 ambient 밝기
     const le::core::Vec3 kLightDirection(0.4f, -1.0f, 0.6f);
@@ -226,6 +229,11 @@ namespace le::renderer
         {
             return false;
         }
+        m_depthViewPass = std::make_unique<DepthViewPass>(*m_device);
+        if (!m_depthViewPass->Init(shaderDirectory))
+        {
+            return false;
+        }
         m_meshCache = std::make_unique<MeshBufferCache>(*m_device, *m_deferredRelease);
 
         m_frameIndex = m_swapChain->GetCurrentBackBufferIndex();
@@ -255,6 +263,11 @@ namespace le::renderer
             m_meshCache->Shutdown();
         }
         m_meshCache.reset();
+        if (m_depthViewPass != nullptr)
+        {
+            m_depthViewPass->Shutdown();
+        }
+        m_depthViewPass.reset();
         if (m_pipeline != nullptr)
         {
             m_pipeline->Shutdown();
@@ -414,6 +427,16 @@ namespace le::renderer
                     m_stats.drawCalls = m_stats.drawCalls + 1;
                 }
             }
+        }
+
+        // 3-3. 깊이맵 보기: 방금 그린 깊이를 읽어서 컬러를 흑백 깊이 화면으로 덮어쓴다
+        //      하이라이트는 그다음에 그려서 깊이 화면에서도 무엇을 골랐는지 보이게 한다
+        if (m_settings.debugView == DebugView::Depth)
+        {
+            m_sceneView->BeginDepthRead(commandList);
+            m_depthViewPass->Draw(commandList, m_sceneView->GetDepthSrv(), camera.nearPlane, camera.farPlane,
+                                  kDepthViewMaxDistance);
+            m_sceneView->EndDepthRead(commandList);
         }
 
         // 4. 선택 하이라이트: 선택된 오브젝트를 와이어프레임으로 한 번 더 그린다

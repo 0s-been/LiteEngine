@@ -14,6 +14,8 @@ add_library(Renderer STATIC
     src/DX12Device.h
     src/DX12Device.cpp
     src/DX12Renderer.cpp
+    src/DepthViewPass.h
+    src/DepthViewPass.cpp
     src/DeferredReleaseQueue.h
     src/DeferredReleaseQueue.cpp
     src/DescriptorAllocator.h
@@ -28,6 +30,8 @@ add_library(Renderer STATIC
     src/ScenePipeline.cpp
     src/SceneViewTarget.h
     src/SceneViewTarget.cpp
+    src/ShaderCompiler.h
+    src/ShaderCompiler.cpp
     src/ShaderConstants.h
     src/SwapChain.h
     src/SwapChain.cpp
