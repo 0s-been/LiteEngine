@@ -30,6 +30,32 @@ namespace le::core
     float Length(const Vec3& v);
     Vec3 Normalize(const Vec3& v);
 
+    // 회전을 나타내는 쿼터니언 (x, y, z, w). 단위 길이를 유지한다.
+    // [설계] 오일러 각은 짐벌락이 있고 보간이 어려워서 저장은 쿼터니언으로 한다.
+    //        사람이 읽고 편집하는 UI에서만 오일러 각(도)으로 바꿔 보여 준다. (02_CodingRules.md)
+    struct Quat
+    {
+        float x;
+        float y;
+        float z;
+        float w;
+
+        Quat(); // 회전 없음 (0, 0, 0, 1)
+        Quat(float xValue, float yValue, float zValue, float wValue);
+
+        static Quat Identity();
+
+        // 오일러 각(도) → 쿼터니언. x = pitch, y = yaw, z = roll
+        // 회전 순서는 DirectXMath(XMQuaternionRotationRollPitchYaw)와 같다: Z → X → Y
+        static Quat FromEulerDegrees(const Vec3& degrees);
+    };
+
+    // 쿼터니언 → 오일러 각(도). x(pitch)는 -90 ~ 90 범위로 나온다
+    Vec3 ToEulerDegrees(const Quat& rotation);
+
+    // 두 회전이 (거의) 같은지. q와 -q는 같은 회전이다
+    bool IsSameRotation(const Quat& a, const Quat& b);
+
     // 4x4 행렬. DirectXMath 규칙(행 벡터, v * M)을 따른다. 월드 행렬은 S * R * T 순서로 곱한다.
     // [주의] 셰이더로 넘길 때는 Transpose 해서 넘긴다. (docs/guide/02_CodingRules.md 7절)
     struct Mat4
@@ -39,6 +65,7 @@ namespace le::core
         static Mat4 Identity();
         static Mat4 Translation(const Vec3& position);
         static Mat4 Scale(const Vec3& scale);
+        static Mat4 Rotation(const Quat& rotation);
 
         // 왼손 좌표계 카메라 행렬
         static Mat4 LookAtLH(const Vec3& eye, const Vec3& target, const Vec3& up);

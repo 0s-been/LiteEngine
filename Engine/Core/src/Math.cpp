@@ -116,6 +116,82 @@ namespace le::core
         return v * (1.0f / length);
     }
 
+    // ---- Quat ----
+
+    Quat::Quat()
+        : x(0.0f)
+        , y(0.0f)
+        , z(0.0f)
+        , w(1.0f)
+    {
+    }
+
+    Quat::Quat(float xValue, float yValue, float zValue, float wValue)
+        : x(xValue)
+        , y(yValue)
+        , z(zValue)
+        , w(wValue)
+    {
+    }
+
+    Quat Quat::Identity()
+    {
+        return Quat(0.0f, 0.0f, 0.0f, 1.0f);
+    }
+
+    Quat Quat::FromEulerDegrees(const Vec3& degrees)
+    {
+        DirectX::XMVECTOR q = DirectX::XMQuaternionRotationRollPitchYaw(ToRadians(degrees.x),
+                                                                         ToRadians(degrees.y),
+                                                                         ToRadians(degrees.z));
+        DirectX::XMFLOAT4 stored;
+        DirectX::XMStoreFloat4(&stored, q);
+        return Quat(stored.x, stored.y, stored.z, stored.w);
+    }
+
+    Vec3 ToEulerDegrees(const Quat& rotation)
+    {
+        // 1. 회전 행렬로 바꾼다. DirectXMath 행렬은 Rz * Rx * Ry 순서다
+        Mat4 matrix = Mat4::Rotation(rotation);
+        const float (&m)[4][4] = matrix.m;
+
+        // 2. m[2][1] = -sin(pitch) 에서 pitch를 구한다 (오차로 1을 살짝 넘을 수 있어서 자른다)
+        float sinPitch = -m[2][1];
+        if (sinPitch > 1.0f)
+        {
+            sinPitch = 1.0f;
+        }
+        if (sinPitch < -1.0f)
+        {
+            sinPitch = -1.0f;
+        }
+        float pitch = std::asin(sinPitch);
+
+        // 3. 나머지 두 각. pitch가 ±90도(짐벌락)이면 yaw와 roll을 구분할 수 없어서 roll을 0으로 둔다
+        //    (scratchpad에서 무작위 회전 1만 개로 되돌렸을 때 같은 행렬이 나오는지 확인한 식이다)
+        float yaw = 0.0f;
+        float roll = 0.0f;
+        if (std::cos(pitch) > 0.0001f)
+        {
+            yaw = std::atan2(m[2][0], m[2][2]);
+            roll = std::atan2(m[0][1], m[1][1]);
+        }
+        else
+        {
+            yaw = std::atan2(-m[0][2], m[0][0]);
+            roll = 0.0f;
+        }
+
+        return Vec3(ToDegrees(pitch), ToDegrees(yaw), ToDegrees(roll));
+    }
+
+    bool IsSameRotation(const Quat& a, const Quat& b)
+    {
+        // 두 단위 쿼터니언의 내적이 ±1에 가까우면 같은 회전이다
+        float dot = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
+        return std::fabs(dot) > 0.99999f;
+    }
+
     // ---- Mat4 ----
 
     Mat4 Mat4::Identity()
@@ -131,6 +207,13 @@ namespace le::core
     Mat4 Mat4::Scale(const Vec3& scale)
     {
         return StoreMatrix(DirectX::XMMatrixScaling(scale.x, scale.y, scale.z));
+    }
+
+    Mat4 Mat4::Rotation(const Quat& rotation)
+    {
+        DirectX::XMFLOAT4 stored(rotation.x, rotation.y, rotation.z, rotation.w);
+        DirectX::XMVECTOR q = DirectX::XMLoadFloat4(&stored);
+        return StoreMatrix(DirectX::XMMatrixRotationQuaternion(q));
     }
 
     Mat4 Mat4::LookAtLH(const Vec3& eye, const Vec3& target, const Vec3& up)
