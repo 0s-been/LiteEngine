@@ -20,6 +20,9 @@ namespace le::editor
     // 노출 범위 (EV). ±3이면 8배 어둡게 ~ 8배 밝게
     const float kMinExposure = -3.0f;
     const float kMaxExposure = 3.0f;
+    // IBL 세기 범위. 0이면 간접광이 없어진다 (직접광만 보고 싶을 때)
+    const float kMinIblIntensity = 0.0f;
+    const float kMaxIblIntensity = 2.0f;
 
     // 화면에 보여 줄 DebugView 이름. 순서는 DebugView enum과 같다
     static const char* kDebugViewNames[] = { "Final", "Depth", "Shadow Map", "Normal", "SSAO" };
@@ -37,6 +40,7 @@ namespace le::editor
         ClampLightAngles();
         ClampSsaoValues();
         ClampExposure();
+        ClampIblIntensity();
         m_camera.SetFarPlane(farPlane);
     }
 
@@ -120,6 +124,45 @@ namespace le::editor
     {
         m_settings.skybox = enabled;
         SaveSettings();
+    }
+
+    void RenderSettingsPresenter::OnIblChanged(bool enabled)
+    {
+        m_settings.ibl = enabled;
+        SaveSettings();
+    }
+
+    void RenderSettingsPresenter::OnIblIntensityChanged(float intensity)
+    {
+        m_settings.iblIntensity = intensity;
+        ClampIblIntensity();
+    }
+
+    void RenderSettingsPresenter::OnIblEditFinished()
+    {
+        SaveSettings();
+    }
+
+    float RenderSettingsPresenter::GetMinIblIntensity() const
+    {
+        return kMinIblIntensity;
+    }
+
+    float RenderSettingsPresenter::GetMaxIblIntensity() const
+    {
+        return kMaxIblIntensity;
+    }
+
+    void RenderSettingsPresenter::ClampIblIntensity()
+    {
+        if (m_settings.iblIntensity < kMinIblIntensity)
+        {
+            m_settings.iblIntensity = kMinIblIntensity;
+        }
+        if (m_settings.iblIntensity > kMaxIblIntensity)
+        {
+            m_settings.iblIntensity = kMaxIblIntensity;
+        }
     }
 
     void RenderSettingsPresenter::OnMsaaChanged(bool enabled)

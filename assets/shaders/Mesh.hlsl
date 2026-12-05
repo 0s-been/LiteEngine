@@ -19,6 +19,10 @@ cbuffer FrameConstants : register(b0)
     float shadowNormalOffset;     // 그림자 비교 위치를 노멀 쪽으로 미는 최대 거리 (월드 단위)
     float3 cameraPosition;        // 카메라 월드 위치 (반사광 계산)
     float gammaCorrection;        // 1이면 색을 sRGB → 선형으로 바꿔서 계산한다 (출력 쪽 변환은 톤 매핑 패스가 한다)
+    float iblEnabled;             // 1이면 간접광을 IBL 텍스처에서 읽는다 (M12)
+    float iblIntensity;           // IBL 간접광 세기
+    float prefilteredMaxMip;      // prefiltered 큐브맵의 마지막 밉 (roughness 1)
+    float framePadding2;
 };
 
 cbuffer ObjectConstants : register(b1)
@@ -49,6 +53,12 @@ Texture2D<float> aoMap : register(t2);
 // 노멀맵 (탄젠트 공간. x = u 방향, y = v 방향, z = 표면 바깥). 색 0 ~ 1을 -1 ~ 1로 바꿔서 쓴다
 Texture2D<float4> normalMapTexture : register(t3);
 SamplerState textureSampler : register(s1);
+
+// M12 IBL: IblPass가 처음 한 번 계산한 텍스처 세 장 (값은 선형)
+TextureCube irradianceMap : register(t4);   // 노멀 방향에서 들어오는 확산 간접광
+TextureCube prefilteredMap : register(t5);  // 반사 방향의 하늘. 밉이 클수록 거친 면용으로 흐리다
+Texture2D<float2> brdfLut : register(t6);   // (N·V, roughness) → 반사 세기 (scale, bias)
+SamplerState clampSampler : register(s2);   // 선형 + CLAMP (LUT 가장자리에서 반대쪽을 읽지 않게)
 
 struct VSInput
 {
@@ -213,6 +223,48 @@ float3 ComputeDirectPbr(float3 normal, float3 toCamera, float3 toLight, float3 a
     return (diffuse + specular) * lightRadiance * NdotL * shadow;
 }
 
+// Fresnel인데 거칠수록 비스듬한 곳의 반사가 덜 세지게 한 버전 (간접광용. 빛 방향이 하나가 아니라서 H 대신 N·V를 쓴다)
+float3 FresnelSchlickRoughness(float cosTheta, float3 F0, float roughness)
+{
+    float3 maxReflectance = max(float3(1.0f - roughness, 1.0f - roughness, 1.0f - roughness), F0);
+    float x = 1.0f - cosTheta;
+    float x5 = x * x * x * x * x;
+    return F0 + (maxReflectance - F0) * x5;
+}
+
+// IBL 텍스처 값(선형)을 지금 계산 공간에 맞춘다. 감마 보정을 끈 비교 모드는 sRGB 값으로 계산해서 되돌린다
+float3 IblToShadingSpace(float3 color)
+{
+    float3 result = color;
+    if (gammaCorrection < 0.5f)
+    {
+        result = pow(abs(color), 1.0f / 2.2f);
+    }
+    return result;
+}
+
+// PBR 간접광: 확산(irradiance) + 반사(prefiltered x LUT)
+float3 ComputeIndirectPbr(float3 normal, float3 toCamera, float3 albedo, float metallic, float roughness)
+{
+    float NdotV = max(dot(normal, toCamera), 0.0001f);
+    float3 F0 = lerp(float3(0.04f, 0.04f, 0.04f), albedo, metallic);
+    float3 F = FresnelSchlickRoughness(NdotV, F0, roughness);
+
+    // 1. 확산: 노멀 방향의 irradiance. 반사되지 않은 나머지만, 금속은 없다
+    float3 kd = (1.0f - F) * (1.0f - metallic);
+    float3 irradiance = IblToShadingSpace(irradianceMap.SampleLevel(clampSampler, normal, 0.0f).rgb);
+    float3 diffuse = kd * irradiance * albedo;
+
+    // 2. 반사: 반사 방향의 하늘을 roughness에 맞는 밉에서 읽고, LUT의 scale / bias로 세기를 맞춘다
+    float3 reflection = reflect(-toCamera, normal);
+    float3 prefiltered = prefilteredMap.SampleLevel(clampSampler, reflection, roughness * prefilteredMaxMip).rgb;
+    prefiltered = IblToShadingSpace(prefiltered);
+    float2 scaleBias = brdfLut.SampleLevel(clampSampler, float2(NdotV, roughness), 0.0f);
+    float3 specular = prefiltered * (F * scaleBias.x + scaleBias.y);
+
+    return diffuse + specular;
+}
+
 // 노멀맵으로 노멀을 바꾼다. TBN = (tangent, bitangent, normal)로 탄젠트 공간 → 월드 공간
 float3 ApplyNormalMap(float3 normal, float3 tangent, float2 uv)
 {
@@ -244,15 +296,16 @@ float4 PSMain(PSInput input) : SV_TARGET
         shadow = ComputeShadow(input.worldPosition, geometryNormal);
     }
 
-    // 2. SSAO: 주변이 막힌 곳일수록 ambient(간접광 대신 쓰는 고정 밝기)를 줄인다. 직접광은 그대로
+    // 2. SSAO: 주변이 막힌 곳일수록 간접광(ambient 또는 IBL)을 줄인다. 직접광은 그대로
     //    SV_POSITION.xy는 픽셀 중심 좌표라서 MSAA를 켜도 같은 AO 픽셀을 읽는다
-    float ambientLight = ambient;
+    float occlusion = 1.0f;
     if (ssaoEnabled > 0.5f)
     {
-        ambientLight = ambient * aoMap.Load(int3(input.position.xy, 0));
+        occlusion = aoMap.Load(int3(input.position.xy, 0));
     }
+    float ambientLight = ambient * occlusion;
 
-    // 3. 조명. 환경맵이 없어서 간접광은 "ambient * 색" 하나로 대신한다
+    // 3. 조명. 간접광은 IBL을 켜면 하늘에서 계산한 값, 끄면 예전처럼 "ambient * 색"
     //    색 선택기에서 고른 색은 "화면에 보이는 색"(sRGB)이라서, 빛 계산 전에 선형 값으로 바꾼다
     float3 albedo = input.color.rgb;
     if (gammaCorrection > 0.5f)
@@ -264,14 +317,25 @@ float4 PSMain(PSInput input) : SV_TARGET
     {
         float3 toCamera = normalize(cameraPosition - input.worldPosition);
         float3 direct = ComputeDirectPbr(normal, toCamera, toLight, albedo, input.material.x, input.material.y, shadow);
-        litColor = direct + albedo * ambientLight;
+        float3 indirect = albedo * ambientLight;
+        if (iblEnabled > 0.5f)
+        {
+            indirect = ComputeIndirectPbr(normal, toCamera, albedo, input.material.x, input.material.y) *
+                       iblIntensity * occlusion;
+        }
+        litColor = direct + indirect;
     }
     else
     {
-        // 예전 방식 (Lambert): 빛과 법선이 이루는 각도로만 밝기를 정한다
+        // 예전 방식 (Lambert): 빛과 법선이 이루는 각도로만 밝기를 정한다. IBL을 켜면 ambient 대신 irradiance
         float diffuse = saturate(dot(normal, toLight)) * shadow;
-        float brightness = ambientLight + (1.0f - ambient) * diffuse;
-        litColor = albedo * brightness;
+        float3 indirect = float3(ambientLight, ambientLight, ambientLight);
+        if (iblEnabled > 0.5f)
+        {
+            float3 irradiance = IblToShadingSpace(irradianceMap.SampleLevel(clampSampler, normal, 0.0f).rgb);
+            indirect = irradiance * iblIntensity * occlusion;
+        }
+        litColor = albedo * (indirect + (1.0f - ambient) * diffuse);
     }
 
     return float4(litColor, input.color.a);

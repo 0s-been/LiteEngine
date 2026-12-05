@@ -74,6 +74,15 @@ namespace le::editor
             {
                 outSettings.skybox = ParseBool(value, outSettings.skybox);
             }
+            else if (key == "ibl")
+            {
+                outSettings.ibl = ParseBool(value, outSettings.ibl);
+            }
+            else if (key == "iblIntensity")
+            {
+                // 숫자가 아니면 0이 된다. 범위는 Presenter가 자른다
+                outSettings.iblIntensity = static_cast<float>(std::atof(value.c_str()));
+            }
             else if (key == "msaa")
             {
                 outSettings.msaa = ParseBool(value, outSettings.msaa);
@@ -164,6 +173,8 @@ namespace le::editor
         file << "frustumCulling=" << (settings.frustumCulling ? 1 : 0) << "\n";
         file << "instancing=" << (settings.instancing ? 1 : 0) << "\n";
         file << "skybox=" << (settings.skybox ? 1 : 0) << "\n";
+        file << "ibl=" << (settings.ibl ? 1 : 0) << "\n";
+        file << "iblIntensity=" << settings.iblIntensity << "\n";
         file << "msaa=" << (settings.msaa ? 1 : 0) << "\n";
         file << "toneMapping=" << (settings.toneMapping ? 1 : 0) << "\n";
         file << "exposure=" << settings.exposure << "\n";

@@ -37,6 +37,12 @@ namespace le::editor
         void OnFrustumCullingChanged(bool enabled);
         void OnInstancingChanged(bool enabled);
         void OnSkyboxChanged(bool enabled);
+        void OnIblChanged(bool enabled);
+        // IBL 세기 슬라이더. 드래그 중에는 값만 바꾸고 놓을 때 저장한다
+        void OnIblIntensityChanged(float intensity);
+        void OnIblEditFinished();
+        float GetMinIblIntensity() const;
+        float GetMaxIblIntensity() const;
         void OnMsaaChanged(bool enabled);
         void OnToneMappingChanged(bool enabled);
         void OnGammaCorrectionChanged(bool enabled);
@@ -79,6 +85,7 @@ namespace le::editor
         void ClampLightAngles();
         void ClampSsaoValues();
         void ClampExposure();
+        void ClampIblIntensity();
 
         RenderSettingsStore& m_store;
         EditorCamera& m_camera;

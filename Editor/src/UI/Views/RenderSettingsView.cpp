@@ -85,6 +85,24 @@ namespace le::editor
         {
             m_presenter.OnSkyboxChanged(skybox);
         }
+        bool ibl = settings.ibl;
+        if (ImGui::Checkbox("IBL (Image Based Lighting)", &ibl))
+        {
+            m_presenter.OnIblChanged(ibl);
+        }
+        // IBL을 끄면 세기는 의미가 없어서 흐리게 막는다
+        ImGui::BeginDisabled(!settings.ibl);
+        float iblIntensity = settings.iblIntensity;
+        if (ImGui::SliderFloat("IBL Intensity", &iblIntensity, m_presenter.GetMinIblIntensity(),
+                               m_presenter.GetMaxIblIntensity(), "%.2f"))
+        {
+            m_presenter.OnIblIntensityChanged(iblIntensity);
+        }
+        if (ImGui::IsItemDeactivatedAfterEdit())
+        {
+            m_presenter.OnIblEditFinished();
+        }
+        ImGui::EndDisabled();
 
         // 4. 안티에일리어싱
         ImGui::SeparatorText("Anti-Aliasing");

@@ -16,6 +16,10 @@ namespace le::renderer
     const UINT kRootParamShadowMap = 3;       // t1 (섀도우맵, 디스크립터 테이블)
     const UINT kRootParamAoMap = 4;           // t2 (SSAO 결과, 디스크립터 테이블)
     const UINT kRootParamNormalMap = 5;       // t3 (노멀맵, 디스크립터 테이블. 오브젝트마다 바뀐다)
+    const UINT kRootParamIrradiance = 6;      // t4 (IBL irradiance 큐브맵)
+    const UINT kRootParamPrefiltered = 7;     // t5 (IBL prefiltered 큐브맵)
+    const UINT kRootParamBrdfLut = 8;         // t6 (IBL BRDF LUT)
+    const UINT kRootParamCount = 9;
 
     // 어떤 방식으로 그릴지
     enum class ScenePipelineKind
@@ -38,6 +42,10 @@ namespace le::renderer
         bool msaa = false;                       // 씬 뷰를 4x MSAA로 그리는 중인지 (Lit / LitInstanced / Highlight만 해당)
         // 노멀맵(t3)을 오브젝트 / 묶음마다 넣을 때 쓴다. nullptr이면 넣지 않는다 (메인 패스만 노멀맵을 읽는다)
         const TextureCache* normalMaps = nullptr;
+        // t4 ~ t6 IBL 텍스처. ptr이 0이면 넣지 않는다 (메인 패스만 읽는다)
+        D3D12_GPU_DESCRIPTOR_HANDLE irradianceMap = {};
+        D3D12_GPU_DESCRIPTOR_HANDLE prefilteredMap = {};
+        D3D12_GPU_DESCRIPTOR_HANDLE brdfLut = {};
     };
 
     // 샘플 수별 PSO 배열의 번호

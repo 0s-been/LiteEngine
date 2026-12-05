@@ -26,6 +26,11 @@ namespace le::renderer
         float shadowNormalOffset;       // 그림자 비교 전에 위치를 노멀 쪽으로 미는 최대 거리 (월드 단위, acne 방지)
         core::Vec3 cameraPosition;      // 반사광(specular) 계산에 쓰는 카메라 월드 위치
         float gammaCorrection;          // 1이면 색(머티리얼 색)을 sRGB → 선형으로 바꿔서 계산한다 (M11, 예전 padding 자리)
+        // M12 IBL. 256바이트가 꽉 차서 16바이트를 더했다 (상수 버퍼는 256 단위로 올라가서 한 번에 512바이트를 쓴다)
+        float iblEnabled;               // 1이면 간접광을 IBL 텍스처에서 읽는다, 0이면 예전 "ambient * 색"
+        float iblIntensity;             // IBL 간접광 세기 배율
+        float prefilteredMaxMip;        // prefiltered 큐브맵의 마지막 밉 번호 (roughness 1 = 이 밉)
+        float padding2;
     };
 
     // b1: 오브젝트마다 한 번
@@ -38,6 +43,6 @@ namespace le::renderer
         float material[4];              // x = metallic, y = roughness, z / w는 안 씀
     };
 
-    static_assert(sizeof(FrameConstantData) == 256, "Mesh.hlsl의 FrameConstants 크기와 달라졌습니다");
+    static_assert(sizeof(FrameConstantData) == 272, "Mesh.hlsl의 FrameConstants 크기와 달라졌습니다");
     static_assert(sizeof(ObjectConstantData) == 160, "Mesh.hlsl의 ObjectConstants 크기와 달라졌습니다");
 }

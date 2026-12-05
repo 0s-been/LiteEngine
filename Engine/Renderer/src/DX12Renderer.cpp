@@ -382,6 +382,10 @@ namespace le::renderer
         core::Mat4 cameraToWorld = core::Mat4::Inverse(view);
         shadowFrameData.cameraPosition = core::Vec3(cameraToWorld.m[3][0], cameraToWorld.m[3][1], cameraToWorld.m[3][2]);
         shadowFrameData.gammaCorrection = 0.0f;
+        shadowFrameData.iblEnabled = 0.0f;
+        shadowFrameData.iblIntensity = 0.0f;
+        shadowFrameData.prefilteredMaxMip = 0.0f;
+        shadowFrameData.padding2 = 0.0f;
 
         // 2. 메인 패스용: 카메라 행렬과 그림자 설정
         FrameConstantData frameData = shadowFrameData;
@@ -398,6 +402,11 @@ namespace le::renderer
         frameData.pbrEnabled = m_settings.pbr ? 1.0f : 0.0f;
         frameData.normalMapping = m_settings.normalMapping ? 1.0f : 0.0f;
         frameData.gammaCorrection = m_settings.gammaCorrection ? 1.0f : 0.0f;
+        // IBL은 계산 명령이 기록된 뒤에만 읽는다 (하늘 큐브맵을 못 만들었으면 예전 ambient로)
+        bool useIbl = m_settings.ibl && m_iblPass->IsReady();
+        frameData.iblEnabled = useIbl ? 1.0f : 0.0f;
+        frameData.iblIntensity = m_settings.iblIntensity;
+        frameData.prefilteredMaxMip = static_cast<float>(m_iblPass->GetPrefilteredMipCount() - 1);
 
         frame.shadowFrameAddress = m_frameConstants->Push(&shadowFrameData, sizeof(shadowFrameData));
         frame.frameAddress = m_frameConstants->Push(&frameData, sizeof(frameData));
@@ -490,6 +499,10 @@ namespace le::renderer
         bindings.msaa = m_settings.msaa;
         bindings.aoMap = m_ssaoPass->GetResultSrv(); // 셰이더가 읽는 테이블은 항상 채운다 (SSAO를 끄면 상수로 건너뛴다)
         bindings.normalMaps = m_textureCache.get();   // 노멀맵은 메인 패스만 읽는다
+        // IBL 텍스처는 Init에서 만들어 두어서 테이블은 항상 채운다 (계산 전에는 iblEnabled = 0이라 읽지 않는다)
+        bindings.irradianceMap = m_iblPass->GetIrradianceSrv();
+        bindings.prefilteredMap = m_iblPass->GetPrefilteredSrv();
+        bindings.brdfLut = m_iblPass->GetBrdfLutSrv();
         m_textureCache->UploadIfNeeded(commandList);  // 첫 프레임에만 실제로 올린다 (씬 뷰 렌더 타깃을 묶기 전에)
 
         // 1. 오브젝트 (인스턴싱이 켜져 있으면 메시 + 노멀맵별로 묶어서)

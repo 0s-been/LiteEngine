@@ -241,6 +241,18 @@ namespace le::renderer
         {
             commandList->SetGraphicsRootDescriptorTable(kRootParamAoMap, bindings.aoMap);
         }
+        if (bindings.irradianceMap.ptr != 0)
+        {
+            commandList->SetGraphicsRootDescriptorTable(kRootParamIrradiance, bindings.irradianceMap);
+        }
+        if (bindings.prefilteredMap.ptr != 0)
+        {
+            commandList->SetGraphicsRootDescriptorTable(kRootParamPrefiltered, bindings.prefilteredMap);
+        }
+        if (bindings.brdfLut.ptr != 0)
+        {
+            commandList->SetGraphicsRootDescriptorTable(kRootParamBrdfLut, bindings.brdfLut);
+        }
     }
 
     bool ScenePipeline::CreateRootSignature()
@@ -254,14 +266,24 @@ namespace le::renderer
         aoMapRange.Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 2);
         CD3DX12_DESCRIPTOR_RANGE normalMapRange;
         normalMapRange.Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 3);
+        // IBL 텍스처 세 장도 힙에서 붙어 있다는 보장이 없어서(슬롯을 하나씩 받는다) 테이블을 하나씩 둔다
+        CD3DX12_DESCRIPTOR_RANGE irradianceRange;
+        irradianceRange.Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 4);
+        CD3DX12_DESCRIPTOR_RANGE prefilteredRange;
+        prefilteredRange.Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 5);
+        CD3DX12_DESCRIPTOR_RANGE brdfLutRange;
+        brdfLutRange.Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 6);
 
-        CD3DX12_ROOT_PARAMETER parameters[6];
+        CD3DX12_ROOT_PARAMETER parameters[kRootParamCount];
         parameters[kRootParamFrameConstants].InitAsConstantBufferView(0);
         parameters[kRootParamObjectConstants].InitAsConstantBufferView(1);
         parameters[kRootParamInstances].InitAsShaderResourceView(0);
         parameters[kRootParamShadowMap].InitAsDescriptorTable(1, &shadowMapRange, D3D12_SHADER_VISIBILITY_PIXEL);
         parameters[kRootParamAoMap].InitAsDescriptorTable(1, &aoMapRange, D3D12_SHADER_VISIBILITY_PIXEL);
         parameters[kRootParamNormalMap].InitAsDescriptorTable(1, &normalMapRange, D3D12_SHADER_VISIBILITY_PIXEL);
+        parameters[kRootParamIrradiance].InitAsDescriptorTable(1, &irradianceRange, D3D12_SHADER_VISIBILITY_PIXEL);
+        parameters[kRootParamPrefiltered].InitAsDescriptorTable(1, &prefilteredRange, D3D12_SHADER_VISIBILITY_PIXEL);
+        parameters[kRootParamBrdfLut].InitAsDescriptorTable(1, &brdfLutRange, D3D12_SHADER_VISIBILITY_PIXEL);
 
         // s0: 그림자 비교 샘플러. 읽은 깊이와 넘긴 값을 하드웨어가 비교해서 0(그림자) / 1(빛)을 돌려준다
         //     섀도우맵 밖은 테두리 색(흰색 = 깊이 1)이 읽혀서 빛을 받는 것으로 나온다
@@ -278,9 +300,14 @@ namespace le::renderer
                                                    0.0f, 8);
         textureSampler.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
 
-        CD3DX12_STATIC_SAMPLER_DESC samplers[2] = { shadowSampler, textureSampler };
+        // s2: IBL 샘플러. 선형 보간 + CLAMP (BRDF LUT 가장자리에서 반대쪽 값을 섞지 않게)
+        CD3DX12_STATIC_SAMPLER_DESC clampSampler(2, D3D12_FILTER_MIN_MAG_MIP_LINEAR, D3D12_TEXTURE_ADDRESS_MODE_CLAMP,
+                                                 D3D12_TEXTURE_ADDRESS_MODE_CLAMP, D3D12_TEXTURE_ADDRESS_MODE_CLAMP);
+        clampSampler.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+
+        CD3DX12_STATIC_SAMPLER_DESC samplers[3] = { shadowSampler, textureSampler, clampSampler };
         CD3DX12_ROOT_SIGNATURE_DESC desc;
-        desc.Init(6, parameters, 2, samplers, D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT);
+        desc.Init(kRootParamCount, parameters, 3, samplers, D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT);
 
         ComPtr<ID3DBlob> serialized;
         ComPtr<ID3DBlob> errors;
