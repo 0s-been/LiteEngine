@@ -25,7 +25,7 @@ namespace le::renderer
         // 프레임 시작: 백버퍼를 지우고 그릴 준비를 한다
         virtual void BeginFrame() = 0;
 
-        // 씬 뷰 오프스크린 텍스처에 씬을 그린다. selected는 하이라이트할 오브젝트 (TODO(M5): 하이라이트)
+        // 씬 뷰 오프스크린 텍스처에 씬을 그린다. selected는 선택 하이라이트로 한 번 더 그린다
         virtual void RenderScene(const scene::Scene& scene, const scene::MeshLibrary& meshes,
                                  const Camera& camera, const std::vector<core::ObjectId>& selected) = 0;
 
@@ -34,6 +34,9 @@ namespace le::renderer
 
         // ImGui::Image에 그대로 넘길 값. 텍스처가 아직 없으면 0
         virtual uint64_t GetSceneViewTextureId() const = 0;
+
+        // 마지막 RenderScene에서 부른 DrawIndexed 횟수 (하이라이트 포함, UI 제외). Stats 패널용
+        virtual uint32_t GetLastDrawCallCount() const = 0;
 
         // 프레임 끝: UI까지 그린 뒤 화면에 내보낸다(Present)
         virtual void EndFrame() = 0;

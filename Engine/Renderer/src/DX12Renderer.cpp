@@ -32,7 +32,8 @@ namespace le::renderer
     const scene::Color kHighlightColor = { 1.0f, 0.6f, 0.1f, 1.0f };
 
     // 메시 하나를 그린다: 오브젝트 상수 올리기 → 루트 CBV 지정 → 버퍼 지정 → DrawIndexed
-    static void DrawMesh(ID3D12GraphicsCommandList* commandList, MeshBufferCache& meshCache,
+    // 실제로 그렸으면 true (드로우콜 수를 세려고)
+    static bool DrawMesh(ID3D12GraphicsCommandList* commandList, MeshBufferCache& meshCache,
                          FrameConstants& frameConstants, const scene::MeshLibrary& meshes,
                          scene::MeshId meshId, const core::Mat4& world, const scene::Color& color)
     {
@@ -40,12 +41,12 @@ namespace le::renderer
         const core::MeshData* meshData = meshes.GetMesh(meshId);
         if (meshData == nullptr)
         {
-            return;
+            return false;
         }
         const MeshGpuBuffers* buffers = meshCache.GetOrCreate(commandList, meshId, *meshData);
         if (buffers == nullptr)
         {
-            return;
+            return false;
         }
 
         // 2. 오브젝트 상수
@@ -62,7 +63,7 @@ namespace le::renderer
         uint64_t objectAddress = frameConstants.Push(&objectData, sizeof(objectData));
         if (objectAddress == 0)
         {
-            return;
+            return false;
         }
 
         // 3. 그리기
@@ -70,10 +71,12 @@ namespace le::renderer
         commandList->IASetVertexBuffers(0, 1, &buffers->vertexView);
         commandList->IASetIndexBuffer(&buffers->indexView);
         commandList->DrawIndexedInstanced(buffers->indexCount, 1, 0, 0, 0);
+        return true;
     }
 
     DX12Renderer::DX12Renderer()
         : m_frameIndex(0)
+        , m_drawCallCount(0)
         , m_initialized(false)
     {
     }
@@ -249,6 +252,7 @@ namespace le::renderer
         }
 
         // 2. 씬 뷰 텍스처에 그리기 시작
+        m_drawCallCount = 0;
         m_sceneView->BeginRender(commandList);
         m_pipeline->Bind(commandList, ScenePipelineKind::Lit);
         commandList->SetGraphicsRootConstantBufferView(kRootParamFrameConstants, frameAddress);
@@ -269,8 +273,11 @@ namespace le::renderer
                 continue;
             }
 
-            DrawMesh(commandList, *m_meshCache, *m_frameConstants, meshes, object->meshRenderer.mesh,
-                     object->transform.GetWorldMatrix(), object->meshRenderer.color);
+            if (DrawMesh(commandList, *m_meshCache, *m_frameConstants, meshes, object->meshRenderer.mesh,
+                         object->transform.GetWorldMatrix(), object->meshRenderer.color))
+            {
+                m_drawCallCount = m_drawCallCount + 1;
+            }
         }
 
         // 4. 선택 하이라이트: 선택된 오브젝트를 와이어프레임으로 한 번 더 그린다
@@ -292,8 +299,11 @@ namespace le::renderer
                     continue;
                 }
 
-                DrawMesh(commandList, *m_meshCache, *m_frameConstants, meshes, object->meshRenderer.mesh,
-                         object->transform.GetWorldMatrix(), kHighlightColor);
+                if (DrawMesh(commandList, *m_meshCache, *m_frameConstants, meshes, object->meshRenderer.mesh,
+                             object->transform.GetWorldMatrix(), kHighlightColor))
+                {
+                    m_drawCallCount = m_drawCallCount + 1;
+                }
             }
         }
 
@@ -302,6 +312,11 @@ namespace le::renderer
         // 5. 이 다음에 ImGui가 백버퍼에 그리기 때문에 렌더 타깃을 백버퍼로 되돌려 둔다
         D3D12_CPU_DESCRIPTOR_HANDLE rtv = m_swapChain->GetRtv(m_frameIndex);
         commandList->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
+    }
+
+    uint32_t DX12Renderer::GetLastDrawCallCount() const
+    {
+        return m_drawCallCount;
     }
 
     void DX12Renderer::ResizeSceneView(uint32_t width, uint32_t height)
