@@ -127,6 +127,12 @@ namespace le::editor
         SaveSettings();
     }
 
+    void RenderSettingsPresenter::OnGpuCullingChanged(bool enabled)
+    {
+        m_settings.gpuCulling = enabled;
+        SaveSettings();
+    }
+
     void RenderSettingsPresenter::OnSkyboxChanged(bool enabled)
     {
         m_settings.skybox = enabled;

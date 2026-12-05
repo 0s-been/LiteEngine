@@ -36,6 +36,7 @@ namespace le::editor
         void OnDebugViewChanged(int index);
         void OnFrustumCullingChanged(bool enabled);
         void OnInstancingChanged(bool enabled);
+        void OnGpuCullingChanged(bool enabled);
         void OnSkyboxChanged(bool enabled);
         void OnIblChanged(bool enabled);
         // IBL 세기 슬라이더. 드래그 중에는 값만 바꾸고 놓을 때 저장한다

@@ -264,6 +264,16 @@ namespace le::editor
         {
             m_presenter.OnInstancingChanged(instancing);
         }
+        // GPU 컬링은 절두체 컬링을 GPU에서 하는 것이라 위 두 개가 켜져 있어야 동작한다
+        bool gpuCulling = settings.gpuCulling;
+        if (ImGui::Checkbox("GPU Culling (compute + ExecuteIndirect)", &gpuCulling))
+        {
+            m_presenter.OnGpuCullingChanged(gpuCulling);
+        }
+        if (settings.gpuCulling && (!settings.frustumCulling || !settings.instancing))
+        {
+            ImGui::TextDisabled("  needs Frustum Culling + GPU Instancing");
+        }
 
         // 9. 통계 (지난 프레임 값)
         ImGui::SeparatorText("Stats");
@@ -273,6 +283,11 @@ namespace le::editor
         ImGui::Text("Shadow pass %u draw calls", stats.shadowDrawCalls);
         ImGui::Text("Prepass     %u draw calls", stats.prepassDrawCalls);
         ImGui::Text("Transparent %u objects", stats.transparentObjects);
+        if (stats.gpuCulling)
+        {
+            // GPU가 고른 결과는 같은 버퍼를 쓰는 프레임이 다시 돌아왔을 때 읽어서, 2프레임 전 값이다
+            ImGui::TextDisabled("GPU culling: drawn / culled are from 2 frames ago");
+        }
 
         ImGui::Separator();
         if (ImGui::Button("Reset to Default"))

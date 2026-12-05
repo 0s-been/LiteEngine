@@ -22,6 +22,7 @@
 #include "SwapChain.h"
 #include "ToneMapPass.h"
 #include "FxaaPass.h"
+#include "GpuCullingPass.h"
 
 #include "Core/Assert.h"
 #include "Core/Frustum.h"
@@ -166,6 +167,11 @@ namespace le::renderer
         {
             return false;
         }
+        m_gpuCullingPass = std::make_unique<GpuCullingPass>(*m_device, *m_deferredRelease);
+        if (!m_gpuCullingPass->Init(shaderDirectory))
+        {
+            return false;
+        }
         m_meshCache = std::make_unique<MeshBufferCache>(*m_device, *m_deferredRelease);
         m_textureCache = std::make_unique<TextureCache>(*m_device, *m_srvAllocator, *m_deferredRelease);
         m_textureCache->Init(textureDirectory);
@@ -197,6 +203,11 @@ namespace le::renderer
             m_meshCache->Shutdown();
         }
         m_meshCache.reset();
+        if (m_gpuCullingPass != nullptr)
+        {
+            m_gpuCullingPass->Shutdown();
+        }
+        m_gpuCullingPass.reset();
         if (m_iblPass != nullptr)
         {
             m_iblPass->Shutdown();
@@ -315,6 +326,8 @@ namespace le::renderer
         }
         // 2. 섀도우 패스: 빛 시점 깊이 → 섀도우맵
         RenderShadowPass(frame);
+        // 2-1. GPU 컬링: 불투명 묶음 → 보인 인스턴스 배열 + 그리기 인자 (켜져 있을 때만)
+        RunGpuCulling(frame);
         // 3. 프리패스 + SSAO: 뷰 공간 노멀 / 깊이 → AO (필요할 때만)
         RenderPrepass(frame);
         // 3-1. 환경: 하늘 큐브맵 올리기, IBL 텍스처 계산 (둘 다 처음 한 번만)
@@ -343,8 +356,12 @@ namespace le::renderer
         //    drawableObjects: 불투명 전부 (섀도우 패스용. 화면 밖 오브젝트도 화면 안에 그림자를 드리울 수 있다)
         //    visibleObjects: 그중 카메라 절두체 안 (프리패스, 메인 패스용. 컬링이 꺼져 있으면 전부)
         //    transparentObjects: 반투명이면서 절두체 안. 그림자를 드리우지 않고 프리패스(SSAO)에도 들어가지 않는다
+        //    GPU 컬링을 쓰면 불투명은 여기서 컬링하지 않고 전부 visibleObjects에 넣는다 (컴퓨트 셰이더가 고른다)
         m_stats = RenderStats();
         frame.frustum = core::Frustum::FromViewProjection(frame.viewProjection);
+        frame.gpuCulling = m_settings.gpuCulling && m_settings.frustumCulling && m_settings.instancing &&
+                           m_gpuCullingPass->IsReady();
+        m_stats.gpuCulling = frame.gpuCulling;
         std::vector<const scene::SceneObject*> allObjects = CollectDrawableObjects(*frame.scene);
         for (size_t i = 0; i < allObjects.size(); ++i)
         {
@@ -355,7 +372,8 @@ namespace le::renderer
             {
                 frame.drawableObjects.push_back(object);
             }
-            if (m_settings.frustumCulling && !IsInFrustum(*object, *frame.meshes, frame.frustum))
+            bool cullOnCpu = m_settings.frustumCulling && (transparent || !frame.gpuCulling);
+            if (cullOnCpu && !IsInFrustum(*object, *frame.meshes, frame.frustum))
             {
                 m_stats.culledObjects = m_stats.culledObjects + 1;
                 continue;
@@ -539,6 +557,95 @@ namespace le::renderer
         m_shadowMapPass->End(frame.commandList);
     }
 
+    // GPU 컬링 (M16)
+    //   읽기: visibleObjects(불투명 전부), frustum
+    //   쓰기: gpuBatches, gpuBatchBuffers, GPU 컬링 결과 버퍼
+    void DX12Renderer::RunGpuCulling(FrameContext& frame)
+    {
+        if (!frame.gpuCulling)
+        {
+            return;
+        }
+
+        // 1. 같은 프레임 번호의 지난 결과(GPU가 이미 끝냄)로 통계를 채운다. 이번 결과는 CPU가 아직 모른다
+        uint32_t opaqueCount = static_cast<uint32_t>(frame.visibleObjects.size());
+        uint32_t visibleCount = 0;
+        if (m_gpuCullingPass->ReadVisibleCount(m_frameIndex, visibleCount))
+        {
+            // 오브젝트 수가 그사이 줄었으면 지난 값이 더 클 수 있다
+            if (visibleCount > opaqueCount)
+            {
+                visibleCount = opaqueCount;
+            }
+            m_stats.drawnObjects = m_stats.drawnObjects + visibleCount;
+            m_stats.culledObjects = m_stats.culledObjects + (opaqueCount - visibleCount);
+        }
+
+        // 2. 묶음마다 메시 버퍼(처음이면 여기서 업로드), 인덱스 수, 로컬 상자
+        frame.gpuBatches = BuildInstanceBatches(frame.visibleObjects);
+        std::vector<uint32_t> indexCounts;
+        std::vector<core::AABB> localBounds;
+        for (size_t b = 0; b < frame.gpuBatches.size(); ++b)
+        {
+            const MeshGpuBuffers* buffers = nullptr;
+            const core::MeshData* meshData = frame.meshes->GetMesh(frame.gpuBatches[b].mesh);
+            if (meshData != nullptr)
+            {
+                buffers = m_meshCache->GetOrCreate(frame.commandList, frame.gpuBatches[b].mesh, *meshData);
+            }
+            frame.gpuBatchBuffers.push_back(buffers);
+
+            // 버퍼가 없으면 인덱스 0개로 (그려도 아무것도 안 나온다)
+            uint32_t indexCount = 0;
+            if (buffers != nullptr)
+            {
+                indexCount = buffers->indexCount;
+            }
+            indexCounts.push_back(indexCount);
+
+            // 상자를 모르면 아주 큰 상자로 (CPU 컬링처럼 "모르면 그린다")
+            core::AABB bounds;
+            if (!frame.meshes->GetMeshBounds(frame.gpuBatches[b].mesh, bounds))
+            {
+                bounds.min = core::Vec3(-1.0e6f, -1.0e6f, -1.0e6f);
+                bounds.max = core::Vec3(1.0e6f, 1.0e6f, 1.0e6f);
+            }
+            localBounds.push_back(bounds);
+        }
+
+        // 3. 컴퓨트 셰이더 기록. 실패하면 이번 프레임은 CPU 경로로 (컬링 없이 전부 그린다)
+        if (!m_gpuCullingPass->Cull(frame.commandList, *m_frameConstants, frame.gpuBatches, indexCounts, localBounds,
+                                    frame.frustum, m_frameIndex))
+        {
+            frame.gpuCulling = false;
+            frame.gpuBatches.clear();
+            frame.gpuBatchBuffers.clear();
+        }
+    }
+
+    void DX12Renderer::DrawGpuCulledBatches(FrameContext& frame, ScenePipelineKind kind,
+                                            const ScenePassBindings& bindings, RenderStats& stats)
+    {
+        m_pipeline->Bind(frame.commandList, kind, bindings);
+        for (size_t b = 0; b < frame.gpuBatches.size(); ++b)
+        {
+            const MeshGpuBuffers* buffers = frame.gpuBatchBuffers[b];
+            if (buffers == nullptr)
+            {
+                continue;
+            }
+            BindSurfaceTextures(frame.commandList, bindings, frame.gpuBatches[b].normalMap,
+                                frame.gpuBatches[b].albedoMap);
+            frame.commandList->IASetVertexBuffers(0, 1, &buffers->vertexView);
+            frame.commandList->IASetIndexBuffer(&buffers->indexView);
+            m_gpuCullingPass->DrawBatch(frame.commandList, static_cast<uint32_t>(b));
+
+            // ExecuteIndirect 하나 = 드로우콜 하나 (보인 인스턴스가 0개여도 명령은 기록된다)
+            stats.drawCalls = stats.drawCalls + 1;
+            stats.instanceBatches = stats.instanceBatches + 1;
+        }
+    }
+
     // 노멀 + 깊이 프리패스와 SSAO (필요할 때만)
     //   읽기: visibleObjects, frameAddress
     //   쓰기: 프리패스 노멀 / 깊이, SSAO 결과
@@ -557,9 +664,16 @@ namespace le::renderer
 
         m_normalDepthPass->Begin(frame.commandList);
         RenderStats prepassStats;
-        DrawObjectList(frame.commandList, *m_pipeline, ScenePipelineKind::NormalDepth,
-                       ScenePipelineKind::NormalDepthInstanced, bindings, *m_meshCache, *m_frameConstants,
-                       *frame.meshes, frame.visibleObjects, m_settings.instancing, prepassStats);
+        if (frame.gpuCulling)
+        {
+            DrawGpuCulledBatches(frame, ScenePipelineKind::NormalDepthInstanced, bindings, prepassStats);
+        }
+        else
+        {
+            DrawObjectList(frame.commandList, *m_pipeline, ScenePipelineKind::NormalDepth,
+                           ScenePipelineKind::NormalDepthInstanced, bindings, *m_meshCache, *m_frameConstants,
+                           *frame.meshes, frame.visibleObjects, m_settings.instancing, prepassStats);
+        }
         m_stats.prepassDrawCalls = prepassStats.drawCalls;
         m_normalDepthPass->End(frame.commandList);
 
@@ -609,9 +723,16 @@ namespace le::renderer
 
         // 1. 오브젝트 (인스턴싱이 켜져 있으면 메시 + 노멀맵별로 묶어서)
         m_sceneView->BeginRender(commandList, m_settings.msaa);
-        DrawObjectList(commandList, *m_pipeline, ScenePipelineKind::Lit, ScenePipelineKind::LitInstanced, bindings,
-                       *m_meshCache, *m_frameConstants, *frame.meshes, frame.visibleObjects, m_settings.instancing,
-                       m_stats);
+        if (frame.gpuCulling)
+        {
+            DrawGpuCulledBatches(frame, ScenePipelineKind::LitInstanced, bindings, m_stats);
+        }
+        else
+        {
+            DrawObjectList(commandList, *m_pipeline, ScenePipelineKind::Lit, ScenePipelineKind::LitInstanced, bindings,
+                           *m_meshCache, *m_frameConstants, *frame.meshes, frame.visibleObjects, m_settings.instancing,
+                           m_stats);
+        }
 
         // 2. 스카이박스: 오브젝트 뒤(깊이가 1로 남은 곳)에만 하늘을 그린다
         if (m_settings.skybox)

@@ -75,6 +75,11 @@ namespace le::renderer
     bool ComputeObjectsBounds(const std::vector<const scene::SceneObject*>& objects, const scene::MeshLibrary& meshes,
                               core::AABB& outBounds);
 
+    // 노멀맵(t3), 알베도(t7) 테이블을 바꾼다. 표면 텍스처를 읽지 않는 패스(섀도우, 프리패스)는
+    // bindings.surfaceTextures가 nullptr이라 아무것도 하지 않는다
+    void BindSurfaceTextures(ID3D12GraphicsCommandList* commandList, const ScenePassBindings& bindings,
+                             scene::NormalMap normalMap, scene::AlbedoMap albedoMap);
+
     // 반투명으로 그려야 하는지 (알파 블렌딩이 켜져 있고 Base Color 알파가 1보다 작다)
     bool IsTransparentObject(const scene::SceneObject& object, bool alphaBlending);
 

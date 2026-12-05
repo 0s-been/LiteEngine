@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DX12Common.h"
+#include "SceneDrawing.h"
 #include "ShadowCascades.h"
 
 #include "Core/Frustum.h"
@@ -19,6 +20,8 @@ namespace le::scene
 
 namespace le::renderer
 {
+    struct MeshGpuBuffers;
+
     // 한 프레임 동안 패스끼리 넘기는 값. RenderScene의 첫 단계(PrepareFrame)에서 채우고, 뒤의 패스들이 읽는다.
     // [설계] M10까지는 RenderScene 한 함수 안의 지역 변수였다. 함수를 패스별로 나누면서 인자가 너무 많아져서 묶었다.
     //        패스마다 필요한 값이 달라서 "공통 패스 인터페이스"는 만들지 않고, 이 구조체 하나만 같이 쓴다.
@@ -55,5 +58,11 @@ namespace le::renderer
         uint64_t shadowFrameAddresses[kMaxShadowCascades] = {}; // 구간마다 빛 시점 하나
         uint64_t frameAddress = 0;
         uint64_t transparentFrameAddress = 0; // 반투명 패스용 (SSAO를 끈 것만 다르다)
+
+        // 6. GPU 컬링 (M16). gpuCulling이면 visibleObjects는 CPU 컬링 전(불투명 전부)이고,
+        //    프리패스와 메인 패스는 gpuBatches를 GPU 컬링 결과로 그린다
+        bool gpuCulling = false;
+        std::vector<InstanceBatch> gpuBatches;
+        std::vector<const MeshGpuBuffers*> gpuBatchBuffers; // 묶음마다 메시 버퍼 (없으면 nullptr, 그 묶음은 건너뛴다)
     };
 }

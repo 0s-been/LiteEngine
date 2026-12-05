@@ -66,6 +66,10 @@ namespace le::editor
             {
                 outSettings.frustumCulling = ParseBool(value, outSettings.frustumCulling);
             }
+            else if (key == "gpuCulling")
+            {
+                outSettings.gpuCulling = ParseBool(value, outSettings.gpuCulling);
+            }
             else if (key == "instancing")
             {
                 outSettings.instancing = ParseBool(value, outSettings.instancing);
@@ -202,6 +206,7 @@ namespace le::editor
         file << "debugView=" << kDebugViewKeys[static_cast<int>(settings.debugView)] << "\n";
         file << "frustumCulling=" << (settings.frustumCulling ? 1 : 0) << "\n";
         file << "instancing=" << (settings.instancing ? 1 : 0) << "\n";
+        file << "gpuCulling=" << (settings.gpuCulling ? 1 : 0) << "\n";
         file << "skybox=" << (settings.skybox ? 1 : 0) << "\n";
         file << "ibl=" << (settings.ibl ? 1 : 0) << "\n";
         file << "iblIntensity=" << settings.iblIntensity << "\n";

@@ -32,9 +32,11 @@ namespace le::renderer
     class SwapChain;
     class ToneMapPass;
     class FxaaPass;
+    class GpuCullingPass;
     class IblPass;
     struct FrameContext;
     struct ScenePassBindings;
+    enum class ScenePipelineKind; // ScenePipeline.h (기본 int 타입이라 앞 선언이 된다)
 
     // IRenderer의 DX12 구현.
     // [설계] 실제 일은 src/ 안의 작은 클래스들(디바이스, 스왑체인, 커맨드 등)이 하고,
@@ -90,6 +92,11 @@ namespace le::renderer
         // 프레임 상수 두 벌(섀도우 패스용 빛 시점, 나머지 패스용 카메라 시점)을 올린다. 업로드 영역이 모자라면 false
         bool PushFrameConstants(FrameContext& frame);
         void RenderShadowPass(FrameContext& frame);
+        // GPU 컬링: 불투명 묶음을 올리고 컴퓨트 셰이더로 컬링한다 (frame.gpuCulling일 때만)
+        void RunGpuCulling(FrameContext& frame);
+        // GPU 컬링 결과로 불투명 묶음을 그린다 (프리패스, 메인 패스가 같이 쓴다)
+        void DrawGpuCulledBatches(FrameContext& frame, ScenePipelineKind kind, const ScenePassBindings& bindings,
+                                  RenderStats& stats);
         void RenderPrepass(FrameContext& frame);
         void PrepareEnvironment(FrameContext& frame);
         void RenderMainPass(FrameContext& frame);
@@ -121,6 +128,7 @@ namespace le::renderer
         std::unique_ptr<SkyboxPass> m_skyboxPass;
         std::unique_ptr<ToneMapPass> m_toneMapPass;
         std::unique_ptr<FxaaPass> m_fxaaPass;
+        std::unique_ptr<GpuCullingPass> m_gpuCullingPass;
         std::unique_ptr<IblPass> m_iblPass;
         std::unique_ptr<TextureCache> m_textureCache;
         std::unique_ptr<MeshBufferCache> m_meshCache;

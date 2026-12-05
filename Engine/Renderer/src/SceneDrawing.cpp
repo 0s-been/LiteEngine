@@ -185,10 +185,8 @@ namespace le::renderer
         return batches;
     }
 
-    // 노멀맵(t3), 알베도(t7) 테이블을 바꾼다. 표면 텍스처를 읽지 않는 패스(섀도우, 프리패스)는
-    // bindings.surfaceTextures가 nullptr이다
-    static void BindSurfaceTextures(ID3D12GraphicsCommandList* commandList, const ScenePassBindings& bindings,
-                                    scene::NormalMap normalMap, scene::AlbedoMap albedoMap)
+    void BindSurfaceTextures(ID3D12GraphicsCommandList* commandList, const ScenePassBindings& bindings,
+                             scene::NormalMap normalMap, scene::AlbedoMap albedoMap)
     {
         if (bindings.surfaceTextures == nullptr)
         {

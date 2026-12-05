@@ -23,6 +23,7 @@ namespace le::renderer
         DebugView debugView = DebugView::Final;
         bool frustumCulling = true;
         bool instancing = true;
+        bool gpuCulling = false;     // 절두체 컬링을 컴퓨트 셰이더로 (Frustum Culling + Instancing이 켜져 있을 때만, M16)
         bool skybox = true;          // 큐브맵 하늘 (끄면 단색 배경)
         bool ibl = true;             // 간접광을 하늘 큐브맵에서 계산한 IBL 텍스처로 (끄면 예전 "ambient * 색")
         float iblIntensity = 0.5f;   // IBL 간접광 세기 배율. 하늘이 밝아서 1이면 그림자 대비가 거의 없어져 0.5로 했다
@@ -62,5 +63,6 @@ namespace le::renderer
         uint32_t shadowDrawCalls = 0; // 섀도우 패스의 드로우콜 수 (drawCalls에는 넣지 않는다)
         uint32_t prepassDrawCalls = 0; // 노멀 + 깊이 프리패스의 드로우콜 수 (필요할 때만 그린다)
         uint32_t transparentObjects = 0; // 반투명으로 그린 오브젝트 (drawnObjects에도 들어간다)
+        bool gpuCulling = false;      // 이번 프레임에 GPU 컬링을 썼는지. 쓰면 불투명 drawn / culled는 같은 버퍼를 썼던 프레임의 값이다
     };
 }
