@@ -1,0 +1,13 @@
+# 빌드 결과
+build/
+out/
+
+# Visual Studio
+.vs/
+*.user
+
+# ImGui 레이아웃 저장 파일 (사용자마다 다름)
+imgui.ini
+
+# Python
+__pycache__/
