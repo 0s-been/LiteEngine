@@ -31,9 +31,9 @@ namespace le::renderer
         // 씬 깊이(원근)를 카메라 거리로 바꿔 흑백으로. maxDistance부터 흰색
         void DrawSceneDepth(ID3D12GraphicsCommandList* commandList, D3D12_GPU_DESCRIPTOR_HANDLE depthSrv,
                             float nearPlane, float farPlane, float maxDistance);
-        // 섀도우맵(직교 깊이)을 씬 뷰 가운데 정사각형에. targetWidth / Height: 씬 뷰 크기
-        void DrawShadowMap(ID3D12GraphicsCommandList* commandList, D3D12_GPU_DESCRIPTOR_HANDLE shadowMapSrv,
-                           uint32_t targetWidth, uint32_t targetHeight);
+        // 섀도우맵 배열(직교 깊이)의 앞 cascadeCount장을 씬 뷰 가운데에 정사각형으로 나란히. targetWidth / Height: 씬 뷰 크기
+        void DrawShadowMap(ID3D12GraphicsCommandList* commandList, D3D12_GPU_DESCRIPTOR_HANDLE shadowMapArraySrv,
+                           uint32_t cascadeCount, uint32_t targetWidth, uint32_t targetHeight);
         // 뷰 공간 노멀을 색으로 (x → 빨강, y → 초록, z → 파랑. -1 ~ 1을 0 ~ 1로)
         void DrawNormal(ID3D12GraphicsCommandList* commandList, D3D12_GPU_DESCRIPTOR_HANDLE normalSrv);
         // SSAO 결과를 흑백으로 (1채널 값을 그대로)
@@ -41,12 +41,14 @@ namespace le::renderer
 
     private:
         bool CreateRootSignature();
+        // shadowMap: true면 섀도우맵용 PSO(PSShadowMapView), false면 나머지(PSDebugView)
         void DrawWithConstants(ID3D12GraphicsCommandList* commandList, D3D12_GPU_DESCRIPTOR_HANDLE textureSrv,
-                               const float* constants);
+                               const float* constants, bool shadowMap);
 
         DX12Device& m_device;
         ComPtr<ID3D12RootSignature> m_rootSignature;
-        ComPtr<ID3D12PipelineState> m_pipelineState[2]; // [0] 1x, [1] 4x MSAA
+        ComPtr<ID3D12PipelineState> m_pipelineState[2];       // [0] 1x, [1] 4x MSAA
+        ComPtr<ID3D12PipelineState> m_shadowPipelineState[2]; // 섀도우맵 배열 보기. [0] 1x, [1] 4x MSAA
         bool m_msaa;
     };
 }

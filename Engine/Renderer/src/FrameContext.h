@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DX12Common.h"
+#include "ShaderConstants.h"
 
 #include "Core/Frustum.h"
 #include "Core/Math.h"
@@ -42,12 +43,16 @@ namespace le::renderer
 
         // 4. 빛과 그림자
         core::Vec3 lightDirection;
-        core::Mat4 lightViewProjection;
         bool drawShadows = false;
-        float shadowTexelWorldSize = 0.0f;
+        // CSM 구간. 끄면 구간 1개가 씬 전체를 덮는다
+        uint32_t cascadeCount = 1;
+        core::Mat4 lightViewProjections[kMaxShadowCascades];
+        float cascadeSplits[kMaxShadowCascades] = {};          // 구간 i가 끝나는 카메라 깊이
+        float shadowTexelWorldSizes[kMaxShadowCascades] = {};  // 구간 i의 섀도우맵 텍셀 하나가 덮는 월드 크기
+        float shadowFadeStart = 0.0f;                           // 그림자가 흐려지기 시작하는 카메라 깊이
 
         // 5. 프레임 상수의 GPU 주소 (섀도우 패스용 빛 시점, 나머지 패스용 카메라 시점)
-        uint64_t shadowFrameAddress = 0;
+        uint64_t shadowFrameAddresses[kMaxShadowCascades] = {}; // 구간마다 빛 시점 하나
         uint64_t frameAddress = 0;
     };
 }

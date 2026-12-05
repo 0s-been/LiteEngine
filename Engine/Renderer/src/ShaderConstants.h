@@ -4,6 +4,9 @@
 
 namespace le::renderer
 {
+    // CSM 구간 수의 최대값. 섀도우맵 배열 장 수, 프레임 상수의 빛 행렬 수와 같다 (Mesh.hlsl도 3으로 맞춘다)
+    const uint32_t kMaxShadowCascades = 3;
+
     // 셰이더 상수 버퍼(assets/shaders/Mesh.hlsl)와 메모리 배치가 같아야 하는 구조체들.
     // [주의] HLSL cbuffer는 16바이트 단위로 묶인다. float3 다음에 float 하나를 붙여 16바이트를 맞췄다.
     //        행렬은 넘기기 전에 Transpose 한다.
@@ -13,7 +16,7 @@ namespace le::renderer
     {
         core::Mat4 viewProjection;      // 섀도우 패스에서는 빛의 view * projection
         core::Mat4 view;                // 카메라 뷰 행렬 (프리패스에서 노멀을 뷰 공간으로 바꿀 때)
-        core::Mat4 lightViewProjection; // 월드 → 섀도우맵 공간 (메인 패스의 그림자 비교용)
+        core::Mat4 lightViewProjections[kMaxShadowCascades]; // 구간마다 월드 → 섀도우맵 공간 (메인 패스의 그림자 비교용)
         core::Vec3 lightDirection;
         float ambient;
         float shadowEnabled;            // 1이면 그림자 비교, 0이면 안 함 (bool 대신 float로 16바이트 맞추기 쉽게)
@@ -23,14 +26,17 @@ namespace le::renderer
         float ssaoEnabled;              // 1이면 ambient에 SSAO 결과를 곱한다
         float pbrEnabled;               // 1이면 PBR(Cook-Torrance), 0이면 예전 Lambert
         float normalMapping;            // 1이면 노멀맵을 읽는다
-        float shadowNormalOffset;       // 그림자 비교 전에 위치를 노멀 쪽으로 미는 최대 거리 (월드 단위, acne 방지)
+        float cascadeCount;             // 쓰는 구간 수 (1 ~ kMaxShadowCascades). CSM을 끄면 1 (M13, 예전 shadowNormalOffset 자리)
         core::Vec3 cameraPosition;      // 반사광(specular) 계산에 쓰는 카메라 월드 위치
         float gammaCorrection;          // 1이면 색(머티리얼 색)을 sRGB → 선형으로 바꿔서 계산한다 (M11, 예전 padding 자리)
         // M12 IBL. 256바이트가 꽉 차서 16바이트를 더했다 (상수 버퍼는 256 단위로 올라가서 한 번에 512바이트를 쓴다)
         float iblEnabled;               // 1이면 간접광을 IBL 텍스처에서 읽는다, 0이면 예전 "ambient * 색"
         float iblIntensity;             // IBL 간접광 세기 배율
         float prefilteredMaxMip;        // prefiltered 큐브맵의 마지막 밉 번호 (roughness 1 = 이 밉)
-        float padding2;
+        float showCascades;             // 1이면 구간마다 색을 칠한다 (M13, 예전 padding 자리)
+        // M13 CSM
+        float cascadeSplits[4];         // x, y, z: 구간 i가 끝나는 카메라 깊이(뷰 공간 z). w: 그림자가 흐려지기 시작하는 깊이
+        float cascadeNormalOffsets[4];  // x, y, z: 구간마다 그림자 비교 위치를 노멀 쪽으로 미는 최대 거리 (텍셀 크기가 달라서). w는 안 씀
     };
 
     // b1: 오브젝트마다 한 번
@@ -43,6 +49,6 @@ namespace le::renderer
         float material[4];              // x = metallic, y = roughness, z / w는 안 씀
     };
 
-    static_assert(sizeof(FrameConstantData) == 272, "Mesh.hlsl의 FrameConstants 크기와 달라졌습니다");
+    static_assert(sizeof(FrameConstantData) == 432, "Mesh.hlsl의 FrameConstants 크기와 달라졌습니다");
     static_assert(sizeof(ObjectConstantData) == 160, "Mesh.hlsl의 ObjectConstants 크기와 달라졌습니다");
 }

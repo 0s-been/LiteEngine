@@ -1,13 +1,14 @@
 // 디버그 화면: 텍스처 하나를 읽어서 씬 뷰를 덮어쓴다 (Render Settings > Debug View)
 // mode 0: 씬 깊이. 원근 투영 깊이를 카메라 거리(선형 깊이)로 바꿔 흑백으로. 가까우면 어둡고 멀면 밝다. 빈 곳은 흰색
-// mode 1: 섀도우맵. 직교 투영이라 깊이가 이미 거리에 비례해서 그대로 쓴다. 정사각형을 씬 뷰 가운데에 맞춘다
+// mode 1: 섀도우맵 (PSShadowMapView). 직교 투영이라 깊이가 이미 거리에 비례해서 그대로 쓴다.
+//         CSM 구간마다 한 장씩 정사각형으로 씬 뷰 가운데에 나란히 놓는다
 // mode 2: 뷰 공간 노멀. -1 ~ 1을 0 ~ 1 색으로. 아무것도 없는 곳(a = 0)은 검정
 // mode 3: SSAO 결과. 1채널 값을 흑백으로 (흰색 = 안 가려짐)
 // [주의] 씬 깊이 / 노멀 텍스처는 씬 뷰와 크기가 같아서 픽셀 좌표로 바로 읽는다
 
 cbuffer DebugViewConstants : register(b0)
 {
-    float nearPlane;
+    float nearPlane;     // mode 1에서는 섀도우맵 장 수 (CSM 구간 수)
     float farPlane;
     float maxDistance;   // 이 거리 이상은 전부 흰색 (far는 1000이라 그대로 나누면 거의 검게만 보인다)
     float mode;          // 위의 mode 번호
@@ -17,6 +18,9 @@ cbuffer DebugViewConstants : register(b0)
 
 // 깊이(R32_FLOAT)를 float4로 읽으면 (깊이, 0, 0, 1)이 나온다. 그래서 한 가지 선언으로 모든 텍스처를 읽는다
 Texture2D<float4> sourceTexture : register(t0);
+// 섀도우맵은 배열(Texture2DArray)이라 따로 선언한다. 같은 t0이지만 PSShadowMapView만 이것을 쓰고
+// PSDebugView는 위의 sourceTexture만 써서 겹치지 않는다 (엔트리마다 따로 컴파일되어서 FXC가 허용한다)
+Texture2DArray<float> shadowMapArray : register(t0);
 
 struct VSOutput
 {
@@ -50,23 +54,37 @@ float4 DrawSceneDepth(float2 pixel)
     return float4(shade, shade, shade, 1.0f);
 }
 
-// mode 1: 섀도우맵을 씬 뷰 가운데 정사각형에 그린다. 정사각형 밖은 어두운 회색
-float4 DrawShadowMap(float2 pixel)
+// mode 1: 섀도우맵 장들을 씬 뷰 가운데에 정사각형으로 나란히 그린다. 정사각형 밖은 어두운 회색
+float4 PSShadowMapView(VSOutput input) : SV_TARGET
 {
-    // 1. 씬 뷰에서 가로 / 세로 중 짧은 쪽을 한 변으로 하는 가운데 정사각형
-    float side = min(targetWidth, targetHeight);
-    float2 squareStart = float2((targetWidth - side) * 0.5f, (targetHeight - side) * 0.5f);
-    float2 uv = (pixel - squareStart) / side;
+    float2 pixel = input.position.xy;
+    float cascadeCount = nearPlane;
+
+    // 1. 정사각형 한 변: 가로를 장 수로 나눈 것과 세로 중 짧은 쪽. 전체 묶음을 가운데에 놓는다
+    float side = min(targetWidth / cascadeCount, targetHeight);
+    float2 groupStart = float2((targetWidth - side * cascadeCount) * 0.5f, (targetHeight - side) * 0.5f);
+    float2 groupUv = (pixel - groupStart) / side; // x는 0 ~ 장 수, y는 0 ~ 1
 
     float4 color = float4(0.15f, 0.15f, 0.15f, 1.0f);
-    if (uv.x >= 0.0f && uv.x < 1.0f && uv.y >= 0.0f && uv.y < 1.0f)
+    if (groupUv.x >= 0.0f && groupUv.x < cascadeCount && groupUv.y >= 0.0f && groupUv.y < 1.0f)
     {
-        // 2. 텍스처 크기를 곱해서 텍셀 좌표로 바꾼 뒤 그대로 읽는다
+        // 2. 몇 번째 장인지와 그 장 안의 위치
+        float slice = floor(groupUv.x);
+        float2 uv = float2(groupUv.x - slice, groupUv.y);
+
+        // 3. 텍스처 크기를 곱해서 텍셀 좌표로 바꾼 뒤 그대로 읽는다
         uint textureWidth;
         uint textureHeight;
-        sourceTexture.GetDimensions(textureWidth, textureHeight);
-        float depth = sourceTexture.Load(int3(uv * float2(textureWidth, textureHeight), 0)).r;
+        uint sliceCount;
+        shadowMapArray.GetDimensions(textureWidth, textureHeight, sliceCount);
+        float depth = shadowMapArray.Load(int4(uv * float2(textureWidth, textureHeight), slice, 0)).r;
         color = float4(depth, depth, depth, 1.0f);
+
+        // 4. 장 사이 경계를 알아보게 왼쪽 가장자리 2픽셀을 어둡게
+        if (uv.x * side < 2.0f && slice > 0.5f)
+        {
+            color = float4(0.15f, 0.15f, 0.15f, 1.0f);
+        }
     }
     return color;
 }
@@ -84,14 +102,11 @@ float4 DrawNormal(float2 pixel)
 float4 PSDebugView(VSOutput input) : SV_TARGET
 {
     // [주의] 중간 return 대신 결과 변수 하나에 모은다 (FXC 경고 X4000 방지, M8)
+    // mode 1(섀도우맵)은 텍스처 종류가 달라서 PSShadowMapView가 따로 그린다
     float4 color = float4(0.0f, 0.0f, 0.0f, 1.0f);
     if (mode < 0.5f)
     {
         color = DrawSceneDepth(input.position.xy);
-    }
-    else if (mode < 1.5f)
-    {
-        color = DrawShadowMap(input.position.xy);
     }
     else if (mode < 2.5f)
     {

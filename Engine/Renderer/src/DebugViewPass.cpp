@@ -39,11 +39,16 @@ namespace le::renderer
         std::wstring shaderPath = shaderDirectory + kDebugViewShaderFileName;
         ComPtr<ID3DBlob> vertexShader;
         ComPtr<ID3DBlob> pixelShader;
+        ComPtr<ID3DBlob> shadowPixelShader;
         if (!CompileShaderFromFile(shaderPath, "VSFullscreen", "vs_5_1", vertexShader))
         {
             return false;
         }
         if (!CompileShaderFromFile(shaderPath, "PSDebugView", "ps_5_1", pixelShader))
+        {
+            return false;
+        }
+        if (!CompileShaderFromFile(shaderPath, "PSShadowMapView", "ps_5_1", shadowPixelShader))
         {
             return false;
         }
@@ -85,6 +90,20 @@ namespace le::renderer
             m_pipelineState[i]->SetName(L"DebugViewPSO");
         }
 
+        // 섀도우맵 보기 PSO: 픽셀 셰이더만 다르다
+        desc.PS = CD3DX12_SHADER_BYTECODE(shadowPixelShader.Get());
+        for (int i = 0; i < 2; ++i)
+        {
+            desc.SampleDesc.Count = sampleCounts[i];
+            HRESULT hr = m_device.GetDevice()->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(&m_shadowPipelineState[i]));
+            if (FAILED(hr))
+            {
+                core::Log::Error("섀도우맵 보기 PSO 생성 실패 (hr = 0x%08X)", static_cast<unsigned int>(hr));
+                return false;
+            }
+            m_shadowPipelineState[i]->SetName(L"DebugViewShadowMapPSO");
+        }
+
         core::Log::Info("디버그 화면 패스 생성 완료");
         return true;
     }
@@ -98,6 +117,8 @@ namespace le::renderer
     {
         m_pipelineState[0].Reset();
         m_pipelineState[1].Reset();
+        m_shadowPipelineState[0].Reset();
+        m_shadowPipelineState[1].Reset();
         m_rootSignature.Reset();
     }
 
@@ -105,40 +126,47 @@ namespace le::renderer
                                        float nearPlane, float farPlane, float maxDistance)
     {
         float constants[kDebugConstantCount] = { nearPlane, farPlane, maxDistance, kModeSceneDepth, 0.0f, 0.0f };
-        DrawWithConstants(commandList, depthSrv, constants);
+        DrawWithConstants(commandList, depthSrv, constants, false);
     }
 
-    void DebugViewPass::DrawShadowMap(ID3D12GraphicsCommandList* commandList, D3D12_GPU_DESCRIPTOR_HANDLE shadowMapSrv,
+    void DebugViewPass::DrawShadowMap(ID3D12GraphicsCommandList* commandList,
+                                      D3D12_GPU_DESCRIPTOR_HANDLE shadowMapArraySrv, uint32_t cascadeCount,
                                       uint32_t targetWidth, uint32_t targetHeight)
     {
-        float constants[kDebugConstantCount] = { 0.0f, 0.0f, 0.0f, kModeShadowMap,
+        // 첫 칸(nearPlane 자리)에 장 수를 넣는다
+        float constants[kDebugConstantCount] = { static_cast<float>(cascadeCount), 0.0f, 0.0f, kModeShadowMap,
                                                  static_cast<float>(targetWidth), static_cast<float>(targetHeight) };
-        DrawWithConstants(commandList, shadowMapSrv, constants);
+        DrawWithConstants(commandList, shadowMapArraySrv, constants, true);
     }
 
     void DebugViewPass::DrawNormal(ID3D12GraphicsCommandList* commandList, D3D12_GPU_DESCRIPTOR_HANDLE normalSrv)
     {
         float constants[kDebugConstantCount] = { 0.0f, 0.0f, 0.0f, kModeNormal, 0.0f, 0.0f };
-        DrawWithConstants(commandList, normalSrv, constants);
+        DrawWithConstants(commandList, normalSrv, constants, false);
     }
 
     void DebugViewPass::DrawAo(ID3D12GraphicsCommandList* commandList, D3D12_GPU_DESCRIPTOR_HANDLE aoSrv)
     {
         float constants[kDebugConstantCount] = { 0.0f, 0.0f, 0.0f, kModeAo, 0.0f, 0.0f };
-        DrawWithConstants(commandList, aoSrv, constants);
+        DrawWithConstants(commandList, aoSrv, constants, false);
     }
 
     void DebugViewPass::DrawWithConstants(ID3D12GraphicsCommandList* commandList, D3D12_GPU_DESCRIPTOR_HANDLE textureSrv,
-                                          const float* constants)
+                                          const float* constants, bool shadowMap)
     {
         commandList->SetGraphicsRootSignature(m_rootSignature.Get());
+        int psoIndex = 0;
         if (m_msaa)
         {
-            commandList->SetPipelineState(m_pipelineState[1].Get());
+            psoIndex = 1;
+        }
+        if (shadowMap)
+        {
+            commandList->SetPipelineState(m_shadowPipelineState[psoIndex].Get());
         }
         else
         {
-            commandList->SetPipelineState(m_pipelineState[0].Get());
+            commandList->SetPipelineState(m_pipelineState[psoIndex].Get());
         }
         commandList->SetGraphicsRoot32BitConstants(kDebugRootParamConstants, kDebugConstantCount, constants, 0);
         commandList->SetGraphicsRootDescriptorTable(kDebugRootParamTexture, textureSrv);

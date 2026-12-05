@@ -6,7 +6,7 @@ cbuffer FrameConstants : register(b0)
 {
     float4x4 viewProjection;      // 섀도우 패스에서는 빛의 view * projection
     float4x4 view;                // 카메라 뷰 행렬 (프리패스에서 노멀을 뷰 공간으로)
-    float4x4 lightViewProjection; // 월드 → 섀도우맵 공간
+    float4x4 lightViewProjections[3]; // 구간(CSM)마다 월드 → 섀도우맵 공간
     float3 lightDirection;        // 빛이 "나아가는" 방향 (정규화됨)
     float ambient;                // 빛을 받지 않는 면의 최소 밝기 (0 ~ 1)
     float shadowEnabled;          // 1이면 그림자 비교
@@ -16,13 +16,15 @@ cbuffer FrameConstants : register(b0)
     float ssaoEnabled;            // 1이면 ambient에 SSAO 결과를 곱한다
     float pbrEnabled;             // 1이면 PBR, 0이면 Lambert
     float normalMapping;          // 1이면 노멀맵을 읽는다
-    float shadowNormalOffset;     // 그림자 비교 위치를 노멀 쪽으로 미는 최대 거리 (월드 단위)
+    float cascadeCount;           // 쓰는 구간 수 (CSM을 끄면 1)
     float3 cameraPosition;        // 카메라 월드 위치 (반사광 계산)
     float gammaCorrection;        // 1이면 색을 sRGB → 선형으로 바꿔서 계산한다 (출력 쪽 변환은 톤 매핑 패스가 한다)
     float iblEnabled;             // 1이면 간접광을 IBL 텍스처에서 읽는다 (M12)
     float iblIntensity;           // IBL 간접광 세기
     float prefilteredMaxMip;      // prefiltered 큐브맵의 마지막 밉 (roughness 1)
-    float framePadding2;
+    float showCascades;           // 1이면 구간마다 색을 칠한다 (디버그)
+    float4 cascadeSplits;         // xyz: 구간 i가 끝나는 카메라 깊이, w: 그림자가 흐려지기 시작하는 깊이
+    float4 cascadeNormalOffsets;  // xyz: 구간마다 normal offset 최대 거리 (월드 단위)
 };
 
 cbuffer ObjectConstants : register(b1)
@@ -43,8 +45,9 @@ struct InstanceData
 };
 StructuredBuffer<InstanceData> instances : register(t0);
 
-// 섀도우맵(빛 시점 깊이)과 비교 샘플러. SampleCmp는 "넘긴 값 <= 저장된 깊이"면 1(빛), 아니면 0(그림자)
-Texture2D<float> shadowMap : register(t1);
+// 섀도우맵(빛 시점 깊이) 배열과 비교 샘플러. 구간마다 한 장.
+// SampleCmp는 "넘긴 값 <= 저장된 깊이"면 1(빛), 아니면 0(그림자)
+Texture2DArray<float> shadowMap : register(t1);
 SamplerComparisonState shadowSampler : register(s0);
 
 // SSAO 결과 (1 = 안 가려짐). 씬 뷰와 크기가 같아서 픽셀 좌표로 바로 읽는다
@@ -114,17 +117,37 @@ PSInput VSInstanced(VSInput input, uint instanceId : SV_InstanceID)
 
 // 이 월드 위치가 빛을 받는 비율 (0 = 완전히 그림자, 1 = 빛)
 // geometryNormal: 노멀맵을 적용하기 전의 면 노멀 (노멀맵의 울퉁불퉁함으로 위치를 밀면 그림자가 흔들린다)
-float ComputeShadow(float3 worldPosition, float3 geometryNormal)
+// 픽셀의 카메라 깊이로 구간을 고른다. 가까운 구간부터 확인해서 처음 들어가는 구간. 마지막 구간보다 멀면 -1 (그림자 없음)
+int SelectCascade(float viewDepth)
+{
+    int cascade = -1;
+    if (viewDepth < cascadeSplits.z && cascadeCount > 2.5f)
+    {
+        cascade = 2;
+    }
+    if (viewDepth < cascadeSplits.y && cascadeCount > 1.5f)
+    {
+        cascade = 1;
+    }
+    if (viewDepth < cascadeSplits.x)
+    {
+        cascade = 0;
+    }
+    return cascade;
+}
+
+float ComputeShadow(float3 worldPosition, float3 geometryNormal, int cascade)
 {
     // 0. normal offset: 비교할 위치를 노멀 쪽으로 조금 띄운다.
     //    빛이 비스듬히 닿는 면은 섀도우맵 텍셀 하나가 덮는 깊이 폭이 커서 고정 bias만으로는 acne가 남는다.
     //    그렇다고 bias를 키우면 그림자가 물체에서 떨어진다(peter-panning). 그래서 비스듬할수록(1 - N·L) 더 민다.
     //    빛을 정면으로 받는 면은 거의 밀지 않아서 물체와 그림자가 닿는 곳은 그대로다
     float NdotL = saturate(dot(geometryNormal, -lightDirection));
-    float3 offsetPosition = worldPosition + geometryNormal * (shadowNormalOffset * (1.0f - NdotL));
+    //    구간마다 텍셀 크기가 달라서 미는 거리도 구간 값을 쓴다
+    float3 offsetPosition = worldPosition + geometryNormal * (cascadeNormalOffsets[cascade] * (1.0f - NdotL));
 
-    // 1. 월드 → 섀도우맵 공간. 직교 투영이라 w는 1이지만 규칙대로 나눈다
-    float4 lightClip = mul(float4(offsetPosition, 1.0f), lightViewProjection);
+    // 1. 월드 → 이 구간의 섀도우맵 공간. 직교 투영이라 w는 1이지만 규칙대로 나눈다
+    float4 lightClip = mul(float4(offsetPosition, 1.0f), lightViewProjections[cascade]);
     float3 lightNdc = lightClip.xyz / lightClip.w;
 
     // 2. NDC(-1 ~ 1, y 위쪽) → 텍스처 좌표(0 ~ 1, v 아래쪽)
@@ -137,7 +160,7 @@ float ComputeShadow(float3 worldPosition, float3 geometryNormal)
     float lit = 0.0f;
     if (softShadows < 0.5f)
     {
-        lit = shadowMap.SampleCmpLevelZero(shadowSampler, shadowUv, compareDepth);
+        lit = shadowMap.SampleCmpLevelZero(shadowSampler, float3(shadowUv, cascade), compareDepth);
     }
     else
     {
@@ -147,7 +170,7 @@ float ComputeShadow(float3 worldPosition, float3 geometryNormal)
             for (int x = -1; x <= 1; ++x)
             {
                 float2 offset = float2(x, y) * shadowTexelSize;
-                lit += shadowMap.SampleCmpLevelZero(shadowSampler, shadowUv + offset, compareDepth);
+                lit += shadowMap.SampleCmpLevelZero(shadowSampler, float3(shadowUv + offset, cascade), compareDepth);
             }
         }
         lit = lit / 9.0f;
@@ -290,10 +313,21 @@ float4 PSMain(PSInput input) : SV_TARGET
     float3 toLight = -lightDirection; // 빛을 "향하는" 방향
 
     // 1. 그림자: 그림자 안이면 직접광만 줄인다. ambient는 그대로 남아서 완전히 검게 되지 않는다
+    //    CSM: 카메라에서 먼 곳일수록 넓게 덮는(덜 선명한) 구간의 섀도우맵을 읽는다
+    float viewDepth = mul(float4(input.worldPosition, 1.0f), view).z;
+    int cascade = SelectCascade(viewDepth);
     float shadow = 1.0f;
-    if (shadowEnabled > 0.5f)
+    if (shadowEnabled > 0.5f && cascade >= 0)
     {
-        shadow = ComputeShadow(input.worldPosition, geometryNormal);
+        shadow = ComputeShadow(input.worldPosition, geometryNormal, cascade);
+
+        // 마지막 구간 끝부분에서는 그림자를 서서히 없앤다 (그림자 거리에서 뚝 끊기지 않게)
+        float shadowEnd = cascadeSplits[(int)cascadeCount - 1];
+        if (viewDepth > cascadeSplits.w)
+        {
+            float fade = saturate((viewDepth - cascadeSplits.w) / (shadowEnd - cascadeSplits.w));
+            shadow = lerp(shadow, 1.0f, fade);
+        }
     }
 
     // 2. SSAO: 주변이 막힌 곳일수록 간접광(ambient 또는 IBL)을 줄인다. 직접광은 그대로
@@ -336,6 +370,21 @@ float4 PSMain(PSInput input) : SV_TARGET
             indirect = irradiance * iblIntensity * occlusion;
         }
         litColor = albedo * (indirect + (1.0f - ambient) * diffuse);
+    }
+
+    // 3. 디버그: 구간마다 색을 섞는다 (0 빨강, 1 초록, 2 파랑, 그림자 거리 밖은 그대로)
+    if (showCascades > 0.5f && shadowEnabled > 0.5f && cascade >= 0)
+    {
+        float3 tint = float3(1.0f, 0.25f, 0.25f);
+        if (cascade == 1)
+        {
+            tint = float3(0.25f, 1.0f, 0.25f);
+        }
+        else if (cascade == 2)
+        {
+            tint = float3(0.25f, 0.25f, 1.0f);
+        }
+        litColor = litColor * tint;
     }
 
     return float4(litColor, input.color.a);

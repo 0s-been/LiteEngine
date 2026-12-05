@@ -17,21 +17,24 @@ namespace le::renderer
         : m_device(device)
         , m_dsvAllocator(dsvAllocator)
         , m_srvAllocator(srvAllocator)
-        , m_dsvIndex(0)
         , m_srvIndex(0)
-        , m_hasDsv(false)
         , m_hasSrv(false)
     {
+        for (uint32_t i = 0; i < kMaxShadowCascades; ++i)
+        {
+            m_dsvIndex[i] = 0;
+            m_hasDsv[i] = false;
+        }
     }
 
     bool ShadowMapPass::Init()
     {
         ID3D12Device* device = m_device.GetDevice();
 
-        // 1. 깊이 텍스처. 씬 깊이와 같이 TYPELESS로 만들고 DSV / SRV에서 포맷을 정한다
+        // 1. 깊이 텍스처 배열 (CSM 구간 수만큼). 씬 깊이와 같이 TYPELESS로 만들고 DSV / SRV에서 포맷을 정한다
         //    처음 상태는 PIXEL_SHADER_RESOURCE (그림자를 끈 첫 프레임에도 메인 패스가 읽을 수 있게)
         CD3DX12_RESOURCE_DESC depthDesc = CD3DX12_RESOURCE_DESC::Tex2D(
-            kSceneDepthResourceFormat, kShadowMapSize, kShadowMapSize, 1, 1, 1, 0,
+            kSceneDepthResourceFormat, kShadowMapSize, kShadowMapSize, static_cast<UINT16>(kMaxShadowCascades), 1, 1, 0,
             D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL);
         D3D12_CLEAR_VALUE depthClear = {};
         depthClear.Format = kSceneDepthFormat;
@@ -50,19 +53,25 @@ namespace le::renderer
         depth->SetName(L"ShadowMap");
         m_depth.Attach(depth.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 
-        // 2. DSV
-        if (!m_dsvAllocator.Allocate(m_dsvIndex))
+        // 2. 장마다 DSV 하나 (배열의 i번 장만 보는 뷰)
+        for (uint32_t i = 0; i < kMaxShadowCascades; ++i)
         {
-            core::Log::Error("섀도우맵 DSV 슬롯이 없습니다");
-            return false;
+            if (!m_dsvAllocator.Allocate(m_dsvIndex[i]))
+            {
+                core::Log::Error("섀도우맵 DSV 슬롯이 없습니다");
+                return false;
+            }
+            m_hasDsv[i] = true;
+            D3D12_DEPTH_STENCIL_VIEW_DESC dsvDesc = {};
+            dsvDesc.Format = kSceneDepthFormat;
+            dsvDesc.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2DARRAY;
+            dsvDesc.Texture2DArray.MipSlice = 0;
+            dsvDesc.Texture2DArray.FirstArraySlice = i;
+            dsvDesc.Texture2DArray.ArraySize = 1;
+            device->CreateDepthStencilView(m_depth.Get(), &dsvDesc, m_dsvAllocator.GetCpuHandle(m_dsvIndex[i]));
         }
-        m_hasDsv = true;
-        D3D12_DEPTH_STENCIL_VIEW_DESC dsvDesc = {};
-        dsvDesc.Format = kSceneDepthFormat;
-        dsvDesc.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D;
-        device->CreateDepthStencilView(m_depth.Get(), &dsvDesc, m_dsvAllocator.GetCpuHandle(m_dsvIndex));
 
-        // 3. SRV (메인 패스의 그림자 비교, 디버그 화면)
+        // 3. 배열 전체 SRV (메인 패스의 그림자 비교, 디버그 화면)
         if (!m_srvAllocator.Allocate(m_srvIndex))
         {
             core::Log::Error("섀도우맵 SRV 슬롯이 없습니다");
@@ -71,12 +80,14 @@ namespace le::renderer
         m_hasSrv = true;
         D3D12_SHADER_RESOURCE_VIEW_DESC srvDesc = {};
         srvDesc.Format = kSceneDepthSrvFormat;
-        srvDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+        srvDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DARRAY;
         srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-        srvDesc.Texture2D.MipLevels = 1;
+        srvDesc.Texture2DArray.MipLevels = 1;
+        srvDesc.Texture2DArray.FirstArraySlice = 0;
+        srvDesc.Texture2DArray.ArraySize = kMaxShadowCascades;
         device->CreateShaderResourceView(m_depth.Get(), &srvDesc, m_srvAllocator.GetCpuHandle(m_srvIndex));
 
-        core::Log::Info("섀도우맵 생성 완료: %u x %u", kShadowMapSize, kShadowMapSize);
+        core::Log::Info("섀도우맵 생성 완료: %u x %u x %u장", kShadowMapSize, kShadowMapSize, kMaxShadowCascades);
         return true;
     }
 
@@ -87,22 +98,30 @@ namespace le::renderer
             m_srvAllocator.Free(m_srvIndex);
             m_hasSrv = false;
         }
-        if (m_hasDsv)
+        for (uint32_t i = 0; i < kMaxShadowCascades; ++i)
         {
-            m_dsvAllocator.Free(m_dsvIndex);
-            m_hasDsv = false;
+            if (m_hasDsv[i])
+            {
+                m_dsvAllocator.Free(m_dsvIndex[i]);
+                m_hasDsv[i] = false;
+            }
         }
         m_depth.Release();
     }
 
     void ShadowMapPass::Begin(ID3D12GraphicsCommandList* commandList)
     {
-        // 1. 깊이 쓰기 상태로 바꾸고 지운다 (1 = 가장 멂 = 그림자 없음)
+        // 배열 전체를 깊이 쓰기 상태로 (장마다 따로 바꾸지 않는다)
         m_depth.Transition(commandList, D3D12_RESOURCE_STATE_DEPTH_WRITE);
-        D3D12_CPU_DESCRIPTOR_HANDLE dsv = m_dsvAllocator.GetCpuHandle(m_dsvIndex);
+    }
+
+    void ShadowMapPass::BeginCascade(ID3D12GraphicsCommandList* commandList, uint32_t cascadeIndex)
+    {
+        // 1. 이 장을 지운다 (1 = 가장 멂 = 그림자 없음)
+        D3D12_CPU_DESCRIPTOR_HANDLE dsv = m_dsvAllocator.GetCpuHandle(m_dsvIndex[cascadeIndex]);
         commandList->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, kShadowClearDepth, 0, 0, nullptr);
 
-        // 2. 컬러 없이 DSV만 묶는다. 뷰포트는 섀도우맵 전체
+        // 2. 컬러 없이 DSV만 묶는다. 뷰포트는 섀도우맵 한 장 전체
         commandList->OMSetRenderTargets(0, nullptr, FALSE, &dsv);
 
         D3D12_VIEWPORT viewport = {};

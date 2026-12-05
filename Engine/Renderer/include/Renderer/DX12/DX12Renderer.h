@@ -100,7 +100,8 @@ namespace le::renderer
         // 노멀 + 깊이 프리패스가 필요한지 (SSAO, 또는 프리패스 텍스처를 보여 주는 디버그 화면)
         bool NeedsPrepass() const;
         // Debug View가 Final이 아니면 씬 뷰 컬러를 디버그 화면으로 덮어쓴다
-        void DrawDebugView(ID3D12GraphicsCommandList* commandList, const Camera& camera);
+        // cascadeCount: 이번 프레임 섀도우맵 장 수 (섀도우맵 보기에서 몇 장을 보여 줄지)
+        void DrawDebugView(ID3D12GraphicsCommandList* commandList, const Camera& camera, uint32_t cascadeCount);
 
         // 선언 순서 = 생성 순서. 아래쪽이 위쪽을 참조한다
         std::unique_ptr<DX12Device> m_device;

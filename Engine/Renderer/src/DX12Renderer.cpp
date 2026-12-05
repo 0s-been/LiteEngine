@@ -43,6 +43,8 @@ namespace le::renderer
     const float kAmbient = 0.2f;
     // 그림자 비교 위치를 노멀 방향으로 미는 거리 (섀도우맵 텍셀 몇 개 크기만큼). 화면을 보면서 정했다
     const float kShadowNormalOffsetTexels = 1.5f;
+    // "그림자 거리 제한 없음"을 나타내는 아주 큰 깊이 (CSM을 끄면 구간 1개가 끝없이 이어진다)
+    const float kNoShadowLimit = 1.0e30f;
     // 선택 하이라이트 색 (주황)
     const scene::Color kHighlightColor = { 1.0f, 0.6f, 0.1f, 1.0f };
 
@@ -358,15 +360,21 @@ namespace le::renderer
         frame.lightDirection = MakeLightDirection(m_settings.lightYaw, m_settings.lightPitch);
         core::AABB sceneBounds;
         frame.drawShadows = m_settings.shadows && ComputeObjectsBounds(frame.drawableObjects, *frame.meshes, sceneBounds);
-        frame.lightViewProjection = core::Mat4::Identity();
-        frame.shadowTexelWorldSize = 0.0f;
+        frame.cascadeCount = 1;
+        for (uint32_t i = 0; i < kMaxShadowCascades; ++i)
+        {
+            frame.lightViewProjections[i] = core::Mat4::Identity();
+            frame.cascadeSplits[i] = kNoShadowLimit;
+            frame.shadowTexelWorldSizes[i] = 0.0f;
+        }
+        frame.shadowFadeStart = kNoShadowLimit;
         if (frame.drawShadows)
         {
-            frame.lightViewProjection = MakeDirectionalLightViewProjection(frame.lightDirection, sceneBounds);
-            frame.shadowTexelWorldSize = ComputeShadowTexelWorldSize(sceneBounds, m_shadowMapPass->GetSize());
+            frame.lightViewProjections[0] = MakeDirectionalLightViewProjection(frame.lightDirection, sceneBounds);
+            frame.shadowTexelWorldSizes[0] = ComputeShadowTexelWorldSize(sceneBounds, m_shadowMapPass->GetSize());
         }
 
-        // 4. 프레임 상수 두 벌: 섀도우 패스(빛 시점)와 나머지 패스(카메라 시점)
+        // 4. 프레임 상수: 섀도우 패스(구간마다 빛 시점)와 나머지 패스(카메라 시점)
         return PushFrameConstants(frame);
     }
 
@@ -374,39 +382,59 @@ namespace le::renderer
     {
         const core::Mat4& view = frame.camera->view;
 
-        // 1. 섀도우 패스용: viewProjection 자리에 빛 행렬을 넣는다. 그림자 비교는 하지 않는다
-        FrameConstantData shadowFrameData;
-        shadowFrameData.viewProjection = core::Mat4::Transpose(frame.lightViewProjection);
-        shadowFrameData.view = core::Mat4::Transpose(view);
-        shadowFrameData.lightViewProjection = core::Mat4::Transpose(frame.lightViewProjection);
-        shadowFrameData.lightDirection = frame.lightDirection;
-        shadowFrameData.ambient = kAmbient;
-        shadowFrameData.shadowEnabled = 0.0f;
-        shadowFrameData.softShadows = 0.0f;
-        shadowFrameData.shadowBias = 0.0f;
-        shadowFrameData.shadowTexelSize = 0.0f;
-        shadowFrameData.ssaoEnabled = 0.0f;
-        shadowFrameData.pbrEnabled = 0.0f;
-        shadowFrameData.normalMapping = 0.0f;
-        shadowFrameData.shadowNormalOffset = 0.0f;
+        // 1. 공통 값. 그림자 비교 같은 기능은 일단 다 끈다
+        FrameConstantData baseData;
+        baseData.viewProjection = core::Mat4::Transpose(frame.viewProjection);
+        baseData.view = core::Mat4::Transpose(view);
+        for (uint32_t i = 0; i < kMaxShadowCascades; ++i)
+        {
+            baseData.lightViewProjections[i] = core::Mat4::Transpose(frame.lightViewProjections[i]);
+        }
+        baseData.lightDirection = frame.lightDirection;
+        baseData.ambient = kAmbient;
+        baseData.shadowEnabled = 0.0f;
+        baseData.softShadows = 0.0f;
+        baseData.shadowBias = 0.0f;
+        baseData.shadowTexelSize = 0.0f;
+        baseData.ssaoEnabled = 0.0f;
+        baseData.pbrEnabled = 0.0f;
+        baseData.normalMapping = 0.0f;
+        baseData.cascadeCount = static_cast<float>(frame.cascadeCount);
         // 카메라 위치 = 뷰 행렬의 역행렬(카메라 → 월드)의 이동 부분 (4번째 행)
         core::Mat4 cameraToWorld = core::Mat4::Inverse(view);
-        shadowFrameData.cameraPosition = core::Vec3(cameraToWorld.m[3][0], cameraToWorld.m[3][1], cameraToWorld.m[3][2]);
-        shadowFrameData.gammaCorrection = 0.0f;
-        shadowFrameData.iblEnabled = 0.0f;
-        shadowFrameData.iblIntensity = 0.0f;
-        shadowFrameData.prefilteredMaxMip = 0.0f;
-        shadowFrameData.padding2 = 0.0f;
+        baseData.cameraPosition = core::Vec3(cameraToWorld.m[3][0], cameraToWorld.m[3][1], cameraToWorld.m[3][2]);
+        baseData.gammaCorrection = 0.0f;
+        baseData.iblEnabled = 0.0f;
+        baseData.iblIntensity = 0.0f;
+        baseData.prefilteredMaxMip = 0.0f;
+        baseData.showCascades = 0.0f;
+        for (uint32_t i = 0; i < kMaxShadowCascades; ++i)
+        {
+            baseData.cascadeSplits[i] = frame.cascadeSplits[i];
+            // normal offset: 텍셀 kShadowNormalOffsetTexels개만큼. PCF 3x3은 옆 텍셀까지 읽어서 1개보다 조금 더 민다
+            baseData.cascadeNormalOffsets[i] = frame.shadowTexelWorldSizes[i] * kShadowNormalOffsetTexels;
+        }
+        baseData.cascadeSplits[3] = frame.shadowFadeStart;
+        baseData.cascadeNormalOffsets[3] = 0.0f;
 
-        // 2. 메인 패스용: 카메라 행렬과 그림자 설정
-        FrameConstantData frameData = shadowFrameData;
-        frameData.viewProjection = core::Mat4::Transpose(frame.viewProjection);
+        // 2. 섀도우 패스용: 구간마다 viewProjection 자리에 그 구간의 빛 행렬을 넣는다
+        for (uint32_t i = 0; i < frame.cascadeCount; ++i)
+        {
+            FrameConstantData shadowFrameData = baseData;
+            shadowFrameData.viewProjection = core::Mat4::Transpose(frame.lightViewProjections[i]);
+            frame.shadowFrameAddresses[i] = m_frameConstants->Push(&shadowFrameData, sizeof(shadowFrameData));
+            if (frame.shadowFrameAddresses[i] == 0)
+            {
+                return false;
+            }
+        }
+
+        // 3. 메인 패스용: 카메라 행렬과 그림자 / 조명 설정
+        FrameConstantData frameData = baseData;
         frameData.shadowEnabled = frame.drawShadows ? 1.0f : 0.0f;
         frameData.softShadows = m_settings.softShadows ? 1.0f : 0.0f;
         frameData.shadowBias = m_settings.shadowBias;
         frameData.shadowTexelSize = 1.0f / static_cast<float>(m_shadowMapPass->GetSize());
-        // normal offset: 텍셀 kShadowNormalOffsetTexels개만큼. PCF 3x3은 옆 텍셀까지 읽어서 1개보다 조금 더 민다
-        frameData.shadowNormalOffset = frame.shadowTexelWorldSize * kShadowNormalOffsetTexels;
         // 프리패스 / SSAO 텍스처가 아직 없으면(첫 프레임) 읽지 않는다
         bool useSsao = m_settings.ssao && m_normalDepthPass->IsReady() && m_ssaoPass->IsReady();
         frameData.ssaoEnabled = useSsao ? 1.0f : 0.0f;
@@ -419,9 +447,8 @@ namespace le::renderer
         frameData.iblIntensity = m_settings.iblIntensity;
         frameData.prefilteredMaxMip = static_cast<float>(m_iblPass->GetPrefilteredMipCount() - 1);
 
-        frame.shadowFrameAddress = m_frameConstants->Push(&shadowFrameData, sizeof(shadowFrameData));
         frame.frameAddress = m_frameConstants->Push(&frameData, sizeof(frameData));
-        if (frame.shadowFrameAddress == 0 || frame.frameAddress == 0)
+        if (frame.frameAddress == 0)
         {
             return false;
         }
@@ -429,21 +456,28 @@ namespace le::renderer
     }
 
     // 섀도우 패스
-    //   읽기: drawableObjects(컬링 전 전부), shadowFrameAddress
-    //   쓰기: 섀도우맵 (끝나면 셰이더가 읽을 수 있는 상태)
+    //   읽기: drawableObjects(컬링 전 전부), shadowFrameAddresses
+    //   쓰기: 섀도우맵 배열 (끝나면 셰이더가 읽을 수 있는 상태)
     void DX12Renderer::RenderShadowPass(FrameContext& frame)
     {
-        // 그림자를 꺼도 지우기와 상태 전환은 해서 메인 패스가 항상 "읽을 수 있는 상태"의 섀도우맵을 받게 한다
+        // 그림자를 꺼도 상태 전환은 해서 메인 패스가 항상 "읽을 수 있는 상태"의 섀도우맵을 받게 한다
         m_shadowMapPass->Begin(frame.commandList);
-        if (frame.drawShadows)
+        for (uint32_t i = 0; i < frame.cascadeCount; ++i)
         {
+            // 그림자를 꺼도 지우기는 한다
+            m_shadowMapPass->BeginCascade(frame.commandList, i);
+            if (!frame.drawShadows)
+            {
+                continue;
+            }
+
             ScenePassBindings shadowBindings;
-            shadowBindings.frameAddress = frame.shadowFrameAddress;
+            shadowBindings.frameAddress = frame.shadowFrameAddresses[i];
             RenderStats shadowStats;
             DrawObjectList(frame.commandList, *m_pipeline, ScenePipelineKind::ShadowDepth,
                            ScenePipelineKind::ShadowDepthInstanced, shadowBindings, *m_meshCache, *m_frameConstants,
                            *frame.meshes, frame.drawableObjects, m_settings.instancing, shadowStats);
-            m_stats.shadowDrawCalls = shadowStats.drawCalls;
+            m_stats.shadowDrawCalls = m_stats.shadowDrawCalls + shadowStats.drawCalls;
         }
         m_shadowMapPass->End(frame.commandList);
     }
@@ -530,7 +564,7 @@ namespace le::renderer
         }
 
         // 3. 디버그 화면: 하이라이트는 그다음에 그려서 디버그 화면에서도 무엇을 골랐는지 보이게 한다
-        DrawDebugView(commandList, *frame.camera);
+        DrawDebugView(commandList, *frame.camera, frame.cascadeCount);
 
         // 4. 선택 하이라이트
         DrawHighlights(frame, bindings);
@@ -626,7 +660,7 @@ namespace le::renderer
         return false;
     }
 
-    void DX12Renderer::DrawDebugView(ID3D12GraphicsCommandList* commandList, const Camera& camera)
+    void DX12Renderer::DrawDebugView(ID3D12GraphicsCommandList* commandList, const Camera& camera, uint32_t cascadeCount)
     {
         m_debugViewPass->SetMsaa(m_settings.msaa);
 
@@ -651,8 +685,8 @@ namespace le::renderer
         else if (m_settings.debugView == DebugView::ShadowMap)
         {
             // 2. 섀도우맵
-            m_debugViewPass->DrawShadowMap(commandList, m_shadowMapPass->GetSrv(), m_sceneView->GetWidth(),
-                                           m_sceneView->GetHeight());
+            m_debugViewPass->DrawShadowMap(commandList, m_shadowMapPass->GetSrv(), cascadeCount,
+                                           m_sceneView->GetWidth(), m_sceneView->GetHeight());
         }
         else if (m_settings.debugView == DebugView::Normal)
         {
