@@ -3,8 +3,24 @@
 # [주의] "Renderer는 Camera만", "imgui는 Views만" 규칙은 CMake로 막을 수 없어서
 #        tools/check_includes.py로 검사한다.
 add_library(Editor STATIC
-    include/Editor/EditorModule.h
-    src/EditorModule.cpp
+    # Presenters (ImGui include 금지)
+    include/Editor/UI/Presenters/ConsolePresenter.h
+    include/Editor/UI/Presenters/EditorShellPresenter.h
+    src/UI/Presenters/ConsolePresenter.cpp
+    src/UI/Presenters/EditorShellPresenter.cpp
+
+    # Views (ImGui는 여기서만)
+    include/Editor/UI/Views/IPanel.h
+    include/Editor/UI/Views/ConsoleView.h
+    include/Editor/UI/Views/EditorShellView.h
+    include/Editor/UI/Views/InspectorView.h
+    include/Editor/UI/Views/ObjectsView.h
+    include/Editor/UI/Views/SceneView.h
+    src/UI/Views/ConsoleView.cpp
+    src/UI/Views/EditorShellView.cpp
+    src/UI/Views/InspectorView.cpp
+    src/UI/Views/ObjectsView.cpp
+    src/UI/Views/SceneView.cpp
 )
 target_include_directories(Editor
     PUBLIC include

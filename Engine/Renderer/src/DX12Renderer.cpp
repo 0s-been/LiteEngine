@@ -307,6 +307,12 @@ namespace le::renderer
 
     void DX12Renderer::WaitIdle()
     {
+        // 초기화 도중에 실패했으면 큐나 펜스가 없을 수 있다
+        if (!m_initialized)
+        {
+            return;
+        }
+
         // 새 펜스 값을 Signal 하고, 그 값까지 GPU가 끝내기를 기다린다
         m_fenceValue++;
         LE_HR(m_dx->commandQueue->Signal(m_dx->fence.Get(), m_fenceValue));
