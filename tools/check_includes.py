@@ -115,11 +115,14 @@ def check_one_include(relative_path, module, header):
             return None
         return "imgui 헤더는 Editor/UI/Views 와 App 에서만 include 할 수 있습니다"
 
-    # 4. DirectXMath: Core 에서만 (의존성 표에서 DirectXMath 는 Core 의 외부 의존)
+    # 4. DirectXMath: Core 와 Renderer src/ 에서만
+    #    Renderer 는 셰이더로 넘길 행렬 계산(전치 등)을 직접 해야 해서 비공개 구현에서는 허용한다.
     if is_directxmath_header(header):
         if module == "Core":
             return None
-        return "DirectXMath 는 Core 에서만 include 할 수 있습니다 (Core 의 Math 래퍼를 쓰세요)"
+        if is_in_folder(relative_path, "Engine/Renderer/src/"):
+            return None
+        return "DirectXMath 는 Core 와 Renderer/src 에서만 include 할 수 있습니다 (Core 의 Math 래퍼를 쓰세요)"
 
     # 5. 우리 모듈 헤더: 의존성 표에 있는 모듈만
     header_module = header.split("/")[0]
