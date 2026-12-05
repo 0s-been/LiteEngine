@@ -31,6 +31,22 @@ namespace le::renderer
     // 선택 하이라이트 색 (주황)
     const scene::Color kHighlightColor = { 1.0f, 0.6f, 0.1f, 1.0f };
 
+    // 이 오브젝트를 그려야 하는지. 일반 그리기와 하이라이트가 같은 조건을 쓴다
+    // 그리지 않는 것: 없는 ID, 지울 표시, 비활성, 메시 없음(Empty), 안 보이기
+    static const scene::SceneObject* FindDrawableObject(const scene::Scene& scene, core::ObjectId id)
+    {
+        const scene::SceneObject* object = scene.FindObject(id);
+        if (object == nullptr || scene.IsPendingDestroy(id))
+        {
+            return nullptr;
+        }
+        if (!object->active || !object->hasMeshRenderer || !object->meshRenderer.visible)
+        {
+            return nullptr;
+        }
+        return object;
+    }
+
     // 메시 하나를 그린다: 오브젝트 상수 올리기 → 루트 CBV 지정 → 버퍼 지정 → DrawIndexed
     // 실제로 그렸으면 true (드로우콜 수를 세려고)
     static bool DrawMesh(ID3D12GraphicsCommandList* commandList, MeshBufferCache& meshCache,
@@ -258,17 +274,11 @@ namespace le::renderer
         commandList->SetGraphicsRootConstantBufferView(kRootParamFrameConstants, frameAddress);
 
         // 3. 씬의 오브젝트를 만든 순서대로 그린다
-        //    비활성, 메시 없음(Empty), 안 보이기, 지울 표시가 된 오브젝트는 건너뛴다
         const std::vector<core::ObjectId>& objectIds = scene.GetObjectIds();
         for (size_t i = 0; i < objectIds.size(); ++i)
         {
-            core::ObjectId id = objectIds[i];
-            const scene::SceneObject* object = scene.FindObject(id);
-            if (object == nullptr || scene.IsPendingDestroy(id))
-            {
-                continue;
-            }
-            if (!object->active || !object->hasMeshRenderer || !object->meshRenderer.visible)
+            const scene::SceneObject* object = FindDrawableObject(scene, objectIds[i]);
+            if (object == nullptr)
             {
                 continue;
             }
@@ -289,12 +299,8 @@ namespace le::renderer
 
             for (size_t i = 0; i < selected.size(); ++i)
             {
-                const scene::SceneObject* object = scene.FindObject(selected[i]);
-                if (object == nullptr || scene.IsPendingDestroy(selected[i]))
-                {
-                    continue;
-                }
-                if (!object->active || !object->hasMeshRenderer || !object->meshRenderer.visible)
+                const scene::SceneObject* object = FindDrawableObject(scene, selected[i]);
+                if (object == nullptr)
                 {
                     continue;
                 }

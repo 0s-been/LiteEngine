@@ -10,8 +10,6 @@
 
 namespace le::renderer
 {
-    const DXGI_FORMAT kSceneColorFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
-    const DXGI_FORMAT kSceneDepthFormat = DXGI_FORMAT_D32_FLOAT;
     // [주의] 텍스처를 만들 때 준 값과 Clear 할 때 쓰는 값이 다르면 Debug Layer 경고가 나온다. 한 곳에서만 정한다
     const float kSceneClearColor[4] = { 0.18f, 0.20f, 0.24f, 1.0f };
     const float kSceneClearDepth = 1.0f;

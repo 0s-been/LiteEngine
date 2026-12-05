@@ -10,8 +10,6 @@
 namespace le::renderer
 {
     const wchar_t* kMeshShaderFileName = L"Mesh.hlsl";
-    const DXGI_FORMAT kSceneColorTargetFormat = DXGI_FORMAT_R8G8B8A8_UNORM; // SceneViewTarget과 같아야 한다
-    const DXGI_FORMAT kSceneDepthTargetFormat = DXGI_FORMAT_D32_FLOAT;      // SceneViewTarget과 같아야 한다
     // 하이라이트 선을 면보다 앞으로 당기는 양. 직접 보면서 선이 끊기지 않는 값으로 정했다
     const INT kHighlightDepthBias = -1000;
     const FLOAT kHighlightSlopeDepthBias = -1.0f;
@@ -115,8 +113,8 @@ namespace le::renderer
         desc.SampleMask = UINT_MAX;
         desc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
         desc.NumRenderTargets = 1;
-        desc.RTVFormats[0] = kSceneColorTargetFormat;
-        desc.DSVFormat = kSceneDepthTargetFormat;
+        desc.RTVFormats[0] = kSceneColorFormat;
+        desc.DSVFormat = kSceneDepthFormat;
         desc.SampleDesc.Count = 1;
 
         HRESULT hr = m_device.GetDevice()->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(&outPipelineState));

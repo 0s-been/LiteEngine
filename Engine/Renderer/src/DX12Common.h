@@ -20,6 +20,10 @@ namespace le::renderer
     // 백버퍼 포맷. ImGui DX12 백엔드에도 같은 값을 넘겨야 한다.
     const DXGI_FORMAT kBackBufferFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
 
+    // 씬 뷰 오프스크린 타깃 포맷. 텍스처(SceneViewTarget)와 PSO(ScenePipeline)가 같은 값을 써야 해서 여기 한 곳에서 정한다
+    const DXGI_FORMAT kSceneColorFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
+    const DXGI_FORMAT kSceneDepthFormat = DXGI_FORMAT_D32_FLOAT;
+
     // HRESULT 실패를 로그로 남기고 멈춘다. LE_HR 매크로에서만 호출한다.
     void ReportHResultFailure(HRESULT hr, const char* expression, const char* file, int line);
 }
