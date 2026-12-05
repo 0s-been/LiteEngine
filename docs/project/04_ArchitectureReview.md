@@ -46,13 +46,13 @@ flowchart TB
 
 이 그림에서 볼 점은 화살표가 전부 바깥에서 안쪽(Core 방향)으로만 간다는 것입니다. Core와 Scene에서 나가는 화살표에는 외부 라이브러리가 없습니다. 그리고 DX12 라이브러리는 PRIVATE으로 연결해서, Renderer를 쓰는 Editor에는 d3dx12 include 경로가 넘어가지 않습니다.
 
-| 모듈 | 하는 일 | 현재 상태 (M5) |
+| 모듈 | 하는 일 | 현재 상태 (M6) |
 |---|---|---|
-| Core | 수학, 로그, 이벤트, ID, 기하 같은 순수 계산 | `Log`, `ILogSink`, `LE_ASSERT`, `Math`(Vec3, Quat, Mat4), `Geometry`(Ray, AABB 포함), `Intersect`, `Primitives`, `ObjectId`, `EventBus` |
+| Core | 수학, 로그, 이벤트, ID, 기하 같은 순수 계산 | `Log`, `ILogSink`, `LE_ASSERT`, `Math`(Vec3, Quat, Mat4), `Geometry`(Ray, AABB 포함), `Intersect`, `Primitives`(큐브, 구, 평면, 실린더), `ObjectId`, `EventBus` |
 | Scene | 오브젝트, 트랜스폼, 메시 저장소, 레이캐스트 | `MeshLibrary`, `Scene`, `SceneObject`, `Transform` |
 | Platform | Win32 창과 입력을 감쌈 | `Window`, `Input`(프레임 단위 상태), `KeyCode`, `Timer` |
 | Renderer | DX12를 `IRenderer` 뒤에 감춤 | `IRenderer`, `Camera`, `DX12Renderer`와 내부 클래스 10개 |
-| Editor | 선택, Undo, 카메라 같은 에디터 기능과 화면(MVP) | `Selection`, `ObjectActions`, `EditorCamera`, `Shortcuts`, UI 셸과 메뉴, Console / Objects / Inspector(MVP), Scene 패널 |
+| Editor | 선택, Undo, 카메라 같은 에디터 기능과 화면(MVP) | `Selection`, `ObjectActions`, `CommandHistory`와 Command 6개, `EditorCamera`, `Shortcuts`, UI 셸과 메뉴, Console / Objects / Inspector / Scene / Stats 패널(MVP) |
 | App | 모든 객체를 만들고 연결하고, 메인 루프를 돌림 | `EditorApp`, `ImGuiLayer` |
 
 ### "안쪽은 바깥을 모른다"를 지키는 방법
@@ -115,7 +115,7 @@ classDiagram
     MeshLibrary ..> MeshId : 돌려준다
 ```
 
-이 그림에서 볼 점은 `PrimitiveInfo` 표입니다. 도형마다 이름과 생성 함수를 한 줄씩 적어 두고, `MeshLibrary`는 이 표를 돌면서 도형을 만듭니다. 그래서 새 도형을 추가할 때 기존 코드는 표에 한 줄만 늘어납니다. M3의 Create 메뉴도 이 표를 읽을 예정입니다.
+이 그림에서 볼 점은 `PrimitiveInfo` 표입니다. 도형마다 이름과 생성 함수를 한 줄씩 적어 두고, `MeshLibrary`는 이 표를 돌면서 도형을 만듭니다. 그래서 새 도형을 추가할 때 기존 코드는 표에 한 줄만 늘어납니다. Create 메뉴도 이 표를 읽습니다. M6에서 실린더를 추가할 때 실제로 Core 말고는 아무 데도 고치지 않았는데 메뉴에 나타났습니다(4.3절).
 
 `Vec3`, `Mat4`는 DirectXMath를 감싼 단순한 구조체입니다. 처음에는 `XMFLOAT3`, `XMMATRIX`를 그대로 쓰려고 했는데, 그러면 Scene과 Renderer의 공개 헤더까지 DirectXMath를 include 해야 했습니다. DirectXMath는 `Math.cpp` 안에서만 씁니다.
 M3에서 씬 쪽 클래스가 생겼습니다.
@@ -136,8 +136,11 @@ classDiagram
         +DestroyObject(id) bool
         +FlushDestroyed()
         +FindObject(id) SceneObject*
+        +RestoreObject(id, object, orderIndex) bool
         +SetObjectName(id, name) bool
+        +SetObjectActive(id, active) bool
         +GetObjectIds() vector~ObjectId~
+        +GetOrderIndex(id) int
     }
     class SceneObject {
         +name: string
@@ -165,6 +168,8 @@ classDiagram
 
 이 그림에서 볼 점은 밖으로 나가는 게 `SceneObject*`가 아니라 `ObjectId`라는 것입니다. 오브젝트가 지워지면 그 칸의 `generation`이 1 올라가서, 예전 ID로 `FindObject`를 하면 `nullptr`이 나옵니다. 지워진 칸을 새 오브젝트가 다시 써도 예전 ID와 헷갈리지 않습니다.
 
+M6에서 `RestoreObject`가 생겼습니다. Undo로 지운 오브젝트를 되살릴 때 새 ID가 아니라 원래 ID(세대 값까지 같은 것)로 되살립니다. 세대 값이 뒤로 가는 셈이라 처음에는 규칙을 깨는 것 같아 망설였습니다. 그런데 Undo / Redo는 항상 쌓인 순서의 반대로만 실행되니까, 되살리는 순간 그 칸을 다른 오브젝트가 쓰고 있을 수 없다고 판단했습니다. 혹시 쓰고 있으면 `false`를 돌려주게 했습니다.
+
 `ObjectId`는 처음에 Scene에 두려고 했는데 Core에 있습니다. `EventBus`(Core)가 이벤트에 ID를 실어야 하는데 Core는 Scene을 모르기 때문입니다. ID는 숫자 두 개짜리 단순한 값이라 Core에 있어도 이상하지 않다고 생각했습니다.
 
 ### 2.2 Platform / Renderer
@@ -176,9 +181,10 @@ classDiagram
     class IRenderer {
         <<interface>>
         +BeginFrame()
-        +RenderScene(meshes, camera)
+        +RenderScene(scene, meshes, camera, selected)
         +ResizeSceneView(w, h)
         +GetSceneViewTextureId() uint64
+        +GetLastDrawCallCount() uint32
         +EndFrame()
     }
     class DX12Renderer
@@ -236,20 +242,69 @@ classDiagram
         +GetSelected() vector~ObjectId~
     }
     class ObjectActions {
-        +CreatePrimitive(type) ObjectId
-        +CreateEmpty() ObjectId
+        +CreatePrimitive(type)
+        +CreateEmpty()
+        +DuplicateSelected()
         +DeleteSelected()
-        +Rename(id, name) bool
+        +Rename(id, name)
+        +SetActive(id, active)
+        +CommitTransform(id, before, after)
+        +CommitColor(id, before, after)
         +NewScene()
     }
+    class CommandHistory
     class EventBus
     class Scene
     Selection --> EventBus : SelectionChanged 발행, ObjectDestroyed 구독
-    ObjectActions --> Scene
+    ObjectActions --> CommandHistory : Command 실행
+    ObjectActions --> Scene : 읽기 (Command 만들 값)
     ObjectActions --> Selection : 새로 만든 것을 선택
 ```
 
-`ObjectActions`는 계획에 없던 클래스입니다. Create 메뉴(`EditorShellPresenter`)와 Objects 우클릭 메뉴(`ObjectListPresenter`)가 같은 일을 하는데, 각자 Scene을 고치면 같은 코드가 두 벌이 됩니다. 그래서 한 곳에 모았습니다. M6에서는 이 클래스 안만 Command 실행으로 바꾸면 되고, 부르는 쪽 Presenter는 그대로 둘 수 있을 것 같습니다.
+`ObjectActions`는 계획에 없던 클래스입니다. Create 메뉴(`EditorShellPresenter`)와 Objects 우클릭 메뉴(`ObjectListPresenter`)가 같은 일을 하는데, 각자 Scene을 고치면 같은 코드가 두 벌이 됩니다. 그래서 한 곳에 모았습니다.
+
+M3에서 "M6에서는 이 클래스 안만 Command 실행으로 바꾸면 될 것 같다"고 적었는데, 실제로 메뉴와 우클릭 쪽은 거의 그대로였습니다. 바뀐 곳은 Inspector였습니다. Inspector는 M3에서 Scene 값을 직접 고치고 있어서, 드래그 한 번을 Command 하나로 묶으려면 `OnEditBegin` / `OnEditEnd`를 새로 받아야 했습니다. 그리고 `CreatePrimitive`가 원래 새 `ObjectId`를 돌려줬는데, 예제 씬 말고는 쓰는 곳이 없어서 돌려주지 않게 바꿨습니다.
+
+M6에서 Command 쪽 클래스가 생겼습니다.
+
+```mermaid
+classDiagram
+    class ICommand {
+        <<interface>>
+        +Execute()
+        +Undo()
+        +GetName() const char*
+    }
+    class CommandHistory {
+        +Execute(command)
+        +Undo()
+        +Redo()
+        +GetUndoName() / GetRedoName()
+        +Clear()
+    }
+    class CreateObjectCommand {
+        +GetCreatedIds()
+    }
+    class DeleteObjectCommand
+    class RenameCommand
+    class SetTransformCommand
+    class SetColorCommand
+    class SetActiveCommand
+    class Scene
+    CommandHistory o-- ICommand : undo / redo 스택 (최대 100)
+    ICommand <|.. CreateObjectCommand
+    ICommand <|.. DeleteObjectCommand
+    ICommand <|.. RenameCommand
+    ICommand <|.. SetTransformCommand
+    ICommand <|.. SetColorCommand
+    ICommand <|.. SetActiveCommand
+    CreateObjectCommand --> Scene
+    DeleteObjectCommand --> Scene : 스냅샷, RestoreObject
+```
+
+이 그림에서 볼 점은 `CommandHistory`가 Command의 종류를 전혀 모른다는 것입니다. `Execute`, `Undo`, `GetName`만 부릅니다. 그리고 모든 Command는 오브젝트를 포인터가 아니라 `ObjectId`로 들고 있습니다. 오브젝트가 중간에 지워졌다가 같은 ID로 되살아나도 찾을 수 있게 하려는 것입니다.
+
+Redo는 `Execute`를 한 번 더 부르는 것으로 정했습니다. 그래서 `CreateObjectCommand::Execute`는 처음과 두 번째가 다르게 동작합니다. 처음에는 새로 만들고 ID를 기억하고, 두 번째부터는 기억한 ID로 되살립니다. `Redo()`를 따로 두는 방법도 생각했는데, 대부분의 Command는 Execute와 Redo가 똑같아서 하나로 했습니다.
 
 M4에서 입력을 쓰는 서비스 두 개가 생겼습니다.
 
@@ -347,6 +402,8 @@ classDiagram
 
 M3에서 같은 고민이 또 있었습니다. Objects 패널에서 "지금 어느 줄의 이름을 고치는 중인지"와 입력 칸의 글자는 View가 들고 있습니다. 이름이 확정(Enter, 다른 곳 클릭)될 때만 Presenter에 넘깁니다.
 
+M6에서 `StatsView` / `StatsPresenter`가 추가됐습니다(그림에서는 클래스가 너무 많아져서 뺐습니다). `InspectorPresenter`에는 `OnEditBegin` / `OnEditEnd`가 생겼습니다. 편집 중이 아닐 때는 프레임마다 "편집 전 값"을 저장해 두고, 편집이 끝나면 그 값과 지금 값으로 Command를 하나 만듭니다. 처음에는 위젯을 잡는 순간(`IsItemActivated`)에 저장하려고 했는데, 그 프레임에는 이미 값이 바뀌어 있을 수 있어서 이렇게 했습니다.
+
 `InspectorPresenter`는 회전을 보여 줄 때 사용자가 입력한 오일러 각을 기억해 둡니다. 저장은 쿼터니언이라서 매 프레임 오일러 각으로 다시 바꾸면, 180을 입력했는데 다른 조합의 숫자로 바뀌어 보이는 일이 생깁니다. 쿼터니언이 다른 곳에서 바뀌었을 때만 다시 계산합니다.
 
 ## 3. 주요 흐름 (시퀀스 다이어그램)
@@ -386,13 +443,14 @@ sequenceDiagram
 
 ### 3.2 메뉴로 큐브 만들기
 
-M3 기준입니다. M6에서 `ObjectActions` 안이 Command 실행으로 바뀝니다.
+M6 기준입니다. M3 때는 `ObjectActions`가 `Scene::CreateObject`를 직접 불렀고, 지금은 그 사이에 Command가 들어갔습니다.
 
 ```mermaid
 sequenceDiagram
     participant V as EditorShellView
     participant P as EditorShellPresenter
     participant A as ObjectActions
+    participant H as CommandHistory
     participant S as Scene
     participant E as EventBus
     participant Sel as Selection
@@ -400,7 +458,8 @@ sequenceDiagram
 
     V->>P: OnCreatePrimitiveClicked(Cube)
     P->>A: CreatePrimitive(Cube)
-    A->>S: CreateObject(이름 Cube, MeshId)
+    A->>H: Execute(CreateObjectCommand "Create Cube")
+    H->>S: (Command 안에서) CreateObject(이름 Cube, MeshId)
     S->>E: Publish(ObjectCreated)
     E->>OL: 목록 다시 만들기 표시
     A->>Sel: Select(새 ID)
@@ -436,20 +495,78 @@ sequenceDiagram
 `Scene::Raycast`에서 레이를 로컬 공간으로 바꿀 때 방향을 정규화하지 않습니다. 그래야 로컬 레이의 t가 월드 레이의 t와 같은 점을 가리켜서, 회전이나 스케일이 서로 다른 오브젝트의 t를 그대로 비교해 가장 가까운 것을 고를 수 있습니다. 처음에는 습관대로 정규화하려고 했는데, 그러면 오브젝트마다 t의 단위가 달라집니다.
 ### 3.4 삭제 후 Undo
 
+```mermaid
+sequenceDiagram
+    participant Sh as Shortcuts
+    participant A as ObjectActions
+    participant H as CommandHistory
+    participant D as DeleteObjectCommand
+    participant S as Scene
+    participant Sel as Selection
+
+    Sh->>A: DeleteSelected() (Delete 키)
+    A->>H: Execute(DeleteObjectCommand(선택된 ID들))
+    H->>D: Execute()
+    D->>S: FindObject, GetOrderIndex 스냅샷 저장
+    D->>S: DestroyObject(id) 표시만
+    Note over S: 프레임 끝 FlushDestroyed()<br/>칸 비우기, generation + 1
+    S-->>Sel: ObjectDestroyed → 선택에서 뺌
+    Sh->>H: Undo() (Ctrl+Z)
+    H->>D: Undo()
+    D->>S: RestoreObject(같은 id, 스냅샷, 목록 위치)
+    Note over S: free list에서 칸을 빼고<br/>generation을 예전 값으로
+    S-->>Sel: ObjectCreated (목록 갱신)
+```
+
+이 그림에서 볼 점은 `DeleteObjectCommand`가 지우기 전에 값과 목록 위치를 모두 먼저 저장한다는 것입니다. 여러 개를 지울 때 하나씩 저장하고 지우면 뒤에 있는 것들의 목록 위치가 당겨져서 틀린 위치가 저장됩니다. 되살릴 때도 목록 위치가 작은 것부터 넣어야 각자 원래 자리로 들어갑니다.
+
+같은 프레임 안에서 삭제하고 바로 Undo하면(`FlushDestroyed` 전) 칸이 아직 살아 있습니다. 이때 `RestoreObject`는 지울 표시만 취소합니다. 이 경우는 손으로 재현하기 어려워서 `CommandTests`에 테스트로 넣었습니다.
+
 ## 4. 적용한 원칙과 패턴 자체 평가
 
-<!-- 작성 지침:
-- SOLID 원칙마다 잘 지킨 곳(파일 이름)과 못 지킨 곳(파일 이름, 이유)을 쓴다.
-- 사용한 패턴마다 어디에 썼는지, 왜 썼는지, 써 보니 어땠는지 쓴다.
-- 구조 검증(docs/guide/01_Architecture.md 8절) 결과를 아래 표에 정리한다.
--->
+핵심 기능(F1~F5)을 끝낸 M6 시점의 평가입니다. 잘 지킨 곳만 쓰면 의미가 없을 것 같아서, 못 지킨 곳도 파일 이름과 같이 적었습니다.
 
 ### 4.1 SOLID
+
+단일 책임(S)은 Renderer와 입력 쪽에서 가장 잘 지켜졌다고 생각합니다. M1의 `DX12Renderer.cpp` 한 파일을 M2에서 `DX12Device`, `SwapChain`, `SceneViewTarget`, `ScenePipeline`, `MeshBufferCache` 등으로 나눴고(5절), 입력은 `Input`(저장), `Shortcuts`(해석), `EditorCamera`(사용)로 나눴습니다. 반대로 `App/EditorApp.cpp`(282줄)는 객체 생성, 연결, 프레임 순서, 입력 분배, 예제 씬까지 다 들고 있습니다. Composition Root라서 어느 정도는 당연하다고 생각하지만, 패널이 늘수록 계속 길어질 것입니다. `Editor/src/UI/Presenters/InspectorPresenter.cpp`도 값 보여 주기, 오일러 각 캐시, 편집 전 값 저장까지 세 가지 일을 합니다.
+
+개방-폐쇄(O)는 도형 표(`Core/Primitives.cpp`), 패널 목록(`IPanel`), 단축키 표(`Shortcuts.cpp`)에서 실제로 확인했습니다. 실린더를 추가할 때 Core 말고는 고치지 않았고, Redo 키를 바꿀 때는 표 한 줄만 고쳤습니다. 못 지킨 곳은 `Editor/src/UI/Views/EditorShellView.cpp`의 기본 레이아웃입니다. 패널 이름을 문자열로 직접 알고 있어서, Stats 패널을 추가할 때 이 파일도 한 줄 고쳐야 했습니다. 새 Command를 추가할 때도 `ObjectActions`에 함수를 하나 더 만들어야 합니다. 이건 "Command를 실행하는 곳을 한 곳으로 모은다"는 것과 맞바꾼 것이라 괜찮다고 봤습니다.
+
+리스코프 치환(L)은 `ICommand`에서 확인할 수 있었습니다. `CommandHistory`는 Command 종류를 몰라도 되고, `CommandTests`에서 6종류를 모두 같은 스택에 넣고 되돌렸습니다. `IRenderer`는 구현이 `DX12Renderer` 하나뿐이라 이 원칙을 평가할 거리가 없습니다.
+
+인터페이스 분리(I)는 `IPanel`(함수 2개), `ILogSink`(함수 1개)처럼 작은 인터페이스가 많아서 지켜졌다고 생각합니다. `IRenderer`는 M6에서 `GetLastDrawCallCount`가 더해져 함수가 6개가 됐습니다. 아직은 다 App 한 곳에서만 부르니까 나누지 않았습니다.
+
+의존성 역전(D)은 생성자 주입으로 지켰습니다. 모든 서비스와 Presenter는 `EditorApp`에서 만들어 참조로 넘겨받고, 전역 싱글턴은 `Log` 하나뿐입니다. 다만 Editor 서비스들은 `Scene`이라는 구체 클래스를 직접 씁니다. `IScene` 같은 인터페이스를 만들면 테스트에서 가짜 씬을 넣을 수 있겠지만, 실제 `Scene`이 DX12 없이도 돌아가서 테스트에 진짜를 그대로 쓸 수 있었습니다. 그래서 필요 없는 추상화라고 판단했습니다.
+
 ### 4.2 디자인 패턴
+
+| 패턴 | 쓴 곳 | 왜 썼는지 | 써 보니 |
+|---|---|---|---|
+| MVP (Passive View) | Editor/UI의 패널 5개 | Presenter에서 ImGui를 빼려고 | View가 "편집을 시작했다 / 끝냈다"까지 알려 줘야 하는 경우(Inspector)가 생기면서 View 쪽 코드도 조금 늘었습니다 |
+| Observer | `EventBus` (Core) | Objects 목록이 누가 오브젝트를 만들었는지 몰라도 되게 | 이벤트를 받으면 표시만 하고 다음에 그릴 때 한 번 만드는 방식이라, 이벤트가 여러 번 와도 목록은 한 번만 만듭니다 |
+| Command | `ICommand`, `CommandHistory` | Undo / Redo | 같은 ID로 되살리기(`RestoreObject`)가 없으면 이어서 되돌릴 때 깨진다는 걸 만들면서 알았습니다 |
+| Composition Root + 생성자 주입 | `EditorApp` | 전역 싱글턴을 없애려고 | 테스트에서 `TestWorld`로 똑같이 조립해서 쓸 수 있었습니다 |
+| 세대 값이 있는 ID (핸들) | `ObjectId` | 지워진 오브젝트를 가리키는 실수를 막으려고 | `SceneTests`에서 "칸을 다시 써도 예전 ID는 없음"을 확인했습니다 |
+| 표 기반 등록 | 도형 표, 단축키 표 | 추가할 때 한 줄만 늘게 | 4.3절 실린더 시나리오에서 확인했습니다 |
+| Facade | `IRenderer` | DX12를 에디터에게서 감추려고 | Stats 때문에 함수가 하나 늘었지만 DX12 타입은 여전히 나오지 않습니다 |
+
 ### 4.3 구조 검증 결과
+
+`docs/guide/01_Architecture.md` 8절의 시나리오 3개를 M6에서 실제로 해 봤습니다. 줄 수는 `git show --numstat`으로 센 값입니다.
 
 | 시나리오 | 추가한 파일 | 수정한 기존 파일 | 목표 달성 | 메모 |
 |---|---|---|---|---|
+| 새 도형(실린더) 추가 | 없음 | `Primitives.h`(+3 -1), `Primitives.cpp`(+98) | 달성 | Core 밖은 0줄입니다. 생성 함수와 기본값 상수, 표 한 줄을 넣었더니 Create 메뉴에 나타났습니다 |
+| 새 패널(Stats) 추가 | `StatsPresenter.h/.cpp`, `StatsView.h/.cpp` | `EditorApp.h`(+2), `EditorApp.cpp`(+6), `Editor/CMakeLists.txt`(+4), `EditorShellView.cpp`(+1), Renderer 3개 파일(+29 -9) | 일부 달성 | 아래에 따로 적었습니다 |
+| Core + Scene만으로 콘솔 프로그램 | `tests/SceneTests.cpp`, `TestHelper.h`, `tests/CMakeLists.txt` | 루트 `CMakeLists.txt`(+4) | 달성 | `target_link_libraries(SceneTests PRIVATE Core Scene)`만으로 링크됐습니다. DX12, Win32, ImGui 없이 확인 34개가 통과했습니다 |
+
+Stats 패널은 목표("View + Presenter 1쌍 + 등록 1줄")보다 많이 바뀌었습니다. 이유는 세 가지였습니다.
+
+1. App에서 6줄이 바뀌었습니다. include 2줄, 생성 1줄, 등록 1줄, 해제 1줄, 매 프레임 값 넘기기 1줄입니다. 생성과 등록은 예상대로였고, 나머지는 패널마다 따라오는 줄이라 크게 문제는 아니라고 생각합니다.
+2. 기본 레이아웃(`EditorShellView.cpp`)이 패널 이름을 알아야 해서 한 줄을 넣었습니다. 이 문제는 M1 리뷰(6.1)에 이미 적어 두었는데, 이번에 실제로 걸렸습니다.
+3. 드로우콜 수를 보여 주려고 Renderer에 `GetLastDrawCallCount`를 추가했습니다. 지침의 Stats 예시에는 FPS와 오브젝트 수만 있었는데, 드로우콜은 제가 더한 것입니다. 그래서 이 부분은 "패널 추가"보다 "렌더러에 새 정보 추가"에 가깝다고 봅니다. FPS와 오브젝트 수만이었다면 Renderer는 고치지 않아도 됐습니다.
+
+Editor는 의존성 표에서 Renderer의 `Camera`만 알 수 있어서, `StatsPresenter`가 렌더러에 직접 물어볼 수 없었습니다. 그래서 App이 숫자를 받아 넘겨 줍니다(`OnFrame(deltaTime, drawCallCount)`). 씬 뷰 텍스처 ID를 넘길 때와 같은 방식입니다.
 
 ## 5. 설계 변경 기록
 
@@ -461,38 +578,52 @@ sequenceDiagram
 
 ## 6. 프로젝트 리뷰
 
-<!-- 작성 지침: 실제 파일 이름과 함께 쓴다. 못한 것을 숨기지 않는다. -->
 
 ### 6.1 현재 문제점
 
-M1에서 적은 `DX12Renderer.cpp` 크기 문제와 백버퍼 포맷 중복은 M2에서 고쳤습니다(5절). 지금 `DX12Renderer.cpp`는 387줄입니다.
+M1에서 적은 `DX12Renderer.cpp` 크기 문제와 백버퍼 포맷 중복은 M2에서 고쳤습니다(5절). 그런데 M6에서 드로우콜 세기가 들어가면서 `DX12Renderer.cpp`가 435줄로 다시 늘었습니다. `RenderScene` 안에 "그릴지 말지 거르기"가 일반 그리기와 하이라이트 두 곳에 똑같이 있어서, 이 부분을 함수로 빼면 줄어들 것 같습니다. M7에서 절두체 컬링이 들어가면 거르는 조건이 더 늘어나니 그때 같이 정리할 생각입니다.
 
-그런데 같은 종류의 문제가 다른 곳에 또 생겼습니다. 씬 뷰 포맷(`R8G8B8A8_UNORM`, `D32_FLOAT`)이 `Engine/Renderer/src/SceneViewTarget.cpp`와 `Engine/Renderer/src/ScenePipeline.cpp` 두 곳에 따로 적혀 있습니다. 둘 다 Renderer 안이라서 공통 헤더로 옮기면 바로 고칠 수 있습니다.
+씬 뷰 포맷(`R8G8B8A8_UNORM`, `D32_FLOAT`)이 `Engine/Renderer/src/SceneViewTarget.cpp`와 `Engine/Renderer/src/ScenePipeline.cpp` 두 곳에 따로 적혀 있는 문제는 아직 그대로입니다. M9에서 MSAA를 넣으면 샘플 수도 두 곳이 맞아야 하니, 그 전에 `DX12Common.h`로 옮겨야 합니다.
 
-M2에서 적은 `RenderScene`의 임시 도형 배치는 M3에서 씬 순회로 바꿨습니다.
+M5에서 적은 Inspector 문제(드래그마다 값을 바로 고쳐서 Command가 수십 개 생길 문제)는 M6에서 편집 시작 / 끝을 받는 방식으로 해결했습니다.
 
-`Editor/src/UI/Presenters/InspectorPresenter.cpp`가 오브젝트 값을 매 프레임 바로 고칩니다. 드래그하는 동안 프레임마다 값이 바뀌어서, 지금 구조 그대로 M6에서 Command를 만들면 드래그 한 번에 Command가 수십 개 생깁니다. M6에서 "편집 시작 / 끝"을 View에서 받아야 합니다.
+`Editor/src/UI/Views/EditorShellView.cpp`의 기본 레이아웃이 패널 이름을 문자열로 직접 씁니다. M6에서 Stats 패널을 추가할 때 실제로 이 파일을 고쳐야 했습니다(4.3절).
 
-`Editor/src/UI/Views/EditorShellView.cpp`의 기본 레이아웃이 패널 이름("Objects", "Console" 등)을 문자열로 직접 씁니다. 각 View의 `GetName()`과 같은 문자열이 두 곳에 있는 셈이라, 이름을 바꾸면 레이아웃이 조용히 깨집니다.
+`Editor/src/UI/Views/InspectorView.cpp`에서 편집 시작 / 끝을 판단하는 방법이 두 가지입니다. 드래그 칸은 `IsItemActivated` / `IsItemDeactivated`를 쓰고, 색 위젯은 지난 프레임의 `IsItemActive`와 비교합니다. 색 팝업 때문에 생긴 차이인데, 나중에 보면 왜 다른지 헷갈릴 것 같아서 주석을 달아 두었습니다. 모든 위젯을 두 번째 방식으로 통일하는 것도 생각해 봤지만, 이미 확인이 끝난 드래그 칸 코드를 바꾸는 위험이 더 크다고 봤습니다.
 
 ### 6.2 이슈
 
 - 픽킹은 오브젝트의 삼각형을 전부 검사합니다. 지금 도형은 삼각형이 많아야 1000개 정도라 문제가 없지만, 큰 메시를 불러오면 느려질 것입니다. (모델 임포트는 범위 밖)
 - 레이-삼각형 검사가 앞면 / 뒷면을 구분하지 않아서, 렌더링에서는 안 보이는 Plane의 뒷면(아래쪽)을 클릭해도 Plane이 선택됩니다.
 - F2 이름 바꾸기는 Shortcuts가 UI를 그린 뒤에 돌기 때문에 한 프레임 늦게 처리됩니다. 눈으로는 차이가 없어서 그대로 두었습니다.
-
+- Stats의 드로우콜 수는 한 프레임 전 값입니다. UI를 그린 뒤에 씬을 그리기 때문입니다.
+- Inspector에서 드래그하는 도중에 Ctrl+Z를 누르면, 되돌린 뒤 놓을 때 "드래그 전 값 → 지금 값" Command가 또 기록됩니다. 드래그하면서 단축키를 누르는 경우는 거의 없을 것 같아서 막지 않았습니다. 이 동작은 직접 확인해 보지는 않았고, 코드를 보고 추정한 것입니다.
+- Redo를 Ctrl+X로 정해서, 나중에 잘라내기 / 붙여넣기를 넣게 되면 키가 겹칩니다.
+- `RestoreObject`는 세대 값을 예전 값으로 되돌립니다. Undo / Redo가 순서대로만 실행된다는 가정에 기대고 있어서, 나중에 "특정 Command만 골라서 되돌리기" 같은 기능이 생기면 이 가정이 깨집니다.
 - 고해상도(DPI 배율) 모니터 대응을 하지 않았습니다. 배율이 100%가 아닌 화면에서는 글자가 흐리게 보일 수 있는데, 아직 확인하지 못했습니다.
 - `Log`는 여러 스레드에서 동시에 부르면 안전하지 않습니다. 지금은 스레드가 하나뿐이라 문제는 없습니다.
 - Console 필터는 대소문자를 구분합니다.
 
 ### 6.3 개선점
 
-- 씬 뷰 컬러 / 깊이 포맷 상수를 `DX12Common.h`로 옮겨서 한 곳에서만 정합니다. (몇 줄 정도)
-- 기본 레이아웃이 패널 이름 문자열 대신 등록된 패널의 `GetName()`을 쓰게 합니다. (반 시간 정도)
+- 씬 뷰 컬러 / 깊이 포맷 상수를 `DX12Common.h`로 옮겨서 한 곳에서만 정합니다. (몇 줄 정도, M9 전에)
+- 기본 레이아웃이 패널 이름 문자열 대신 등록된 패널의 `GetName()`을 쓰게 합니다. 예를 들어 `AddPanel`에 "기본 위치(왼쪽, 오른쪽, 아래, 가운데)"를 같이 넘기면 레이아웃 코드가 이름을 몰라도 됩니다. (반 시간 정도)
+- `DX12Renderer::RenderScene`의 "그릴지 거르기"를 함수 하나로 뺍니다. (M7 컬링과 같이)
 
 ### 6.4 향후 개선 방향
-<!-- 규모가 커지면 필요한 것. 예: 컴포넌트 시스템, 렌더러 내부 계층 분리, 부모 / 자식 계층, 직렬화, GPU 픽킹. 각각 왜 필요한지 -->
+
+- 렌더러 내부 패스 분리: M7~M10에서 깊이, 섀도우, SSAO, 스카이박스가 들어오면 `RenderScene` 한 함수로는 감당이 안 될 것 같습니다. 패스(그리기 단계)마다 클래스를 나누고 `DX12Renderer`는 순서만 정하는 식으로 바꿔야 할 것 같습니다. 다만 "렌더 그래프"처럼 자동으로 순서를 정하는 구조까지는 이 규모에서 필요 없다고 생각합니다.
+- 부모 / 자식 계층: 지금 Objects는 평면 목록입니다. 계층이 생기면 Transform이 부모 행렬을 알아야 하고, 삭제 Command가 자식까지 저장해야 합니다.
+- 저장 / 불러오기(직렬화): 씬을 파일로 남길 수 없어서 매번 예제 씬부터 시작합니다. `SceneObject`가 단순한 값 묶음이라 JSON 정도로 시작하면 될 것 같습니다.
+- 컴포넌트 시스템: 오브젝트 데이터가 Transform과 MeshRenderer 두 개뿐이라 지금은 필요 없습니다. 빛이나 카메라 같은 오브젝트 종류가 생기면 다시 생각해 볼 생각입니다.
+- GPU 픽킹: 삼각형이 많은 메시가 들어오면 CPU 삼각형 검사 대신 ID를 텍스처에 그려서 읽는 방식이 필요할 수 있습니다.
 
 ## 7. 마치며
 
-<!-- 작성 지침: 프로젝트를 하면서 구조에 대한 생각이 어떻게 바뀌었는지 5~8문장. 구체적인 경험을 근거로 쓴다. -->
+핵심 기능(F1~F5)을 끝낸 M6 시점에서 쓴 글입니다. 그래픽스 기술(M7~M10)을 끝내면 다시 고칠 생각입니다.
+
+처음에는 모듈을 나누고 의존 방향을 정하는 게 귀찮은 형식이라고 생각했습니다. 생각이 바뀐 건 M6에서 `SceneTests`를 만들 때였습니다. Core와 Scene만 링크했는데 아무것도 고치지 않고 바로 빌드됐고, 레이캐스트와 Undo를 창도 띄우지 않고 테스트할 수 있었습니다. 처음부터 Scene이 렌더러를 몰랐기 때문에 가능한 일이었습니다.
+
+반대로 "한 줄만 추가하면 된다"는 말은 생각보다 잘 지켜지지 않았습니다. 실린더는 정말 Core만 고쳤지만, Stats 패널은 레이아웃과 렌더러까지 손대야 했습니다. 구조를 설계할 때 확장이 쉬울 거라고 예상한 것과 실제로 해 보는 것은 다르다는 걸 알았습니다. 그래서 구조 검증 시나리오를 직접 해 보는 단계가 의미 있었다고 생각합니다.
+
+또 하나 배운 건 "포인터 대신 ID"의 이유입니다. M3에서는 규칙이라서 따랐는데, M6에서 삭제를 Undo하고 그 오브젝트의 이동까지 Undo해 보면서 이해가 됐습니다. Command가 포인터를 들고 있었다면 되살린 오브젝트는 다른 메모리에 있어서 이어서 되돌릴 수 없었을 것입니다.

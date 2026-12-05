@@ -18,68 +18,346 @@
 
 ## 1. 프로젝트 소개
 
-<!-- 작성 지침:
-- 무엇을 만들었는지, 왜 만들었는지(가벼운 자체 엔진 구조를 직접 설계해 보기)를 3~5문장으로.
-- 사용 기술(DX12, ImGui docking, C++20, CMake)을 한 줄로.
-- 실행 화면 설명(스크린샷은 사용자가 직접 넣으므로 "![실행 화면](images/editor.png)" 자리만 둔다).
--->
+LiteEngine은 DirectX 12로 만든 작은 에디터입니다. 큐브, 구, 평면, 실린더를 만들어서 배치하고, 클릭해서 고르고, 값을 바꾸고, 되돌릴 수 있습니다. 기능을 많이 넣는 것보다 엔진 구조를 직접 나눠 보는 것이 목표였습니다. 그래서 모듈 6개(Core, Scene, Platform, Renderer, Editor, App)를 나누고 "안쪽 모듈은 바깥 모듈을 모른다"는 규칙을 빌드가 막도록 만드는 데 시간을 많이 썼습니다.
+
+사용 기술: C++20, CMake, DirectX 12(d3dx12, HLSL SM 5.1), Dear ImGui docking 브랜치, Visual Studio 2026
+
+![실행 화면](images/editor.png)
+
+화면은 왼쪽 Objects(오브젝트 목록), 가운데 Scene(씬 뷰), 오른쪽 Inspector(선택한 오브젝트의 값), 아래 Console과 Stats로 나뉩니다.
 
 ## 2. 전체 동작 흐름
 
-<!-- 작성 지침:
-- docs/guide/01_Architecture.md 6절의 프레임 루프를 입문자 시선으로 풀어서 설명한다.
-- Mermaid sequenceDiagram 1개: EditorApp → Window → Input → Panel(View/Presenter) → Scene → IRenderer → ImGuiLayer.
-- "처음엔 순서를 신경 쓰지 않았다가 생긴 문제"가 실제로 있었다면 DebugLog 번호를 연결한다.
--->
+에디터는 `EditorApp::Run` 안에서 프레임마다 `Tick`을 한 번 부릅니다. 순서는 아래와 같습니다.
+
+1. Win32 메시지를 처리합니다. 키와 마우스 메시지는 `Window`가 `Input`에 넘기고, `Input`은 일단 쌓아 두기만 합니다.
+2. `Input::NewFrame`으로 쌓아 둔 입력을 이번 프레임 값으로 확정하고, `Timer`로 지난 프레임 시간(deltaTime)을 잽니다.
+3. UI를 그립니다. 각 패널의 View가 Presenter에 값을 물어보고, 사용자가 무언가를 누르면 Presenter에 알립니다.
+4. 단축키와 에디터 카메라를 처리합니다.
+5. 지울 표시가 된 오브젝트를 실제로 지웁니다(지연 삭제).
+6. 씬을 씬 뷰 텍스처에 그리고, 그 위에 UI를 백버퍼에 그린 뒤 화면에 내보냅니다.
+
+```mermaid
+sequenceDiagram
+    participant App as EditorApp
+    participant Win as Window
+    participant In as Input
+    participant UI as Panel (View / Presenter)
+    participant S as Scene
+    participant R as IRenderer
+    participant Im as ImGuiLayer
+
+    App->>Win: PollEvents()
+    Win->>In: OnKeyDown / OnMouseMove ... (쌓아 두기)
+    App->>In: NewFrame() 이번 프레임 값 확정
+    App->>Im: BeginFrame()
+    App->>UI: Draw() 패널 그리기, 사용자 조작 전달
+    App->>App: Shortcuts, EditorCamera Update
+    App->>S: FlushDestroyed()
+    App->>R: BeginFrame(), RenderScene()
+    App->>Im: Render()
+    App->>R: EndFrame() Present
+```
+
+순서에서 신경 쓴 곳은 두 군데입니다. 첫째, 삭제를 UI와 단축키 처리가 끝난 뒤(5번)에 몰아서 합니다. UI를 그리는 도중에 오브젝트가 사라지면, 같은 프레임에 그 오브젝트를 들고 있던 코드가 지워진 메모리를 볼 수 있기 때문입니다. 둘째, 입력은 메시지가 올 때 바로 쓰지 않고 2번에서 한 번에 확정합니다. 그래야 한 프레임 안에서 "이번 프레임에 눌렸다"가 어디서 물어보든 같은 값이 나옵니다.
 
 ## 3. 기능별 설명
-
-<!-- 각 기능은 아래 4개 소제목을 똑같이 쓴다. 기능이 완성(완료 기준 통과)된 뒤에 작성한다. -->
 
 ### 3.1 툴 UI
 
 #### 동작 방식
-<!-- 내부에서 어떻게 돌아가는지. 예: IPanel 목록, DockSpace, MVP로 나눈 이유 -->
+
+창 전체를 ImGui의 DockSpace(패널을 붙였다 뗐다 할 수 있는 영역)로 덮고, 그 위에 패널을 올립니다. 패널은 모두 `IPanel`(`GetName`, `Draw`)을 구현하고, `EditorShellView`가 목록으로 들고 있다가 열려 있는 것만 그립니다. 처음 실행할 때나 Window > Reset Layout을 눌렀을 때는 DockBuilder로 기본 배치를 만들고, 그 뒤 배치는 `imgui.ini`에 저장됩니다.
+
+패널마다 View와 Presenter를 나눴습니다(MVP). View는 ImGui로 그리기만 하고, 무엇을 보여 줄지와 클릭했을 때 할 일은 Presenter가 정합니다. 이렇게 나눈 이유는 Presenter에서 ImGui를 빼면 UI 없이도 로직을 확인할 수 있어서입니다. 실제로 `imgui.h`는 `Editor/UI/Views/`와 App에서만 include할 수 있고, `tools/check_includes.py`가 이것을 검사합니다.
+
+메뉴는 File(New Scene, Exit), Edit(Undo, Redo, Duplicate, Delete), Create(도형 표의 도형들, Empty), Window(패널 보이기 / 숨기기, Reset Layout)입니다. Create 메뉴는 Core의 도형 표를 읽어서 만들기 때문에, 도형을 추가해도 메뉴 코드는 바뀌지 않습니다. Edit 메뉴의 Undo는 "Undo Create Cube"처럼 무엇을 되돌리는지 보여 줍니다.
 
 #### 사용자 조작 흐름
-<!-- 번호 목록. "1. Window 메뉴를 엽니다 → 2. ..." -->
+
+1. 패널 제목 탭을 끌어서 다른 위치에 붙이거나 창 밖으로 떼어 냅니다.
+2. Window 메뉴에서 패널 이름을 눌러 숨기거나 다시 엽니다.
+3. 배치가 꼬이면 Window > Reset Layout을 누릅니다.
+4. Console에서 Info / Warn / Error 체크로 레벨을 거르거나, Filter 칸에 글자를 넣어 거릅니다. Clear로 비웁니다.
+5. Stats 탭에서 FPS, 오브젝트 수, 드로우콜 수를 봅니다.
 
 #### 주요 모듈
-<!-- 표: 클래스 | 모듈(계층) | 책임 한 줄 -->
+
+| 클래스 | 모듈(계층) | 책임 |
+|---|---|---|
+| `EditorShellView` | Editor/UI/Views | 메인 메뉴, DockSpace, 기본 레이아웃, 패널 목록 |
+| `EditorShellPresenter` | Editor/UI/Presenters | 메뉴 항목의 동작과 표시(단축키 글자, Undo 이름) |
+| `IPanel` | Editor/UI/Views | 도킹되는 패널 하나의 모양 |
+| `ConsolePresenter` / `ConsoleView` | Editor/UI | 로그를 모으고 걸러서 보여 줌 (`ILogSink`로 Log에 등록) |
+| `StatsPresenter` / `StatsView` | Editor/UI | FPS(0.5초 평균), 오브젝트 수, 드로우콜 수 |
+| `ImGuiLayer` | App | ImGui 초기화, Win32 / DX12 백엔드 연결 |
 
 #### 연동 구조
-<!-- 모듈끼리 어떻게 호출하는지 + Mermaid 다이어그램 1개 + "이 그림에서 볼 점" 2~3문장 -->
+
+```mermaid
+sequenceDiagram
+    participant Shell as EditorShellView
+    participant SP as EditorShellPresenter
+    participant H as CommandHistory
+    participant A as ObjectActions
+
+    Shell->>SP: GetUndoMenuText(), CanUndo()
+    SP->>H: GetUndoName()
+    H-->>SP: "Create Cube"
+    SP-->>Shell: "Undo Create Cube"
+    Note over Shell: 사용자가 메뉴를 누름
+    Shell->>SP: OnUndoClicked()
+    SP->>H: Undo()
+    Shell->>SP: OnCreatePrimitiveClicked(Cube)
+    SP->>A: CreatePrimitive(Cube)
+```
+
+이 그림에서 볼 점은 View가 `CommandHistory`나 `ObjectActions`를 직접 모른다는 것입니다. View는 Presenter가 준 글자를 그리고, 눌렸다는 사실만 Presenter에 알립니다. 메뉴의 단축키 글자도 Presenter가 `Shortcuts` 표에서 읽어 오기 때문에 실제 키와 메뉴 표시가 어긋나지 않습니다.
 
 ### 3.2 기본 메시 생성과 렌더링
 
 #### 동작 방식
+
+도형은 Core의 `Primitives`에서 CPU 정점 / 인덱스 데이터로 만듭니다. 도형 종류, 이름, 생성 함수를 표 한 줄씩으로 관리합니다. 시작할 때 `MeshLibrary`가 이 표를 돌면서 도형마다 메시를 한 번씩 만들고 `MeshId`를 붙입니다. 오브젝트는 메시를 복사하지 않고 `MeshId`만 들고 있습니다.
+
+렌더러는 처음 그리는 `MeshId`를 만나면 GPU 정점 / 인덱스 버퍼를 만들어 올리고(`MeshBufferCache`), 다음부터는 재사용합니다. 그래서 큐브를 10개 만들어도 GPU 버퍼는 큐브 하나 몫입니다.
+
+씬은 화면(백버퍼)에 바로 그리지 않고 씬 뷰용 텍스처에 먼저 그립니다. 그 텍스처를 Scene 패널이 `ImGui::Image`로 보여 줍니다. 패널 크기가 바뀌면 텍스처를 다시 만드는데, 이전 텍스처는 GPU가 아직 쓰고 있을 수 있어서 바로 지우지 않고 다 쓴 뒤에 지웁니다(DeferredRelease).
+
+셰이딩은 방향광 하나에 대한 Lambert(빛과 법선의 각도로 밝기를 정하는 방식)와 약한 ambient입니다. 선택된 오브젝트는 같은 메시를 와이어프레임 PSO로 한 번 더 그려서 주황색 선으로 표시합니다.
+
+도형을 만들 때 삼각형 감기 순서(시계 방향이 앞면)를 손으로 정해야 해서 실수하기 쉬웠습니다. 그래서 `tests/SceneTests.cpp`에 "모든 도형의 모든 삼각형이 바깥을 앞면으로 하는지" 검사를 넣었습니다. 도형 표 전체를 돌기 때문에 새 도형도 자동으로 검사됩니다.
+
 #### 사용자 조작 흐름
+
+1. Create 메뉴에서 Cube / Sphere / Plane / Cylinder 중 하나를 누릅니다.
+2. 원점에 도형이 생기고 바로 선택되어 주황색 선이 보입니다.
+3. Inspector에서 색을 바꾸면 씬 뷰에 바로 반영됩니다.
+4. Scene 패널 크기를 바꿔도 도형이 찌그러지지 않습니다(종횡비를 텍스처 크기로 다시 계산).
+
 #### 주요 모듈
+
+| 클래스 | 모듈(계층) | 책임 |
+|---|---|---|
+| `Primitives` (`GetPrimitiveTable`) | Core | 기본 도형 CPU 데이터와 도형 표 |
+| `MeshLibrary` | Scene | 메시 저장, `MeshId` 발급, 메시별 AABB |
+| `IRenderer` | Renderer (공개) | 에디터가 아는 렌더러의 모습. DX12 타입 없음 |
+| `DX12Renderer` | Renderer (내부) | 프레임 시작 / 끝, 씬 그리기 조율 |
+| `MeshBufferCache` | Renderer (내부) | `MeshId`별 GPU 버퍼 |
+| `ScenePipeline` | Renderer (내부) | 루트 시그니처, 셰이더, PSO 2개(Lit, Highlight) |
+| `SceneViewTarget` | Renderer (내부) | 씬 뷰 오프스크린 컬러 / 깊이 텍스처 |
+
 #### 연동 구조
+
+```mermaid
+sequenceDiagram
+    participant App as EditorApp
+    participant R as DX12Renderer
+    participant S as Scene
+    participant L as MeshLibrary
+    participant C as MeshBufferCache
+
+    App->>R: RenderScene(scene, meshes, camera, selected)
+    R->>R: Bind(Lit), 프레임 상수(viewProj, 빛)
+    loop 오브젝트마다 (비활성, Empty, 지울 표시는 건너뜀)
+        R->>S: FindObject(id)
+        R->>L: GetMesh(MeshId)
+        R->>C: GetOrCreate(MeshId) 처음이면 업로드
+        R->>R: 오브젝트 상수, DrawIndexed
+    end
+    R->>R: Bind(Highlight), 프레임 상수 다시 지정
+    R->>R: 선택된 오브젝트를 와이어프레임으로
+```
+
+이 그림에서 볼 점은 렌더러가 씬을 읽기만 한다는 것입니다(`const Scene&`). 그리고 PSO를 바꾸면서 루트 시그니처를 다시 지정할 때 프레임 상수도 다시 넣어야 합니다. 루트 시그니처를 다시 지정하면 이전에 넣은 루트 CBV 바인딩이 지워지기 때문입니다.
 
 ### 3.3 오브젝트 관리
 
 #### 동작 방식
+
+오브젝트는 `Scene` 안의 칸(slot) 배열에 들어 있고, 바깥에서는 `ObjectId`(칸 번호 + 세대 값)로만 가리킵니다. 오브젝트를 지우면 그 칸의 세대 값이 하나 올라갑니다. 그래서 지워진 오브젝트의 예전 ID로 찾으면, 그 칸을 새 오브젝트가 쓰고 있어도 세대 값이 달라서 `nullptr`이 나옵니다. 포인터를 오래 들고 있다가 지워진 메모리를 보는 실수를 막으려고 이렇게 했습니다.
+
+삭제는 바로 하지 않습니다. `DestroyObject`는 표시만 하고, 프레임 끝의 `FlushDestroyed`에서 실제로 지운 뒤 `ObjectDestroyed` 이벤트를 보냅니다. `Selection`과 Objects 목록은 이 이벤트를 받고 스스로 정리합니다.
+
+씬을 바꾸는 사용자 조작은 전부 Command로 만듭니다. Command는 "한 일(Execute)"과 "되돌리는 법(Undo)"을 한 객체에 담고, `CommandHistory`가 Undo 스택과 Redo 스택으로 관리합니다(최대 100개). 새 Command를 실행하면 Redo 스택을 비웁니다.
+
+| Command | Execute | Undo |
+|---|---|---|
+| `CreateObjectCommand` (생성, 복제 겸용) | 처음에는 새로 만들고, Redo 때는 처음과 같은 ID로 되살림 | 지움 |
+| `DeleteObjectCommand` | 값과 목록 위치를 저장하고 지움 | 같은 ID, 같은 목록 위치로 되살림 |
+| `RenameCommand` | 새 이름 | 이전 이름 |
+| `SetTransformCommand` | 새 트랜스폼 | 이전 트랜스폼 |
+| `SetColorCommand` | 새 색 | 이전 색 |
+| `SetActiveCommand` | 새 활성 여부 | 이전 활성 여부 |
+
+지침 표에는 `DuplicateObjectCommand`가 따로 있었습니다. 그런데 복제는 "원본 값을 복사해서 새로 만들기"라서 생성과 하는 일이 같았습니다. 그래서 `CreateObjectCommand`에 복사한 값을 넣고 이름만 "Duplicate"로 쓰게 했습니다. 반대로 `SetActiveCommand`는 지침에 없었지만 Inspector에 Active 체크가 있어서 추가했습니다.
+
+가장 고민한 것은 "같은 ID로 되살리기"였습니다. 처음에는 Undo로 되살릴 때 새 ID를 받아도 될 거라고 생각했습니다. 그런데 "삭제 → 이동 Undo"처럼 이어서 되돌리면, 이동 Command가 들고 있는 ID는 예전 ID라서 되살아난 오브젝트를 찾지 못합니다. 그래서 `Scene::RestoreObject`를 만들어 세대 값까지 예전 것으로 돌려서 되살립니다.
+
+Inspector 드래그는 프레임마다 값이 바뀝니다. 그대로 Command를 만들면 드래그 한 번에 Command가 수십 개 쌓입니다. 그래서 드래그하는 동안에는 값을 바로 바꿔서 보여 주기만 하고, 위젯을 놓을 때 "드래그 전 값 → 지금 값"으로 Command를 하나만 기록합니다. 색 고르기 팝업은 ImGui가 놓았다는 신호(`IsItemDeactivated`)를 주지 않아서, 색 위젯만 "지난 프레임에 잡고 있었는지"를 View가 직접 기억해서 판단합니다.
+
+예제 씬(Plane, Cube, Sphere)은 사용자 조작이 아니라서 Command를 거치지 않고 만듭니다. File > New Scene은 되돌릴 수 없는 동작으로 정하고, 실행하면 Undo 이력도 비웁니다.
+
 #### 사용자 조작 흐름
+
+1. Create 메뉴나 Objects 빈 곳 우클릭 메뉴로 오브젝트를 만듭니다.
+2. Objects에서 클릭으로 선택하고, Ctrl+클릭으로 여러 개를 고릅니다.
+3. Inspector에서 Position을 드래그해서 옮깁니다. Ctrl+Z 한 번이면 드래그 전으로 돌아갑니다.
+4. Ctrl+D로 복제하면 "Cube (1)"이 생기고 복제본이 선택됩니다.
+5. Delete로 지운 뒤 Ctrl+Z를 누르면 원래 목록 위치에 같은 값으로 돌아옵니다. Ctrl+X로 다시 지울 수 있습니다.
+6. F2 또는 더블클릭으로 이름을 바꿉니다. Enter나 다른 곳 클릭으로 확정하고, Esc로 취소합니다.
+
 #### 주요 모듈
+
+| 클래스 | 모듈(계층) | 책임 |
+|---|---|---|
+| `ObjectId` | Core | 칸 번호 + 세대 값 |
+| `EventBus` | Core | 이미 일어난 일(생성, 삭제, 변경, 선택 변경)을 알림 |
+| `Scene` | Scene | 오브젝트 저장, 지연 삭제, 같은 ID 복원, 레이캐스트 |
+| `Selection` | Editor/Services | 선택 목록. 지워진 ID는 스스로 뺌 |
+| `ObjectActions` | Editor/Services | 씬을 바꾸는 동작을 Command로 만들어 실행하는 유일한 곳 |
+| `CommandHistory` | Editor/Services | Undo / Redo 스택 |
+| `ObjectListPresenter` / `InspectorPresenter` | Editor/UI | 목록과 속성 편집 |
+
 #### 연동 구조
+
+```mermaid
+sequenceDiagram
+    participant A as ObjectActions
+    participant H as CommandHistory
+    participant D as DeleteObjectCommand
+    participant S as Scene
+    participant Sel as Selection
+
+    A->>H: Execute(DeleteObjectCommand)
+    H->>D: Execute()
+    D->>S: FindObject, GetOrderIndex (스냅샷 저장)
+    D->>S: DestroyObject(id) 표시만
+    Note over S: 프레임 끝 FlushDestroyed → ObjectDestroyed
+    S-->>Sel: ObjectDestroyed (선택에서 뺌)
+    Note over A: 사용자가 Ctrl+Z
+    H->>D: Undo()
+    D->>S: RestoreObject(같은 id, 스냅샷, 목록 위치)
+    S-->>Sel: ObjectCreated
+```
+
+이 그림에서 볼 점은 메뉴, 단축키, 우클릭, Inspector가 모두 `ObjectActions`를 거친다는 것입니다. M3에서는 `ObjectActions`가 Scene을 직접 고쳤는데, M6에서 이 클래스 안만 Command 실행으로 바꿨고 부르는 쪽은 그대로였습니다. 그리고 지운 오브젝트를 Undo할 때 같은 프레임 안이면(아직 `FlushDestroyed` 전) 지울 표시만 취소합니다.
 
 ### 3.4 픽킹
 
 #### 동작 방식
+
+씬 뷰를 클릭하면 마우스 위치를 카메라에서 나가는 레이(시작점과 방향을 가진 반직선)로 바꾸고, 레이가 처음 맞는 오브젝트를 고릅니다.
+
+1. `SceneView`가 이미지 왼쪽 위 기준 좌표를 `ScenePresenter`에 넘깁니다. 누른 곳과 뗀 곳이 4px 넘게 떨어져 있으면 드래그로 보고 무시합니다.
+2. `EditorCamera::ScreenPointToRay`가 좌표를 월드 레이로 바꿉니다.
+3. `Scene::Raycast`가 오브젝트마다 월드 AABB(축에 나란한 상자)로 먼저 거르고, 통과한 것만 삼각형 하나하나를 검사합니다(Möller–Trumbore 방식).
+4. 가장 가까운 것(t가 가장 작은 것)을 고릅니다. Ctrl을 누르고 있으면 선택에 더하거나 빼고, 빈 곳이면 선택을 비웁니다.
+
+삼각형 검사는 레이를 오브젝트 로컬 공간으로 바꿔서 합니다. 이때 방향을 정규화하지 않습니다. 그래야 로컬에서 구한 t가 월드 레이에서도 같은 점을 가리켜서, 스케일이 다른 오브젝트끼리 t를 그대로 비교할 수 있습니다. 이 부분은 코드에 넣기 전에 Python으로 무작위 레이 1000개를 넣어 먼저 확인했습니다.
+
 #### 사용자 조작 흐름
+
+1. 씬 뷰에서 오브젝트를 클릭하면 선택되고, Objects와 Inspector도 같이 바뀝니다.
+2. Ctrl+클릭으로 여러 개를 고르거나 하나를 뺍니다.
+3. 빈 곳(하늘)을 클릭하면 선택이 풀립니다.
+4. Alt+클릭이나 우클릭 드래그는 카메라 조작이라서 선택이 바뀌지 않습니다.
+
 #### 주요 모듈
+
+| 클래스 | 모듈(계층) | 책임 |
+|---|---|---|
+| `Ray`, `AABB`, `IntersectRayAABB`, `IntersectRayTriangle` | Core | 순수 기하 계산 |
+| `Scene::Raycast` | Scene | 오브젝트 순회, 로컬 변환, 가장 가까운 것 |
+| `EditorCamera::ScreenPointToRay` | Editor/Services | 화면 좌표 → 월드 레이 |
+| `ScenePresenter` | Editor/UI | 클릭 / 드래그 판정, 선택 변경 |
+| `SceneView` | Editor/UI/Views | 이미지 기준 좌표 전달 |
+
 #### 연동 구조
+
+자세한 시퀀스는 `04_ArchitectureReview.md` 3.3절에 있습니다. 여기서는 데이터가 어디서 어디로 가는지만 정리합니다.
+
+```mermaid
+flowchart LR
+    View["SceneView<br/>이미지 기준 x, y"] --> P["ScenePresenter<br/>클릭 판정"]
+    P --> Cam["EditorCamera<br/>ScreenPointToRay"]
+    Cam --> P
+    P --> S["Scene::Raycast<br/>AABB → 삼각형"]
+    S --> P
+    P --> Sel["Selection<br/>Select / Toggle / Clear"]
+```
+
+이 그림에서 볼 점은 View가 창이나 패널 위치를 모른다는 것입니다. 그래서 Scene 패널을 어디에 도킹해도 결과가 같습니다. 그리고 교차 계산은 Core에 있어서 `SceneTests`에서 DX12 없이 테스트할 수 있었습니다.
 
 ### 3.5 입력 처리
 
 #### 동작 방식
+
+입력은 세 단계로 나눴습니다. `Input`(Platform)은 상태만 저장하고, `Shortcuts`(Editor)는 키 조합을 동작으로 바꾸고, `EditorCamera`(Editor)는 마우스와 키로 카메라를 움직입니다.
+
+`Input`은 메시지가 올 때 값을 쌓아 두었다가 `NewFrame`에서 이번 프레임 값으로 확정합니다. 그래서 "이번 프레임에 눌림(IsPressed)"과 "누르고 있음(IsDown)"을 구분할 수 있습니다. 키를 꾹 눌렀을 때 오는 자동 반복 메시지는 눌림으로 치지 않고, 창이 포커스를 잃으면 모든 키를 뗀 상태로 만듭니다. Alt+Tab으로 나갔다 오면 키가 눌린 채로 남는 문제를 막으려고 넣었습니다.
+
+`Shortcuts`는 "동작 / 키 / Ctrl / Shift / 표시 글자" 표를 들고 있고, Ctrl과 Shift까지 정확히 같아야 실행합니다. 메뉴에 보이는 단축키 글자도 이 표에서 읽습니다. 그래서 Redo 키를 Ctrl+Y에서 Ctrl+X로 바꿀 때 표 한 줄만 고쳤고, 메뉴 표시도 같이 바뀌었습니다.
+
+입력 분배는 App이 정합니다. ImGui가 글자 입력을 받고 있으면(이름 칸 등) 단축키와 카메라 키보드 조작을 막습니다. 카메라 드래그는 마우스가 씬 뷰 이미지 위에 있을 때만 시작하고, 일단 시작하면 버튼을 뗄 때까지 패널 밖으로 나가도 계속됩니다.
+
+`EditorCamera`는 "피벗 + yaw / pitch + 거리"로 카메라를 들고 있습니다. 위치는 `피벗 - 앞방향 × 거리`로 계산합니다. 이동 속도에 deltaTime을 곱해서 프레임레이트와 상관없이 같은 속도로 움직입니다.
+
 #### 사용자 조작 흐름
+
+1. 씬 뷰에서 우클릭 드래그로 둘러보고, 누른 채 WASDQE로 날아다닙니다(Shift는 3배 빠르게).
+2. Alt+좌클릭 드래그로 피벗을 중심으로 돌고, 휠 클릭 드래그로 평행 이동, 휠로 줌합니다.
+3. 오브젝트를 고르고 F를 누르면 그 오브젝트가 화면에 들어오도록 카메라가 옮겨 갑니다.
+4. Inspector 이름 칸에 글자를 입력하는 동안 W나 Delete를 눌러도 카메라와 오브젝트는 그대로입니다.
+
 #### 주요 모듈
+
+| 클래스 | 모듈(계층) | 책임 |
+|---|---|---|
+| `Window` | Platform | Win32 메시지를 받아 `Input`에 넘김 |
+| `Input` | Platform | 키 / 마우스 상태, 프레임 단위 눌림 / 뗌 |
+| `Timer` | Platform | deltaTime (최대 0.1초로 자름) |
+| `Shortcuts` | Editor/Services | 단축키 표, 표시 글자 |
+| `EditorCamera` | Editor/Services | 카메라 조작, 포커스, 화면 → 레이 |
+| `EditorApp` | App | 입력 분배(글자 입력 중, 씬 뷰 hover) |
+
 #### 연동 구조
+
+```mermaid
+sequenceDiagram
+    participant Win as Window
+    participant In as Input
+    participant App as EditorApp
+    participant Sh as Shortcuts
+    participant Cam as EditorCamera
+
+    Win->>In: OnKeyDown(Z) 쌓아 두기
+    App->>In: NewFrame() 확정
+    App->>App: keyboardBlocked = 글자 입력 중?
+    App->>Sh: Update(input, keyboardBlocked)
+    Sh->>In: IsPressed(Z), IsDown(Ctrl)
+    Note over Sh: 표에서 Ctrl+Z → Undo
+    App->>Cam: Update(input, dt, 씬 뷰 hover, keyboardBlocked)
+```
+
+이 그림에서 볼 점은 `Shortcuts`와 `EditorCamera`가 서로를 모르고, `Input`을 읽기만 한다는 것입니다. 입력을 누구에게 줄지는 App이 정해서 값으로 넘겨 줍니다.
 
 ## 4. 단축키와 조작법 정리
 
-<!-- Shortcuts와 에디터 카메라 조작을 표로. 실제 구현된 것만. -->
 | 분류 | 조작 | 동작 |
 |---|---|---|
+| 편집 | Ctrl+Z | 되돌리기 (Undo) |
+| 편집 | Ctrl+X | 다시 하기 (Redo) |
+| 편집 | Ctrl+D | 선택한 오브젝트 복제 |
+| 편집 | Delete | 선택한 오브젝트 삭제 |
+| 편집 | F2 / 더블클릭 | 이름 바꾸기 (Enter, 다른 곳 클릭: 확정 / Esc: 취소) |
+| 파일 | Ctrl+N | 새 씬 (Undo 이력도 비움) |
+| 선택 | 클릭 / Ctrl+클릭 | 선택 / 추가 선택, 빼기 (Objects, 씬 뷰 둘 다) |
+| 카메라 | 우클릭 드래그 | 둘러보기 |
+| 카메라 | 우클릭 + WASDQE | 비행 이동 (Shift: 빠르게) |
+| 카메라 | Alt + 좌클릭 드래그 | 피벗 기준 궤도 회전 |
+| 카메라 | 휠 클릭 드래그 | 평행 이동 |
+| 카메라 | 휠 | 줌 |
+| 카메라 | F | 선택한 오브젝트로 포커스 |
+
+Redo는 보통 Ctrl+Y지만, 이 프로젝트에서는 직접 쓰기 편한 Ctrl+X로 정했습니다. 그래서 Ctrl+X는 잘라내기가 아닙니다.

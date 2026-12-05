@@ -15,11 +15,11 @@
 
 | 기능 | 상태 | 완료 기준 달성 | 관련 마일스톤 | 비고 |
 |---|---|---|---|---|
-| F1. 툴 UI | 진행 중 | 5/5 | M1, M3 | 완료 기준 5개는 M1에서 모두 통과했습니다. M3에서 Objects / Inspector와 Create 메뉴를 채웠습니다. Edit 메뉴의 Undo / Redo / Duplicate가 M6에 남아 있어서 "진행 중"으로 두었습니다. 관련 기록: #1, #2 |
+| F1. 툴 UI | 완료 | 5/5 | M1, M3, M6 | 완료 기준 5개는 M1에서 모두 통과했습니다. M3에서 Objects / Inspector와 Create 메뉴를 채웠고, M6에서 Edit 메뉴의 Undo / Redo / Duplicate와 Stats 패널을 넣었습니다. 관련 기록: #1, #2 |
 | F2. 기본 메시 생성과 렌더링 | 완료 | 5/5 | M2, M5 | 마지막 기준(같은 도형 여러 개 = GPU 버퍼 1개)은 M3에서, 명세의 선택 하이라이트(와이어프레임)는 M5에서 끝냈습니다. |
-| F3. 오브젝트 관리 | 진행 중 | 1/5 | M3, M6 | "삭제된 ID로 조회하면 nullptr"만 통과했습니다. 메뉴와 우클릭으로 생성 / 삭제는 되지만 복제와 단축키가 없어서 첫 기준은 아직입니다. Undo 관련 기준은 M6에서 합니다. |
+| F3. 오브젝트 관리 | 완료 | 5/5 | M3, M6 | 권장 기준인 Command 단위 테스트는 `tests/CommandTests.cpp`로 했습니다. 지침 표의 DuplicateObjectCommand는 CreateObjectCommand로 합쳤고, SetActiveCommand를 더했습니다. |
 | F4. 픽킹 | 완료 | 5/5 | M5 | |
-| F5. 입력 처리 | 완료 | 4/4 | M4 | 단축키 표에 Ctrl+Z / Y / D는 M6에서 추가합니다. F 포커스 거리는 M5에서 월드 AABB 크기로 바꿨습니다. |
+| F5. 입력 처리 | 완료 | 4/4 | M4, M6 | M6에서 단축키 표에 Undo / Redo / Duplicate를 넣었습니다. Redo는 Ctrl+Y로 넣었다가 사용해 본 뒤 Ctrl+X로 바꿨습니다. F 포커스 거리는 M5에서 월드 AABB 크기로 바꿨습니다. |
 | F6. 그래픽스 기술 | 대기 | 0/6 | M7 ~ M10 | M2가 끝난 뒤 요청으로 추가된 기능입니다. |
 
 ## 2. 계획 대비 실제 일정
@@ -45,7 +45,7 @@
 | M8 스카이박스 + 섀도우맵 | 3 | | | | | | |
 | M9 SSAO + MSAA | 3 | | | | | | |
 | M10 노멀맵 + PBR | 4 | | | | | | |
-| 합계 | 22 | | | | | | |
+| 합계 | 35 | | | | | | |
 
 ## 3. 일정이 달라진 이유 정리
 
@@ -88,3 +88,8 @@
 - 한 일: Core에 Ray, AABB, 레이-AABB(slab), 레이-삼각형(Möller–Trumbore) 교차를 만들고 Scene::Raycast를 만들었습니다. 씬 뷰 클릭을 레이로 바꿔서 선택하고, 선택된 오브젝트를 와이어프레임으로 한 번 더 그려서 표시했습니다. F4 완료 기준 5개를 모두 확인했습니다.
 - 막힌 일: 교차 공식은 C++에 넣기 전에 Python으로 무작위 검증을 먼저 했습니다. 특히 "레이를 로컬 공간으로 바꿀 때 방향을 정규화하지 않으면 t가 월드와 같다"는 것을 1000개로 확인하고 나서 썼습니다. 하이라이트 PSO로 바꿀 때 루트 시그니처를 다시 지정하면 루트 CBV가 지워진다는 점을 미리 알고 있어서 상수를 다시 넣었습니다.
 - 다음에 할 일: Command / CommandHistory, Duplicate, 구조 검증 시나리오 (M6)
+
+### M6 Undo + 정리
+- 한 일: ICommand와 CommandHistory를 만들고, 생성 / 삭제 / 이름 / 트랜스폼 / 색 / 활성 Command를 넣었습니다. Scene에 같은 ID로 되살리는 RestoreObject를 만들고, ObjectActions 안을 Command 실행으로 바꿨습니다. Inspector는 편집 시작 / 끝을 받아서 드래그 한 번이 Undo 한 번이 되게 했습니다. Duplicate와 Ctrl+Z / Ctrl+X / Ctrl+D를 넣었습니다. 구조 검증 시나리오 3개(실린더, Stats 패널, Core + Scene 콘솔 테스트)를 실제로 해 보고 결과를 리뷰 문서 4.3절에 적었습니다. 테스트 실행 파일은 SceneTests(확인 34개)와 CommandTests(확인 32개)이고 모두 통과했습니다. Debug / Release 둘 다 경고 0개로 빌드했고, 종료할 때 D3D12 누수 보고가 없는 것을 확인했습니다.
+- 막힌 일: 처음에는 색 고르기 팝업을 껐습니다. 팝업 안에서는 위젯을 "놓았다"는 신호를 받을 수 없다고 생각했기 때문입니다. 팝업을 다시 켜 달라는 요청을 받고 ImGui 소스(`ColorEdit4` 끝부분)를 읽어 보니, 팝업 안에서도 `IsItemActive`는 맞게 나오고 `IsItemDeactivated`만 오지 않았습니다. 그래서 색 위젯만 "지난 프레임에 잡고 있었는지"를 직접 비교하는 방식으로 팝업을 되살렸습니다. Active 체크를 바꿨을 때 Objects 목록의 흐린 글씨가 갱신되지 않는 것도 이번에 발견해서, Scene::SetObjectActive가 ObjectChanged를 보내게 고쳤습니다.
+- 다음에 할 일: Render Settings 패널, 깊이맵 보기, 절두체 컬링, GPU 인스턴싱 (M7)
