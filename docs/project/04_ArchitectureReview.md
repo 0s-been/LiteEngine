@@ -46,13 +46,13 @@ flowchart TB
 
 이 그림에서 볼 점은 화살표가 전부 바깥에서 안쪽(Core 방향)으로만 간다는 것입니다. Core와 Scene에서 나가는 화살표에는 외부 라이브러리가 없습니다. 그리고 DX12 라이브러리는 PRIVATE으로 연결해서, Renderer를 쓰는 Editor에는 d3dx12 include 경로가 넘어가지 않습니다.
 
-| 모듈 | 하는 일 | 현재 상태 (M1) |
+| 모듈 | 하는 일 | 현재 상태 (M2) |
 |---|---|---|
-| Core | 수학, 로그, 이벤트, ID, 기하 같은 순수 계산 | `Log`, `ILogSink`, `LE_ASSERT` |
-| Scene | 오브젝트, 트랜스폼, 메시 저장소, 레이캐스트 | 자리표시 파일만 있음 |
+| Core | 수학, 로그, 이벤트, ID, 기하 같은 순수 계산 | `Log`, `ILogSink`, `LE_ASSERT`, `Math`, `Geometry`, `Primitives` |
+| Scene | 오브젝트, 트랜스폼, 메시 저장소, 레이캐스트 | `MeshLibrary`, `MeshId` |
 | Platform | Win32 창과 입력을 감쌈 | `Window`, `Input`, `KeyCode` |
-| Renderer | DX12를 `IRenderer` 뒤에 감춤 | `IRenderer`, `DX12Renderer`와 내부 클래스 3개 |
-| Editor | 선택, Undo, 카메라 같은 에디터 기능과 화면(MVP) | UI 셸, Console(MVP), 빈 패널 3개 |
+| Renderer | DX12를 `IRenderer` 뒤에 감춤 | `IRenderer`, `Camera`, `DX12Renderer`와 내부 클래스 10개 |
+| Editor | 선택, Undo, 카메라 같은 에디터 기능과 화면(MVP) | UI 셸, Console(MVP), Scene 패널, 빈 패널 2개 |
 | App | 모든 객체를 만들고 연결하고, 메인 루프를 돌림 | `EditorApp`, `ImGuiLayer` |
 
 ### "안쪽은 바깥을 모른다"를 지키는 방법
@@ -74,57 +74,107 @@ RHI 같은 별도 그래픽스 추상 계층은 만들지 않았습니다. 쓰�
 ## 2. 모듈별 클래스 구조 (UML)
 
 ### 2.1 Core / Scene
-### 2.2 Platform / Renderer
 
 ```mermaid
 classDiagram
-    class Window {
-        +Create(title, width, height) bool
-        +PollEvents() bool
-        +SetMessageHook(hook)
-        +GetNativeHandle() void*
-        +ConsumeResized() bool
+    class Vec3 {
+        +x, y, z
     }
-    class Input {
-        +IsDown(KeyCode) bool
-        +OnKeyDown(KeyCode)
-        +OnFocusLost()
+    class Mat4 {
+        +LookAtLH() Mat4
+        +PerspectiveFovLH() Mat4
+        +Transpose() Mat4
+        +Inverse() Mat4
     }
+    class Vertex {
+        +position: Vec3
+        +normal: Vec3
+    }
+    class MeshData {
+        +vertices: vector~Vertex~
+        +indices: vector~uint32~
+    }
+    class PrimitiveInfo {
+        +type: PrimitiveType
+        +name: const char*
+        +create() MeshData
+    }
+    class MeshLibrary {
+        +CreatePrimitiveMeshes()
+        +GetMesh(MeshId) MeshData*
+        +GetPrimitiveMesh(PrimitiveType) MeshId
+    }
+    class MeshId {
+        +value: uint32
+    }
+    MeshData *-- Vertex
+    Vertex --> Vec3
+    PrimitiveInfo ..> MeshData : 만든다
+    MeshLibrary ..> PrimitiveInfo : 표를 읽는다
+    MeshLibrary *-- MeshData
+    MeshLibrary ..> MeshId : 돌려준다
+```
+
+이 그림에서 볼 점은 `PrimitiveInfo` 표입니다. 도형마다 이름과 생성 함수를 한 줄씩 적어 두고, `MeshLibrary`는 이 표를 돌면서 도형을 만듭니다. 그래서 새 도형을 추가할 때 기존 코드는 표에 한 줄만 늘어납니다. M3의 Create 메뉴도 이 표를 읽을 예정입니다.
+
+`Vec3`, `Mat4`는 DirectXMath를 감싼 단순한 구조체입니다. 처음에는 `XMFLOAT3`, `XMMATRIX`를 그대로 쓰려고 했는데, 그러면 Scene과 Renderer의 공개 헤더까지 DirectXMath를 include 해야 했습니다. DirectXMath는 `Math.cpp` 안에서만 씁니다.
+### 2.2 Platform / Renderer
+
+Platform은 M1과 같아서 Renderer만 그렸습니다. (Platform: `Window`가 Win32 메시지를 받아 `Input`에 전달합니다.)
+
+```mermaid
+classDiagram
     class IRenderer {
         <<interface>>
         +BeginFrame()
+        +RenderScene(meshes, camera)
+        +ResizeSceneView(w, h)
+        +GetSceneViewTextureId() uint64
         +EndFrame()
     }
-    class DX12Renderer {
-        +Init(windowHandle, width, height) bool
-        +ResizeSwapChain(width, height)
+    class DX12Renderer
+    class DX12Device {
+        +Signal() uint64
         +WaitIdle()
-        +AllocateSrv(cpu, gpu) bool
-        +FreeSrv(cpu)
     }
-    class DX12Objects {
-        device, swapChain, commandList, fence
+    class SwapChain
+    class CommandContext {
+        +Begin(frameIndex)
+        +Submit()
     }
-    class DescriptorAllocator {
-        +Allocate(index) bool
-        +Free(index)
+    class SceneViewTarget {
+        +Resize(w, h) bool
+        +BeginRender()
+        +EndRender()
     }
-    class DeferredReleaseQueue {
-        +ReleaseResource(resource, fenceValue)
-        +ReleaseSrv(index, fenceValue)
-        +Process(completedFenceValue)
+    class ScenePipeline {
+        +Bind()
     }
-    Window --> Input : 입력 메시지 전달
+    class MeshBufferCache {
+        +GetOrCreate(MeshId) MeshGpuBuffers*
+    }
+    class GpuResource {
+        +Transition(newState)
+    }
+    class DeferredReleaseQueue
     IRenderer <|.. DX12Renderer
-    DX12Renderer *-- DX12Objects
-    DX12Objects *-- DescriptorAllocator
-    DX12Objects *-- DeferredReleaseQueue
-    DeferredReleaseQueue --> DescriptorAllocator : 다 쓴 SRV 반환
+    DX12Renderer *-- DX12Device
+    DX12Renderer *-- SwapChain
+    DX12Renderer *-- CommandContext
+    DX12Renderer *-- SceneViewTarget
+    DX12Renderer *-- ScenePipeline
+    DX12Renderer *-- MeshBufferCache
+    SceneViewTarget --> DeferredReleaseQueue : 리사이즈 시 이전 텍스처
+    MeshBufferCache --> DeferredReleaseQueue : 업로드 버퍼
+    SceneViewTarget *-- GpuResource
 ```
 
-이 그림에서 볼 점은 `DX12Objects`입니다. DX12 타입 멤버를 전부 이 구조체(src/ 안에 있음)로 옮기고, `DX12Renderer`는 이걸 `unique_ptr` 하나로만 들고 있습니다. 그래서 `DX12Renderer.h`에는 `d3d12.h`가 없고 전방 선언만 있습니다. 처음에는 DX12Renderer.h에 `ComPtr<ID3D12Device>` 같은 멤버를 그냥 두려고 했는데, 그러면 이 헤더를 include 하는 App까지 wrl과 d3d12.h를 끌고 와야 해서 이렇게 바꿨습니다.
+클래스가 10개를 넘어서 `DescriptorAllocator`, `FrameConstants`는 그림에서 뺐습니다.
 
-`IRenderer`에는 아직 `BeginFrame`, `EndFrame`만 있습니다. 스왑체인 크기 변경(`ResizeSwapChain`)은 App만 하는 일이라서 Editor가 보는 인터페이스에 넣지 않았습니다.
+이 그림에서 볼 점은 `DX12Renderer`가 직접 하는 일이 거의 없다는 것입니다. M1에서는 한 파일(462줄)에 다 있었는데, 바뀌는 이유별로 나눴습니다. 스왑체인은 창 크기 때문에, `SceneViewTarget`은 패널 크기 때문에, `ScenePipeline`은 셰이더 때문에 바뀝니다. `DX12Renderer`는 이것들을 프레임 순서대로 부르기만 합니다.
+
+`GpuResource`는 리소스와 현재 상태를 같이 들고 있어서, 상태 전환을 `Transition()` 하나로만 합니다. 씬 뷰 텍스처는 매 프레임 SRV → RT → SRV로 바뀌는데, 상태를 직접 기억하는 대신 이 클래스에 맡겼습니다.
+
 ### 2.3 Editor Services
 ### 2.4 Editor UI (MVP)
 
@@ -183,24 +233,26 @@ sequenceDiagram
     participant Win as Window
     participant UI as ImGuiLayer
     participant Shell as EditorShellView
-    participant CV as ConsoleView
-    participant CP as ConsolePresenter
+    participant SP as ScenePresenter
     participant R as DX12Renderer
 
     App->>Win: PollEvents()
-    Note over Win: 메시지 → ImGui 훅 → Input
-    App->>Win: ConsumeResized()
-    App->>R: ResizeSwapChain() (크기가 바뀐 경우만)
+    App->>R: ResizeSwapChain() (창 크기가 바뀐 경우만)
+    App->>SP: SetTextureId(R.GetSceneViewTextureId())
     App->>UI: BeginFrame()
     App->>Shell: Draw()
-    Shell->>CV: Draw(&open)
-    CV->>CP: GetVisibleLines()
-    App->>R: BeginFrame() 백버퍼 지우기, 힙 설정
-    App->>UI: Render() UI를 커맨드 리스트에 기록
+    Note over Shell: SceneView가 패널 크기를 SP.OnViewportResized()로 알림
+    App->>R: ResizeSceneView(SP의 패널 크기)
+    App->>R: BeginFrame() 백버퍼 지우기, 상수 버퍼 영역 초기화
+    App->>R: RenderScene() 씬 뷰 텍스처에 도형 그리기
+    App->>UI: Render() UI(씬 뷰 텍스처 포함)를 백버퍼에
     App->>R: EndFrame() 제출, Present, 펜스
 ```
 
-이 그림에서 볼 점은 UI를 "그리는 것"(`Shell.Draw`)과 GPU에 "기록하는 것"(`UI.Render`)이 떨어져 있다는 것입니다. ImGui는 Draw 단계에서 그릴 목록만 만들고, 실제 기록은 렌더러가 커맨드 리스트를 연 뒤에 합니다. 그래서 `ImGuiLayer::Render`는 반드시 `BeginFrame`과 `EndFrame` 사이에 있어야 합니다.
+이 그림에서 볼 점은 App이 `ScenePresenter`와 렌더러 사이에서 값(텍스처 ID, 패널 크기)을 옮겨 준다는 것입니다. 의존성 표에서 Editor는 Renderer의 `Camera`만 알 수 있어서, `ScenePresenter`가 `IRenderer`를 직접 부를 수 없습니다. 처음에는 이게 번거롭다고 생각했는데, 덕분에 `ScenePresenter`는 렌더러 없이도 테스트할 수 있습니다.
+
+패널 크기가 바뀐 프레임에는 ImGui가 이미 이전 텍스처로 그리도록 기록한 뒤에 새 텍스처를 만듭니다. 그래서 이전 텍스처와 SRV 슬롯은 바로 지우지 않고 DeferredRelease로 넘깁니다.
+
 ### 3.2 메뉴로 큐브 만들기
 ### 3.3 씬 뷰 클릭으로 선택하기 (픽킹)
 ### 3.4 삭제 후 Undo
@@ -222,7 +274,10 @@ sequenceDiagram
 
 ## 5. 설계 변경 기록
 
-<!-- 작성 지침: 구조를 바꾼 경우만 쓴다. 형식: 날짜 | 이전 방식 | 바꾼 방식 | 바꾼 이유 | 관련 DebugLog -->
+| 날짜 | 이전 방식 | 바꾼 방식 | 바꾼 이유 | 관련 DebugLog |
+|---|---|---|---|---|
+| (M2 시작) | `DX12Renderer.cpp` 한 파일(462줄)에 DX12 객체를 `DX12Objects` 구조체 하나로 모아 둠 | `DX12Device`, `SwapChain`, `CommandContext`, `GpuResource` 등으로 나누고 `DX12Renderer`는 조율만 함 | 메시와 오프스크린 타깃이 들어오면 1000줄 가까이 될 것 같았습니다. 바뀌는 이유가 다른 코드를 나눴습니다 | - |
+| (M2 시작) | 백버퍼 포맷을 `ImGuiLayer.cpp`에도 따로 적음 | `DX12Renderer::GetBackBufferFormat()`으로 받음 | 한쪽만 바꾸면 어긋나는 문제 (M1 리뷰 6.1) | - |
 
 ## 6. 프로젝트 리뷰
 
@@ -230,9 +285,11 @@ sequenceDiagram
 
 ### 6.1 현재 문제점
 
-`Engine/Renderer/src/DX12Renderer.cpp`가 M1에서 이미 462줄입니다. 지침의 기준(400줄)을 넘었습니다. 초기화, 프레임 동기화, 리사이즈, InfoQueue 메시지 옮기기, ImGui용 SRV 할당까지 한 파일에 있습니다. M2에서 메시와 오프스크린 타깃이 들어오면 더 커질 것이라 나눌 필요가 있습니다.
+M1에서 적은 `DX12Renderer.cpp` 크기 문제와 백버퍼 포맷 중복은 M2에서 고쳤습니다(5절). 지금 `DX12Renderer.cpp`는 387줄입니다.
 
-백버퍼 포맷(`R8G8B8A8_UNORM`)이 `Engine/Renderer/src/DX12Common.h`와 `App/ImGuiLayer.cpp` 두 곳에 따로 적혀 있습니다. 한쪽만 바꾸면 ImGui가 잘못된 포맷으로 PSO를 만듭니다. App에서 Renderer의 비공개 상수를 볼 수 없어서 이렇게 했는데, 좋은 방법은 아닙니다.
+그런데 같은 종류의 문제가 다른 곳에 또 생겼습니다. 씬 뷰 포맷(`R8G8B8A8_UNORM`, `D32_FLOAT`)이 `Engine/Renderer/src/SceneViewTarget.cpp`와 `Engine/Renderer/src/ScenePipeline.cpp` 두 곳에 따로 적혀 있습니다. 둘 다 Renderer 안이라서 공통 헤더로 옮기면 바로 고칠 수 있습니다.
+
+`Engine/Renderer/src/DX12Renderer.cpp`의 `RenderScene`에 도형 3개의 위치와 색이 직접 적혀 있습니다. M3에서 Scene이 생기기 전까지 쓰는 임시 코드입니다(`TODO(M3)`).
 
 `Editor/src/UI/Views/EditorShellView.cpp`의 기본 레이아웃이 패널 이름("Objects", "Console" 등)을 문자열로 직접 씁니다. 각 View의 `GetName()`과 같은 문자열이 두 곳에 있는 셈이라, 이름을 바꾸면 레이아웃이 조용히 깨집니다.
 
@@ -244,8 +301,8 @@ sequenceDiagram
 
 ### 6.3 개선점
 
-- `DX12Renderer.cpp`에서 디바이스 / 스왑체인 생성과 프레임 동기화를 별도 클래스로 나눕니다. M2 작업을 시작할 때 같이 하는 게 좋겠습니다. (반나절 정도 예상)
-- `DX12Renderer`가 백버퍼 포맷을 알려 주는 함수를 두고, `ImGuiLayer`는 그 값을 쓰게 바꿉니다. (몇 줄 정도)
+- 씬 뷰 컬러 / 깊이 포맷 상수를 `DX12Common.h`로 옮겨서 한 곳에서만 정합니다. (몇 줄 정도)
+- 기본 레이아웃이 패널 이름 문자열 대신 등록된 패널의 `GetName()`을 쓰게 합니다. (반 시간 정도)
 
 ### 6.4 향후 개선 방향
 <!-- 규모가 커지면 필요한 것. 예: 컴포넌트 시스템, 렌더러 내부 계층 분리, 부모 / 자식 계층, 직렬화, GPU 픽킹. 각각 왜 필요한지 -->
