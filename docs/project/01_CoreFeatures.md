@@ -345,7 +345,7 @@ sequenceDiagram
 
 ### 3.6 그래픽스 기술
 
-M6까지 만든 핵심 기능 위에 그래픽스 기술을 하나씩 얹고 있습니다. 기술마다 켜고 끄면서 차이를 볼 수 있게 하는 것이 목표입니다. M7까지 Render Settings 패널, 절두체 컬링, GPU 인스턴싱, 깊이맵 보기를 넣었습니다. 섀도우맵과 스카이박스(M8), SSAO와 MSAA(M9), 노멀맵과 PBR(M10)은 해당 마일스톤에서 이 절에 더할 예정입니다.
+M6까지 만든 핵심 기능 위에 그래픽스 기술을 하나씩 얹고 있습니다. 기술마다 켜고 끄면서 차이를 볼 수 있게 하는 것이 목표입니다. M8까지 Render Settings 패널, 절두체 컬링, GPU 인스턴싱, 깊이맵 보기, 큐브맵 스카이박스, 섀도우맵을 넣었습니다. SSAO와 MSAA(M9), 노멀맵과 PBR(M10)은 해당 마일스톤에서 이 절에 더할 예정입니다.
 
 #### 동작 방식
 
@@ -357,6 +357,12 @@ GPU 인스턴싱은 같은 메시를 쓰는 오브젝트들을 한 번에 그리
 
 깊이맵 보기는 씬을 그린 뒤 깊이 텍스처를 셰이더에서 읽어서, 카메라로부터의 거리로 바꾼 흑백 화면을 그립니다. 원근 투영의 깊이 값은 가까운 곳에 몰려 있어서 그대로 보여 주면 거의 흰색만 보입니다. 그래서 투영 식을 거꾸로 풀어 거리로 되돌린 뒤 0~30 거리를 검정~흰색으로 나눴습니다.
 
+스카이박스는 카메라를 둘러싼 큐브를 그리고, 큐브 위 점의 방향으로 큐브맵(면 6개짜리 텍스처)을 읽는 방법입니다. 뷰 행렬에서 이동을 빼서 카메라가 움직여도 하늘이 따라오게 했습니다. 깊이를 항상 1(가장 먼 곳)로 만들어서 오브젝트를 다 그린 뒤 빈 곳에만 하늘이 그려집니다. 하늘 이미지 파일이 없어서 큐브맵 6면은 코드로 만듭니다.
+
+섀도우맵은 두 번 그려서 만듭니다. 먼저 빛 위치에서 씬을 보고 깊이만 텍스처(2048x2048)에 그립니다. 그다음 보통 화면을 그릴 때 픽셀마다 "빛에서 이 점까지의 깊이"와 섀도우맵에 저장된 깊이를 비교합니다. 내 깊이가 더 크면 빛과 나 사이에 다른 물체가 있다는 뜻이라 그림자입니다. 방향광은 빛이 평행하게 오기 때문에 직교 투영을 쓰고, 범위는 씬 전체 상자를 감싸는 구에 맞췄습니다. 화면 밖 오브젝트도 화면 안에 그림자를 드리울 수 있어서 섀도우 패스는 카메라 컬링을 하지 않습니다. 그림자 안에서는 직접 빛(diffuse)만 줄이고 ambient는 남겨서 완전히 검게 되지 않게 했습니다.
+
+그림자에는 조절할 값이 두 개 있습니다. Depth Bias는 비교하기 전에 내 깊이에서 빼는 작은 값입니다. 0이면 면이 자기 자신에게 가려져서 줄무늬(shadow acne)가 생기고, 너무 크면 그림자가 물체에서 떨어져 보입니다(peter-panning). Soft Shadows(PCF 3x3)는 주변 텍셀 9개를 비교해서 평균을 내는 방법으로, 그림자 경계의 계단을 부드럽게 만듭니다. 빛 방향은 Yaw(수평 방향)와 Pitch(높이)로 바꿀 수 있습니다. Debug View > Shadow Map을 고르면 빛에서 본 깊이를 씬 뷰 가운데 정사각형에 보여 줍니다.
+
 #### 사용자 조작 흐름
 
 1. 아래쪽 Render Settings 탭을 엽니다. (안 보이면 Window > Reset Layout)
@@ -364,7 +370,9 @@ GPU 인스턴싱은 같은 메시를 쓰는 오브젝트들을 한 번에 그리
 3. GPU Instancing을 껐다 켜면서 Draw calls 숫자를 봅니다. 화면은 같아야 합니다.
 4. 카메라를 돌리거나 Far Plane을 줄이면서 culled 숫자가 바뀌는 것을 봅니다.
 5. Debug View를 Depth로 바꾸면 깊이 화면이 나옵니다.
-6. Reset to Default로 처음 설정으로 돌아갑니다. 설정은 껐다 켜도 남아 있습니다.
+6. Light의 Yaw / Pitch를 움직이면 그림자가 돌고 길이가 바뀝니다. Depth Bias를 0으로 내리면 acne를 볼 수 있습니다.
+7. Debug View를 Shadow Map으로 바꾸면 빛에서 본 깊이가 나옵니다.
+8. Reset to Default로 처음 설정으로 돌아갑니다. 설정은 껐다 켜도 남아 있습니다.
 
 #### 주요 모듈
 
@@ -372,8 +380,12 @@ GPU 인스턴싱은 같은 메시를 쓰는 오브젝트들을 한 번에 그리
 |---|---|---|
 | `RenderSettings`, `RenderStats` | Renderer (공개, 값 구조체) | 에디터와 렌더러가 주고받는 값. DX12 타입 없음 |
 | `Frustum`, `IsAABBInFrustum` | Core | 평면 6개 뽑기, 상자 판정 |
-| `DX12Renderer` | Renderer (내부) | 컬링, MeshId별 묶기, 통계 세기 |
-| `DepthViewPass` | Renderer (내부) | 깊이 텍스처 → 선형 깊이 흑백 화면 |
+| `DX12Renderer` | Renderer (내부) | 패스 순서 정하기, 컬링, 통계 세기 |
+| `DepthViewPass` | Renderer (내부) | 깊이 텍스처 → 흑백 화면 (씬 깊이, 섀도우맵) |
+| `SceneDrawing` | Renderer (내부) | 오브젝트 모으기, MeshId 묶기, 목록 그리기, 빛 행렬 계산 (메인 / 섀도우 패스가 같이 씀) |
+| `SkyboxPass` | Renderer (내부) | 큐브맵 만들기, 하늘 그리기 |
+| `ShadowMapPass` | Renderer (내부) | 섀도우맵 텍스처, 그리기 전후 상태 전환 |
+| `ScenePipeline` | Renderer (내부) | 메시 PSO 5개 (Lit, 인스턴싱, 하이라이트, 섀도우 깊이 2개) |
 | `ShaderCompiler` | Renderer (내부) | HLSL 컴파일 (파이프라인과 패스가 같이 씀) |
 | `RenderSettingsPresenter` / `RenderSettingsView` | Editor/UI | 패널 |
 | `RenderSettingsStore` | Editor/Services | `render_settings.ini` 읽기 / 쓰기 |
@@ -393,7 +405,7 @@ sequenceDiagram
     P->>St: Save(settings, far)
     App->>R: SetSettings(P.GetSettings())
     App->>R: RenderScene(...)
-    Note over R: 1. 그릴 오브젝트 고르기 (컬링)<br/>2. 인스턴싱이면 MeshId별로 묶어 그리기<br/>3. Depth면 깊이 보기 패스
+    Note over R: 1. 그릴 오브젝트 고르기 (컬링)<br/>2. 섀도우 패스 (컬링 전 목록)<br/>3. 메인 패스 (인스턴싱이면 MeshId별로 묶기)<br/>4. 스카이박스 / 디버그 화면 / 하이라이트
     App->>P: SetStats(R.GetLastStats())
     V->>P: GetStats() 다음 프레임에 표시
 ```

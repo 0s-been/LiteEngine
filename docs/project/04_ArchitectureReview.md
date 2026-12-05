@@ -46,12 +46,12 @@ flowchart TB
 
 이 그림에서 볼 점은 화살표가 전부 바깥에서 안쪽(Core 방향)으로만 간다는 것입니다. Core와 Scene에서 나가는 화살표에는 외부 라이브러리가 없습니다. 그리고 DX12 라이브러리는 PRIVATE으로 연결해서, Renderer를 쓰는 Editor에는 d3dx12 include 경로가 넘어가지 않습니다.
 
-| 모듈 | 하는 일 | 현재 상태 (M7) |
+| 모듈 | 하는 일 | 현재 상태 (M8) |
 |---|---|---|
 | Core | 수학, 로그, 이벤트, ID, 기하 같은 순수 계산 | `Log`, `ILogSink`, `LE_ASSERT`, `Math`(Vec3, Quat, Mat4), `Geometry`(Ray, AABB 포함), `Intersect`, `Frustum`, `Primitives`(큐브, 구, 평면, 실린더), `ObjectId`, `EventBus` |
 | Scene | 오브젝트, 트랜스폼, 메시 저장소, 레이캐스트 | `MeshLibrary`, `Scene`, `SceneObject`, `Transform` |
 | Platform | Win32 창과 입력을 감쌈 | `Window`, `Input`(프레임 단위 상태), `KeyCode`, `Timer` |
-| Renderer | DX12를 `IRenderer` 뒤에 감춤 | `IRenderer`, `Camera`, `RenderSettings` / `RenderStats`, `DX12Renderer`와 내부 클래스 11개(`DepthViewPass` 포함), `ShaderCompiler` |
+| Renderer | DX12를 `IRenderer` 뒤에 감춤 | `IRenderer`, `Camera`, `RenderSettings` / `RenderStats`, `DX12Renderer`와 내부 클래스 13개(`DepthViewPass`, `SkyboxPass`, `ShadowMapPass` 포함), `ShaderCompiler`, `SceneDrawing` |
 | Editor | 선택, Undo, 카메라 같은 에디터 기능과 화면(MVP) | `Selection`, `ObjectActions`, `CommandHistory`와 Command 6개, `EditorCamera`, `Shortcuts`, `RenderSettingsStore`, UI 셸과 메뉴, Console / Objects / Inspector / Scene / Stats / Render Settings 패널(MVP) |
 | App | 모든 객체를 만들고 연결하고, 메인 루프를 돌림 | `EditorApp`, `ImGuiLayer` |
 
@@ -204,10 +204,19 @@ classDiagram
         +EndRender()
     }
     class ScenePipeline {
-        +Bind(Lit / LitInstanced / Highlight)
+        +Bind(kind, ScenePassBindings)
     }
     class DepthViewPass {
         +Draw(depthSrv, near, far, maxDistance)
+        +DrawShadowMap(shadowSrv, w, h)
+    }
+    class ShadowMapPass {
+        +Begin()
+        +End()
+        +GetSrv()
+    }
+    class SkyboxPass {
+        +Draw(view, projection)
     }
     class MeshBufferCache {
         +GetOrCreate(MeshId) MeshGpuBuffers*
@@ -223,6 +232,9 @@ classDiagram
     DX12Renderer *-- SceneViewTarget
     DX12Renderer *-- ScenePipeline
     DX12Renderer *-- DepthViewPass
+    DX12Renderer *-- ShadowMapPass
+    DX12Renderer *-- SkyboxPass
+    SkyboxPass --> DeferredReleaseQueue : 업로드 버퍼
     DX12Renderer *-- MeshBufferCache
     SceneViewTarget --> DeferredReleaseQueue : 리사이즈 시 이전 텍스처
     MeshBufferCache --> DeferredReleaseQueue : 업로드 버퍼
@@ -232,6 +244,8 @@ classDiagram
 클래스가 10개를 넘어서 `DescriptorAllocator`, `FrameConstants`, `SwapChain`과의 관계 일부는 그림에서 뺐습니다.
 
 M7에서 `DepthViewPass`가 생겼습니다. F6 명세의 "패스마다 클래스 하나" 규칙대로, 자기 루트 시그니처와 PSO를 스스로 들고 있고 `DX12Renderer`는 순서대로 부르기만 합니다. 셰이더 컴파일 함수가 `ScenePipeline` 안에 private으로 있어서, 두 클래스가 같이 쓰도록 `ShaderCompiler`로 꺼냈습니다. M8부터 섀도우, 스카이박스 패스가 늘어나도 같은 모양으로 붙일 생각입니다.
+
+M8에서는 `SkyboxPass`와 `ShadowMapPass`가 생겼습니다. 스카이박스는 `DepthViewPass`처럼 자기 루트 시그니처와 PSO를 들고 있습니다. 섀도우맵은 조금 다르게 나눴습니다. 깊이만 그리는 PSO는 메인 패스와 정점 입력, 상수 버퍼, 셰이더가 같아서 `ScenePipeline`에 넣었고, `ShadowMapPass`는 텍스처와 상태 전환만 맡습니다. 처음 계획은 "패스마다 클래스 하나"였는데, 섀도우 패스에 루트 시그니처를 따로 만들면 `Mesh.hlsl`의 레지스터 배치를 두 곳에서 맞춰야 해서 이렇게 바꿨습니다. 메인 패스와 섀도우 패스가 같이 쓰는 그리기 함수는 `SceneDrawing`으로 꺼냈습니다.
 
 이 그림에서 볼 점은 `DX12Renderer`가 직접 하는 일이 거의 없다는 것입니다. M1에서는 한 파일(462줄)에 다 있었는데, 바뀌는 이유별로 나눴습니다. 스왑체인은 창 크기 때문에, `SceneViewTarget`은 패널 크기 때문에, `ScenePipeline`은 셰이더 때문에 바뀝니다. `DX12Renderer`는 이것들을 프레임 순서대로 부르기만 합니다.
 
@@ -601,15 +615,19 @@ Editor는 의존성 표에서 Renderer의 `Camera`만 알 수 있어서, `StatsP
 | (M7) | 계획: 인스턴스 데이터용 `InstanceBuffer` 클래스 추가 | 기존 `FrameConstants` 업로드 버퍼에 배열로 올림 (프레임 영역 256KB → 1MB) | 인스턴스 데이터가 `ObjectConstantData`와 같은 모양이라 클래스를 늘릴 이유가 없었음 | - |
 | (M7) | 씬 깊이 텍스처를 `D32_FLOAT` + `DENY_SHADER_RESOURCE`로 만듦 | `R32_TYPELESS`로 만들고 DSV(`D32_FLOAT`), SRV(`R32_FLOAT`)를 따로 둠 | 깊이맵 보기에서 셰이더가 깊이를 읽어야 함 | - |
 | (M7) | 셰이더 컴파일이 `ScenePipeline`의 private 함수 | `ShaderCompiler.h`의 자유 함수 | `DepthViewPass`도 같이 써야 함 | - |
+| (M8) | 그리기 도우미가 `DX12Renderer.cpp`의 static 함수 | `SceneDrawing.h/.cpp` | 섀도우 패스도 같은 그리기 함수를 써야 하고, 파일이 605줄로 커짐 (M7 리뷰 6.3) | - |
+| (M8) | 계획: `ShadowMapPass`가 자기 PSO까지 가짐 | 깊이 전용 PSO는 `ScenePipeline`에, `ShadowMapPass`는 텍스처와 상태 전환만 | 정점 입력과 상수 버퍼 배치가 메인 패스와 같아서 루트 시그니처를 하나로 유지 | - |
+| (M8) | `Bind(kind)` 다음에 프레임 상수를 따로 넣음 | `Bind(kind, ScenePassBindings)`가 프레임 상수와 섀도우맵을 같이 넣음 | 루트 시그니처를 지정할 때마다 바인딩이 지워져서, 넣을 값이 늘자 빼먹기 쉬워짐 | - |
+| (M8) | 빛 방향이 렌더러의 상수 | `RenderSettings`의 `lightYaw` / `lightPitch` | 그림자를 확인하려면 빛을 돌려 봐야 함 (명세에는 없던 항목, 승인 받음) | - |
 
 ## 6. 프로젝트 리뷰
 
 
 ### 6.1 현재 문제점
 
-M1에서 적은 `DX12Renderer.cpp` 크기 문제와 백버퍼 포맷 중복은 M2에서 고쳤습니다(5절). M6에서 435줄로 다시 늘었고, M7이 끝난 지금은 605줄입니다.
+M1에서 적은 `DX12Renderer.cpp` 크기 문제와 백버퍼 포맷 중복은 M2에서 고쳤습니다(5절). M7이 끝났을 때 605줄까지 늘어서, M8 시작할 때 그리기 도우미를 `SceneDrawing`으로 옮겨 425줄로 줄였습니다. 그런데 섀도우와 스카이박스가 들어가면서 다시 501줄이 됐습니다. 늘어난 부분은 거의 `RenderScene` 안에 있습니다. 지금 이 함수는 카메라 행렬, 오브젝트 고르기, 빛 행렬, 프레임 상수 두 벌, 섀도우 패스, 메인 패스, 스카이박스, 디버그 화면 두 가지, 하이라이트를 차례로 합니다. 순서대로 읽으면 이해는 되지만 150줄이 넘습니다. M9에서 SSAO 프리패스가 들어오면 "프레임 상수 만들기"와 "디버그 화면 고르기"를 함수로 나눠야 할 것 같습니다.
 
-씬 뷰 포맷 상수가 두 파일에 따로 적혀 있던 문제와 "그릴지 거르기" 중복은 M7 시작할 때 고쳤습니다. 포맷은 `DX12Common.h` 한 곳에 있고, 거르기는 `FindDrawableObject`로 모았습니다. 대신 M7에서 컬링과 인스턴싱이 들어가면서 `Engine/Renderer/src/DX12Renderer.cpp`의 `RenderScene`이 다시 길어졌습니다. 오브젝트 고르기, 묶기, 그리기, 깊이 보기, 하이라이트가 한 함수에 있습니다. M8에서 섀도우 패스가 들어오면 "그릴 오브젝트 목록 만들기"를 따로 함수로 빼서 섀도우 패스와 같이 쓰는 게 좋겠습니다.
+씬 뷰 깊이를 읽는 `BeginDepthRead` / `EndDepthRead`를 섀도우맵 보기에서도 씁니다. 섀도우맵 보기는 씬 깊이를 읽지 않는데, DSV를 풀어야 해서 같은 함수를 빌려 쓴 것입니다. 이름과 하는 일이 조금 어긋나 있어서 주석으로 이유를 적어 두었습니다.
 
 M5에서 적은 Inspector 문제(드래그마다 값을 바로 고쳐서 Command가 수십 개 생길 문제)는 M6에서 편집 시작 / 끝을 받는 방식으로 해결했습니다.
 
@@ -627,6 +645,10 @@ M5에서 적은 Inspector 문제(드래그마다 값을 바로 고쳐서 Command
 - 인스턴싱 묶음을 만들 때 MeshId를 목록에서 직접 찾습니다. 도형 종류가 4개뿐이라 문제없지만 메시 종류가 많아지면 느려집니다.
 - `render_settings.ini`는 작업 폴더에 저장됩니다. Visual Studio에서 실행하느냐, exe를 직접 실행하느냐에 따라 위치가 달라질 수 있습니다(imgui.ini도 같습니다).
 - 깊이맵 보기의 흰색 거리(30)는 기본 씬과 Test Grid를 보고 정한 고정값입니다. 큰 씬에서는 대부분 흰색으로 보일 수 있습니다.
+- 섀도우맵 범위를 씬 전체를 감싸는 구에 맞춰서, 오브젝트 하나를 멀리 떨어뜨려 놓으면 씬이 커지고 그림자가 흐려지거나 계단이 심해집니다. Shadow Map 화면을 보면 구가 상자보다 커서 가장자리가 비어 있는 것도 보입니다. 카메라 절두체에 맞추는 방식(cascaded shadow map 같은)이 화질은 좋지만, 단순함을 위해 이렇게 했습니다.
+- Depth Bias 기본값(0.002)은 섀도우맵 깊이 단위라서, 씬이 커지면 같은 값이라도 월드 거리로는 커집니다. 큰 씬에서는 peter-panning이 생길 수 있습니다. 경사에 따라 bias를 바꾸는 slope-scaled bias는 넣지 않았습니다.
+- 셰이더 컴파일 경고는 실행할 때 로그에만 나옵니다. 빌드 경고 0에 잡히지 않아서, M8에서 X4000 경고를 로그를 보다가 늦게 발견했습니다.
+- 스카이박스 큐브맵은 처음 그릴 때 만듭니다. Skybox를 꺼 둔 채로 시작하면 켤 때 만들어집니다.
 - Inspector에서 드래그하는 도중에 Ctrl+Z를 누르면, 되돌린 뒤 놓을 때 "드래그 전 값 → 지금 값" Command가 또 기록됩니다. 드래그하면서 단축키를 누르는 경우는 거의 없을 것 같아서 막지 않았습니다. 이 동작은 직접 확인해 보지는 않았고, 코드를 보고 추정한 것입니다.
 - Redo를 Ctrl+X로 정해서, 나중에 잘라내기 / 붙여넣기를 넣게 되면 키가 겹칩니다.
 - `RestoreObject`는 세대 값을 예전 값으로 되돌립니다. Undo / Redo가 순서대로만 실행된다는 가정에 기대고 있어서, 나중에 "특정 Command만 골라서 되돌리기" 같은 기능이 생기면 이 가정이 깨집니다.
@@ -637,7 +659,8 @@ M5에서 적은 Inspector 문제(드래그마다 값을 바로 고쳐서 Command
 ### 6.3 개선점
 
 - 기본 레이아웃이 패널 이름 문자열 대신 등록된 패널의 `GetName()`을 쓰게 합니다. 예를 들어 `AddPanel`에 "기본 위치(왼쪽, 오른쪽, 아래, 가운데)"를 같이 넘기면 레이아웃 코드가 이름을 몰라도 됩니다. (반 시간 정도)
-- `DX12Renderer::RenderScene`에서 "그릴 오브젝트 목록 만들기(컬링 포함)"를 함수로 빼서 메인 패스와 섀도우 패스가 같이 씁니다. (M8 시작할 때)
+- `RenderScene`에서 "프레임 상수 두 벌 만들기"와 "디버그 화면 그리기"를 함수로 뺍니다. (M9 시작할 때)
+- 셰이더 컴파일 경고를 `Log::Warn`이 아니라 시작할 때 에러처럼 눈에 띄게 하거나, 빌드 단계에서 fxc로 한 번 검사합니다. (반 시간 정도)
 - 깊이맵 보기의 흰색 거리를 Render Settings에서 바꿀 수 있게 합니다. (필요해지면)
 
 ### 6.4 향후 개선 방향
@@ -650,7 +673,7 @@ M5에서 적은 Inspector 문제(드래그마다 값을 바로 고쳐서 Command
 
 ## 7. 마치며
 
-핵심 기능(F1~F5)을 끝낸 M6 시점에서 쓴 글입니다. 그래픽스 기술(M7~M10)을 끝내면 다시 고칠 생각입니다.
+핵심 기능(F1~F5)을 끝낸 M6 시점에서 쓴 글입니다. 그래픽스 기술(M7~M10)을 끝내면 다시 고칠 생각입니다. (M7, M8에서는 위쪽 표와 문제점만 고쳤습니다)
 
 처음에는 모듈을 나누고 의존 방향을 정하는 게 귀찮은 형식이라고 생각했습니다. 생각이 바뀐 건 M6에서 `SceneTests`를 만들 때였습니다. Core와 Scene만 링크했는데 아무것도 고치지 않고 바로 빌드됐고, 레이캐스트와 Undo를 창도 띄우지 않고 테스트할 수 있었습니다. 처음부터 Scene이 렌더러를 몰랐기 때문에 가능한 일이었습니다.
 
