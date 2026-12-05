@@ -4,12 +4,19 @@
 
 namespace le::editor
 {
-    // Scene 패널. 씬 뷰 텍스처를 보여 주고 카메라 / 픽킹 입력을 받는다.
-    // TODO(M2): 아직 빈 패널이다. Presenter와 함께 내용을 채운다.
+    class ScenePresenter;
+
+    // Scene 패널. 패널 안 이미지 영역의 크기를 재서 Presenter에 알리고, 씬 뷰 텍스처를 그 크기로 그린다.
+    // TODO(M4): 카메라 조작 입력, TODO(M5): 픽킹 클릭을 Presenter로 전달한다.
     class SceneView : public IPanel
     {
     public:
+        explicit SceneView(ScenePresenter& presenter);
+
         const char* GetName() const override;
         void Draw(bool* open) override;
+
+    private:
+        ScenePresenter& m_presenter;
     };
 }

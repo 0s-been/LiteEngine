@@ -4,6 +4,7 @@
 #include "DX12Device.h"
 #include "DeferredReleaseQueue.h"
 #include "DescriptorAllocator.h"
+#include "SceneViewTarget.h"
 #include "SwapChain.h"
 
 #include "Core/Assert.h"
@@ -12,6 +13,7 @@
 namespace le::renderer
 {
     const uint32_t kRtvHeapCapacity = 16;
+    const uint32_t kDsvHeapCapacity = 4;
     const uint32_t kSrvHeapCapacity = 256;
     const float kBackBufferClearColor[4] = { 0.10f, 0.10f, 0.12f, 1.0f };
 
@@ -42,6 +44,11 @@ namespace le::renderer
         {
             return false;
         }
+        m_dsvAllocator = std::make_unique<DescriptorAllocator>();
+        if (!m_dsvAllocator->Init(device, D3D12_DESCRIPTOR_HEAP_TYPE_DSV, kDsvHeapCapacity, false, L"DsvHeap"))
+        {
+            return false;
+        }
         m_srvAllocator = std::make_unique<DescriptorAllocator>();
         if (!m_srvAllocator->Init(device, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, kSrvHeapCapacity, true, L"SharedSrvHeap"))
         {
@@ -59,6 +66,14 @@ namespace le::renderer
         // 4. 커맨드 리스트
         m_commands = std::make_unique<CommandContext>(*m_device);
         if (!m_commands->Init())
+        {
+            return false;
+        }
+
+        // 5. 씬 뷰 오프스크린 타깃 (텍스처는 패널 크기를 알게 되는 첫 ResizeSceneView에서 만든다)
+        m_sceneView = std::make_unique<SceneViewTarget>(*m_device, *m_rtvAllocator, *m_dsvAllocator,
+                                                        *m_srvAllocator, *m_deferredRelease);
+        if (!m_sceneView->Init())
         {
             return false;
         }
@@ -85,10 +100,16 @@ namespace le::renderer
         }
 
         // 2. 만든 순서의 반대로 해제한다
+        if (m_sceneView != nullptr)
+        {
+            m_sceneView->Shutdown();
+        }
+        m_sceneView.reset();
         m_commands.reset();
         m_swapChain.reset();
         m_deferredRelease.reset();
         m_srvAllocator.reset();
+        m_dsvAllocator.reset();
         m_rtvAllocator.reset();
         m_device.reset();
         m_initialized = false;
@@ -117,6 +138,38 @@ namespace le::renderer
         // 4. 셰이더에서 보이는 힙은 ImGui와 공유하는 하나뿐이다
         ID3D12DescriptorHeap* heaps[1] = { m_srvAllocator->GetHeap() };
         commandList->SetDescriptorHeaps(1, heaps);
+    }
+
+    void DX12Renderer::RenderScene(const scene::MeshLibrary& meshes, const Camera& camera)
+    {
+        // 패널 크기를 아직 모르면(첫 프레임) 텍스처가 없다
+        if (!m_sceneView->IsReady())
+        {
+            return;
+        }
+
+        ID3D12GraphicsCommandList* commandList = m_commands->GetList();
+
+        // 1. 씬 뷰 텍스처에 그리기
+        m_sceneView->BeginRender(commandList);
+        // TODO(M2): 메시 그리기
+        (void)meshes;
+        (void)camera;
+        m_sceneView->EndRender(commandList);
+
+        // 2. 이 다음에 ImGui가 백버퍼에 그리기 때문에 렌더 타깃을 백버퍼로 되돌려 둔다
+        D3D12_CPU_DESCRIPTOR_HANDLE rtv = m_swapChain->GetRtv(m_frameIndex);
+        commandList->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
+    }
+
+    void DX12Renderer::ResizeSceneView(uint32_t width, uint32_t height)
+    {
+        m_sceneView->Resize(width, height);
+    }
+
+    uint64_t DX12Renderer::GetSceneViewTextureId() const
+    {
+        return m_sceneView->GetTextureId();
     }
 
     void DX12Renderer::EndFrame()

@@ -18,6 +18,7 @@ namespace le::renderer
     class DX12Device;
     class DeferredReleaseQueue;
     class DescriptorAllocator;
+    class SceneViewTarget;
     class SwapChain;
 
     // IRenderer의 DX12 구현.
@@ -38,6 +39,9 @@ namespace le::renderer
         void Shutdown();
 
         void BeginFrame() override;
+        void RenderScene(const scene::MeshLibrary& meshes, const Camera& camera) override;
+        void ResizeSceneView(uint32_t width, uint32_t height) override;
+        uint64_t GetSceneViewTextureId() const override;
         void EndFrame() override;
 
         // 창 크기가 바뀌면 스왑체인 버퍼를 다시 만든다. 0 x 0(최소화)이면 아무것도 하지 않는다.
@@ -64,10 +68,12 @@ namespace le::renderer
         // 선언 순서 = 생성 순서. 아래쪽이 위쪽을 참조한다
         std::unique_ptr<DX12Device> m_device;
         std::unique_ptr<DescriptorAllocator> m_rtvAllocator;
+        std::unique_ptr<DescriptorAllocator> m_dsvAllocator;
         std::unique_ptr<DescriptorAllocator> m_srvAllocator;   // 셰이더에서 보이는 힙. ImGui와 공유한다
         std::unique_ptr<DeferredReleaseQueue> m_deferredRelease;
         std::unique_ptr<SwapChain> m_swapChain;
         std::unique_ptr<CommandContext> m_commands;
+        std::unique_ptr<SceneViewTarget> m_sceneView;
 
         uint32_t m_frameIndex;
         bool m_initialized;

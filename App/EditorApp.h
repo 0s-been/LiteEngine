@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Renderer/Camera.h"
+
 #include <memory>
 
 namespace le::platform
@@ -13,11 +15,17 @@ namespace le::renderer
     class DX12Renderer;
 }
 
+namespace le::scene
+{
+    class MeshLibrary;
+}
+
 namespace le::editor
 {
     class ConsolePresenter;
     class EditorShellPresenter;
     class EditorShellView;
+    class ScenePresenter;
 }
 
 namespace le::app
@@ -48,12 +56,18 @@ namespace le::app
         // 초기화 중에 나오는 로그부터 모으려고 Console Presenter를 제일 먼저 만든다
         std::unique_ptr<editor::ConsolePresenter> m_consolePresenter;
 
+        std::unique_ptr<scene::MeshLibrary> m_meshLibrary;
+
         std::unique_ptr<platform::Input> m_input;
         std::unique_ptr<platform::Window> m_window;
         std::unique_ptr<renderer::DX12Renderer> m_renderer;
         std::unique_ptr<ImGuiLayer> m_imgui;
 
+        std::unique_ptr<editor::ScenePresenter> m_scenePresenter;
         std::unique_ptr<editor::EditorShellPresenter> m_shellPresenter;
         std::unique_ptr<editor::EditorShellView> m_shellView;
+
+        // TODO(M4): EditorCamera가 생기면 그쪽에서 만든 값을 쓴다. 지금은 고정 위치다
+        renderer::Camera m_camera;
     };
 }

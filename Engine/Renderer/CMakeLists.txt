@@ -2,6 +2,7 @@
 # 의존: Core, Scene (외부: d3d12, dxgi, d3dcompiler, d3dx12 - 모두 비공개)
 # [설계] DX12 라이브러리를 PRIVATE으로 연결해서, Renderer를 쓰는 쪽(Editor)에 d3dx12 include 경로가 퍼지지 않게 한다.
 add_library(Renderer STATIC
+    include/Renderer/Camera.h
     include/Renderer/IRenderer.h
     include/Renderer/DX12/DX12Renderer.h
 
@@ -18,6 +19,8 @@ add_library(Renderer STATIC
     src/DescriptorAllocator.cpp
     src/GpuResource.h
     src/GpuResource.cpp
+    src/SceneViewTarget.h
+    src/SceneViewTarget.cpp
     src/SwapChain.h
     src/SwapChain.cpp
 )

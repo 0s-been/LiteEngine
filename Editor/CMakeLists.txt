@@ -6,8 +6,10 @@ add_library(Editor STATIC
     # Presenters (ImGui include 금지)
     include/Editor/UI/Presenters/ConsolePresenter.h
     include/Editor/UI/Presenters/EditorShellPresenter.h
+    include/Editor/UI/Presenters/ScenePresenter.h
     src/UI/Presenters/ConsolePresenter.cpp
     src/UI/Presenters/EditorShellPresenter.cpp
+    src/UI/Presenters/ScenePresenter.cpp
 
     # Views (ImGui는 여기서만)
     include/Editor/UI/Views/IPanel.h

@@ -5,6 +5,7 @@
 #include "Core/Log.h"
 #include "Editor/UI/Presenters/ConsolePresenter.h"
 #include "Editor/UI/Presenters/EditorShellPresenter.h"
+#include "Editor/UI/Presenters/ScenePresenter.h"
 #include "Editor/UI/Views/ConsoleView.h"
 #include "Editor/UI/Views/EditorShellView.h"
 #include "Editor/UI/Views/InspectorView.h"
@@ -13,6 +14,7 @@
 #include "Platform/Input.h"
 #include "Platform/Window.h"
 #include "Renderer/DX12/DX12Renderer.h"
+#include "Scene/MeshLibrary.h"
 
 #include <windows.h>
 
@@ -22,6 +24,9 @@ namespace le::app
     const uint32_t kInitialWindowHeight = 900;
     // 최소화 중에는 그리지 않으니 CPU를 쉬게 한다
     const DWORD kMinimizedSleepMs = 10;
+    // 임시 고정 카메라 위치 (TODO(M4): EditorCamera로 교체)
+    const le::core::Vec3 kFixedCameraPosition(0.0f, 3.0f, -7.0f);
+    const le::core::Vec3 kFixedCameraTarget(0.0f, 0.0f, 0.0f);
 
     EditorApp::EditorApp()
     {
@@ -39,7 +44,11 @@ namespace le::app
         core::Log::AddSink(m_consolePresenter.get());
         core::Log::Info("LiteEditor 시작");
 
-        // 2. Platform
+        // 2. 도메인: 기본 도형 메시
+        m_meshLibrary = std::make_unique<scene::MeshLibrary>();
+        m_meshLibrary->CreatePrimitiveMeshes();
+
+        // 3. Platform
         m_input = std::make_unique<platform::Input>();
         m_window = std::make_unique<platform::Window>(*m_input);
         if (!m_window->Create(L"LiteEditor", kInitialWindowWidth, kInitialWindowHeight))
@@ -47,28 +56,32 @@ namespace le::app
             return false;
         }
 
-        // 3. Renderer
+        // 4. Renderer
         m_renderer = std::make_unique<renderer::DX12Renderer>();
         if (!m_renderer->Init(m_window->GetNativeHandle(), m_window->GetWidth(), m_window->GetHeight()))
         {
             return false;
         }
 
-        // 4. ImGui
+        // 5. ImGui
         m_imgui = std::make_unique<ImGuiLayer>(*m_window, *m_renderer);
         if (!m_imgui->Init())
         {
             return false;
         }
 
-        // 5. Editor UI: 셸과 패널 등록
+        // 6. Editor UI: 셸과 패널 등록
         //    [설계] 패널을 추가할 때는 여기에 AddPanel 한 줄만 늘어난다
+        m_scenePresenter = std::make_unique<editor::ScenePresenter>();
         m_shellPresenter = std::make_unique<editor::EditorShellPresenter>();
         m_shellView = std::make_unique<editor::EditorShellView>(*m_shellPresenter);
         m_shellView->AddPanel(std::make_unique<editor::ObjectsView>());
-        m_shellView->AddPanel(std::make_unique<editor::SceneView>());
+        m_shellView->AddPanel(std::make_unique<editor::SceneView>(*m_scenePresenter));
         m_shellView->AddPanel(std::make_unique<editor::InspectorView>());
         m_shellView->AddPanel(std::make_unique<editor::ConsoleView>(*m_consolePresenter));
+
+        // 7. 임시 카메라
+        m_camera.view = core::Mat4::LookAtLH(kFixedCameraPosition, kFixedCameraTarget, core::Vec3(0.0f, 1.0f, 0.0f));
 
         core::Log::Info("초기화 완료");
         return true;
@@ -112,13 +125,17 @@ namespace le::app
         // TODO(M4): input.NewFrame(), shortcuts.Update(), editorCamera.Update()
 
         // 3. UI: View → Presenter
+        //    씬 뷰 텍스처 ID는 렌더러 → Presenter로, 패널 크기는 Presenter → 렌더러로 App이 옮겨 준다
+        m_scenePresenter->SetTextureId(m_renderer->GetSceneViewTextureId());
         m_imgui->BeginFrame();
         m_shellView->Draw();
+        m_renderer->ResizeSceneView(m_scenePresenter->GetViewportWidth(), m_scenePresenter->GetViewportHeight());
 
         // TODO(M3): scene.FlushDestroyed()
 
-        // 6. 그리기: 백버퍼 지우기 → UI → Present
+        // 6. 그리기: 백버퍼 지우기 → 씬 뷰 텍스처에 씬 → 백버퍼에 UI → Present
         m_renderer->BeginFrame();
+        m_renderer->RenderScene(*m_meshLibrary, m_camera);
         m_imgui->Render();
         m_renderer->EndFrame();
     }
@@ -141,6 +158,7 @@ namespace le::app
         // 3. Editor
         m_shellView.reset();
         m_shellPresenter.reset();
+        m_scenePresenter.reset();
 
         // 4. Renderer
         if (m_renderer != nullptr)
@@ -152,6 +170,7 @@ namespace le::app
         // 5. Platform
         m_window.reset();
         m_input.reset();
+        m_meshLibrary.reset();
 
         // 6. 마지막으로 Console Presenter를 Log에서 떼고 해제한다
         if (m_consolePresenter != nullptr)
