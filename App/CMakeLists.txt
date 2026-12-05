@@ -13,3 +13,12 @@ target_link_libraries(LiteEditor PRIVATE
     d3d12 dxgi
 )
 le_set_module_options(LiteEditor)
+
+# 셰이더(assets/shaders)를 실행 파일 옆 shaders/ 폴더로 복사한다
+# [주의] .hlsl을 소스 목록에 넣으면 Visual Studio가 FXC로 컴파일하려고 해서 넣지 않았다
+add_custom_command(TARGET LiteEditor POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+            ${CMAKE_SOURCE_DIR}/assets/shaders
+            $<TARGET_FILE_DIR:LiteEditor>/shaders
+    COMMENT "셰이더 복사"
+)

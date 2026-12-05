@@ -18,9 +18,16 @@ add_library(Renderer STATIC
     src/DescriptorAllocator.h
     src/DescriptorAllocator.cpp
     src/GpuResource.h
+    src/FrameConstants.h
+    src/FrameConstants.cpp
     src/GpuResource.cpp
+    src/MeshBufferCache.h
+    src/MeshBufferCache.cpp
+    src/ScenePipeline.h
+    src/ScenePipeline.cpp
     src/SceneViewTarget.h
     src/SceneViewTarget.cpp
+    src/ShaderConstants.h
     src/SwapChain.h
     src/SwapChain.cpp
 )

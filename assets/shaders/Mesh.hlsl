@@ -1,0 +1,50 @@
+// 단색 메시 셰이더: 방향광 Lambert + 약한 ambient
+// [주의] 행렬은 C++에서 전치(Transpose)해서 넘긴다. 그래서 여기서는 DirectXMath와 같은 mul(벡터, 행렬) 순서로 곱한다.
+// [주의] 아래 cbuffer 배치는 Renderer/src/ShaderConstants.h의 구조체와 같아야 한다.
+
+cbuffer FrameConstants : register(b0)
+{
+    float4x4 viewProjection;
+    float3 lightDirection;   // 빛이 "나아가는" 방향 (정규화됨)
+    float ambient;           // 빛을 받지 않는 면의 최소 밝기 (0 ~ 1)
+};
+
+cbuffer ObjectConstants : register(b1)
+{
+    float4x4 world;
+    float4x4 normalMatrix;   // world의 역행렬의 전치. 비균일 스케일에서도 법선이 휘지 않게 한다
+    float4 color;
+};
+
+struct VSInput
+{
+    float3 position : POSITION;
+    float3 normal : NORMAL;
+};
+
+struct PSInput
+{
+    float4 position : SV_POSITION;
+    float3 normal : NORMAL;
+};
+
+PSInput VSMain(VSInput input)
+{
+    PSInput output;
+    float4 worldPosition = mul(float4(input.position, 1.0f), world);
+    output.position = mul(worldPosition, viewProjection);
+    // 법선은 방향이라 w = 0 (이동의 영향을 받지 않는다)
+    output.normal = mul(float4(input.normal, 0.0f), normalMatrix).xyz;
+    return output;
+}
+
+float4 PSMain(PSInput input) : SV_TARGET
+{
+    float3 normal = normalize(input.normal);
+
+    // 빛을 "향하는" 방향(-lightDirection)과 법선이 이루는 각도로 밝기를 정한다 (Lambert)
+    float diffuse = saturate(dot(normal, -lightDirection));
+    float brightness = ambient + (1.0f - ambient) * diffuse;
+
+    return float4(color.rgb * brightness, color.a);
+}

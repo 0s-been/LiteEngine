@@ -4,11 +4,17 @@
 #include "DX12Device.h"
 #include "DeferredReleaseQueue.h"
 #include "DescriptorAllocator.h"
+#include "FrameConstants.h"
+#include "MeshBufferCache.h"
+#include "ScenePipeline.h"
 #include "SceneViewTarget.h"
+#include "ShaderConstants.h"
 #include "SwapChain.h"
 
 #include "Core/Assert.h"
 #include "Core/Log.h"
+#include "Core/Primitives.h"
+#include "Scene/MeshLibrary.h"
 
 namespace le::renderer
 {
@@ -16,6 +22,53 @@ namespace le::renderer
     const uint32_t kDsvHeapCapacity = 4;
     const uint32_t kSrvHeapCapacity = 256;
     const float kBackBufferClearColor[4] = { 0.10f, 0.10f, 0.12f, 1.0f };
+    // 한 프레임에 쓸 상수 버퍼 크기. 오브젝트 하나에 256바이트라서 약 1000개까지 그릴 수 있다
+    const uint32_t kConstantBytesPerFrame = 256 * 1024;
+
+    // 조명: 빛이 나아가는 방향(위 앞쪽에서 비스듬히 내려옴)과 ambient 밝기
+    const le::core::Vec3 kLightDirection(0.4f, -1.0f, 0.6f);
+    const float kAmbient = 0.2f;
+
+    // 메시 하나를 그린다: 오브젝트 상수 올리기 → 루트 CBV 지정 → 버퍼 지정 → DrawIndexed
+    static void DrawMesh(ID3D12GraphicsCommandList* commandList, MeshBufferCache& meshCache,
+                         FrameConstants& frameConstants, const scene::MeshLibrary& meshes,
+                         scene::MeshId meshId, const core::Mat4& world, const float color[4])
+    {
+        // 1. CPU 메시 데이터와 GPU 버퍼 (처음이면 여기서 업로드)
+        const core::MeshData* meshData = meshes.GetMesh(meshId);
+        if (meshData == nullptr)
+        {
+            return;
+        }
+        const MeshGpuBuffers* buffers = meshCache.GetOrCreate(commandList, meshId, *meshData);
+        if (buffers == nullptr)
+        {
+            return;
+        }
+
+        // 2. 오브젝트 상수
+        //    법선 행렬 = world의 역행렬의 전치. 셰이더로 넘기는 행렬은 전부 한 번 더 전치한다
+        ObjectConstantData objectData;
+        core::Mat4 normalMatrix = core::Mat4::Transpose(core::Mat4::Inverse(world));
+        objectData.world = core::Mat4::Transpose(world);
+        objectData.normalMatrix = core::Mat4::Transpose(normalMatrix);
+        objectData.color[0] = color[0];
+        objectData.color[1] = color[1];
+        objectData.color[2] = color[2];
+        objectData.color[3] = color[3];
+
+        uint64_t objectAddress = frameConstants.Push(&objectData, sizeof(objectData));
+        if (objectAddress == 0)
+        {
+            return;
+        }
+
+        // 3. 그리기
+        commandList->SetGraphicsRootConstantBufferView(kRootParamObjectConstants, objectAddress);
+        commandList->IASetVertexBuffers(0, 1, &buffers->vertexView);
+        commandList->IASetIndexBuffer(&buffers->indexView);
+        commandList->DrawIndexedInstanced(buffers->indexCount, 1, 0, 0, 0);
+    }
 
     DX12Renderer::DX12Renderer()
         : m_frameIndex(0)
@@ -28,7 +81,7 @@ namespace le::renderer
         Shutdown();
     }
 
-    bool DX12Renderer::Init(void* windowHandle, uint32_t width, uint32_t height)
+    bool DX12Renderer::Init(void* windowHandle, uint32_t width, uint32_t height, const std::wstring& shaderDirectory)
     {
         // 1. 디바이스, 큐, 펜스
         m_device = std::make_unique<DX12Device>();
@@ -78,6 +131,19 @@ namespace le::renderer
             return false;
         }
 
+        // 6. 메시 그리기에 필요한 것: 상수 버퍼, 파이프라인, 메시 GPU 버퍼 캐시
+        m_frameConstants = std::make_unique<FrameConstants>(*m_device);
+        if (!m_frameConstants->Init(kConstantBytesPerFrame))
+        {
+            return false;
+        }
+        m_pipeline = std::make_unique<ScenePipeline>(*m_device);
+        if (!m_pipeline->Init(shaderDirectory))
+        {
+            return false;
+        }
+        m_meshCache = std::make_unique<MeshBufferCache>(*m_device, *m_deferredRelease);
+
         m_frameIndex = m_swapChain->GetCurrentBackBufferIndex();
         m_initialized = true;
         core::Log::Info("DX12 렌더러 초기화 완료: %u x %u", width, height);
@@ -100,6 +166,17 @@ namespace le::renderer
         }
 
         // 2. 만든 순서의 반대로 해제한다
+        if (m_meshCache != nullptr)
+        {
+            m_meshCache->Shutdown();
+        }
+        m_meshCache.reset();
+        if (m_pipeline != nullptr)
+        {
+            m_pipeline->Shutdown();
+        }
+        m_pipeline.reset();
+        m_frameConstants.reset();
         if (m_sceneView != nullptr)
         {
             m_sceneView->Shutdown();
@@ -125,6 +202,8 @@ namespace le::renderer
         m_frameIndex = m_swapChain->GetCurrentBackBufferIndex();
         m_commands->Begin(m_frameIndex);
         ID3D12GraphicsCommandList* commandList = m_commands->GetList();
+        // 이 프레임 영역의 상수 버퍼는 GPU가 다 썼으니(위에서 기다림) 처음부터 다시 쓴다
+        m_frameConstants->BeginFrame(m_frameIndex);
 
         // 2. GPU가 끝낸 리소스는 이제 해제해도 된다
         m_deferredRelease->Process(m_device->GetCompletedFenceValue());
@@ -150,11 +229,41 @@ namespace le::renderer
 
         ID3D12GraphicsCommandList* commandList = m_commands->GetList();
 
-        // 1. 씬 뷰 텍스처에 그리기
+        // 1. 프레임 상수: 투영 행렬은 씬 뷰 텍스처의 종횡비로 만든다 (패널 크기가 바뀌어도 찌그러지지 않게)
+        float aspectRatio = static_cast<float>(m_sceneView->GetWidth()) / static_cast<float>(m_sceneView->GetHeight());
+        core::Mat4 projection = core::Mat4::PerspectiveFovLH(core::ToRadians(camera.verticalFovDegrees), aspectRatio,
+                                                             camera.nearPlane, camera.farPlane);
+        core::Mat4 viewProjection = camera.view * projection;
+
+        FrameConstantData frameData;
+        frameData.viewProjection = core::Mat4::Transpose(viewProjection);
+        frameData.lightDirection = core::Normalize(kLightDirection);
+        frameData.ambient = kAmbient;
+        uint64_t frameAddress = m_frameConstants->Push(&frameData, sizeof(frameData));
+        if (frameAddress == 0)
+        {
+            return;
+        }
+
+        // 2. 씬 뷰 텍스처에 그리기 시작
         m_sceneView->BeginRender(commandList);
-        // TODO(M2): 메시 그리기
-        (void)meshes;
-        (void)camera;
+        m_pipeline->Bind(commandList);
+        commandList->SetGraphicsRootConstantBufferView(kRootParamFrameConstants, frameAddress);
+
+        // 3. TODO(M3): Scene의 오브젝트를 돌면서 그린다. 지금은 기본 도형 3개를 정해진 위치에 놓는다
+        const float cubeColor[4] = { 0.90f, 0.55f, 0.20f, 1.0f };
+        const float sphereColor[4] = { 0.30f, 0.60f, 0.90f, 1.0f };
+        const float planeColor[4] = { 0.60f, 0.60f, 0.60f, 1.0f };
+        DrawMesh(commandList, *m_meshCache, *m_frameConstants, meshes,
+                 meshes.GetPrimitiveMesh(core::PrimitiveType::Plane),
+                 core::Mat4::Identity(), planeColor);
+        DrawMesh(commandList, *m_meshCache, *m_frameConstants, meshes,
+                 meshes.GetPrimitiveMesh(core::PrimitiveType::Cube),
+                 core::Mat4::Translation(core::Vec3(-1.5f, 0.5f, 0.0f)), cubeColor);
+        DrawMesh(commandList, *m_meshCache, *m_frameConstants, meshes,
+                 meshes.GetPrimitiveMesh(core::PrimitiveType::Sphere),
+                 core::Mat4::Translation(core::Vec3(1.5f, 0.5f, 0.0f)), sphereColor);
+
         m_sceneView->EndRender(commandList);
 
         // 2. 이 다음에 ImGui가 백버퍼에 그리기 때문에 렌더 타깃을 백버퍼로 되돌려 둔다

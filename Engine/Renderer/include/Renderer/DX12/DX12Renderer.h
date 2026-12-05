@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <string>
 
 // [설계] d3d12.h를 include 하지 않고 전방 선언만 한다. 이 헤더를 include 하는 App도 DX12 타입은
 //        ImGui 백엔드를 연결할 때만 쓴다.
@@ -18,6 +19,9 @@ namespace le::renderer
     class DX12Device;
     class DeferredReleaseQueue;
     class DescriptorAllocator;
+    class FrameConstants;
+    class MeshBufferCache;
+    class ScenePipeline;
     class SceneViewTarget;
     class SwapChain;
 
@@ -35,7 +39,8 @@ namespace le::renderer
         DX12Renderer(const DX12Renderer&) = delete;
         DX12Renderer& operator=(const DX12Renderer&) = delete;
 
-        bool Init(void* windowHandle, uint32_t width, uint32_t height);
+        // shaderDirectory: Mesh.hlsl이 있는 폴더 (끝에 \ 포함)
+        bool Init(void* windowHandle, uint32_t width, uint32_t height, const std::wstring& shaderDirectory);
         void Shutdown();
 
         void BeginFrame() override;
@@ -74,6 +79,9 @@ namespace le::renderer
         std::unique_ptr<SwapChain> m_swapChain;
         std::unique_ptr<CommandContext> m_commands;
         std::unique_ptr<SceneViewTarget> m_sceneView;
+        std::unique_ptr<FrameConstants> m_frameConstants;
+        std::unique_ptr<ScenePipeline> m_pipeline;
+        std::unique_ptr<MeshBufferCache> m_meshCache;
 
         uint32_t m_frameIndex;
         bool m_initialized;

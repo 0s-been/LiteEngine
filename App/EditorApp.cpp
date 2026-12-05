@@ -18,6 +18,8 @@
 
 #include <windows.h>
 
+#include <string>
+
 namespace le::app
 {
     const uint32_t kInitialWindowWidth = 1600;
@@ -27,6 +29,22 @@ namespace le::app
     // 임시 고정 카메라 위치 (TODO(M4): EditorCamera로 교체)
     const le::core::Vec3 kFixedCameraPosition(0.0f, 3.0f, -7.0f);
     const le::core::Vec3 kFixedCameraTarget(0.0f, 0.0f, 0.0f);
+
+    // 실행 파일이 있는 폴더 (끝에 \ 포함). 셰이더는 빌드 후 이 폴더의 shaders\로 복사된다
+    // [설계] 경로를 정하는 건 조립하는 쪽(App)의 일이라서 렌더러에는 폴더 경로만 넘긴다
+    static std::wstring GetExecutableDirectory()
+    {
+        wchar_t path[MAX_PATH] = {};
+        GetModuleFileNameW(nullptr, path, MAX_PATH);
+
+        std::wstring fullPath = path;
+        size_t lastSlash = fullPath.find_last_of(L"\\/");
+        if (lastSlash == std::wstring::npos)
+        {
+            return L"";
+        }
+        return fullPath.substr(0, lastSlash + 1);
+    }
 
     EditorApp::EditorApp()
     {
@@ -58,7 +76,8 @@ namespace le::app
 
         // 4. Renderer
         m_renderer = std::make_unique<renderer::DX12Renderer>();
-        if (!m_renderer->Init(m_window->GetNativeHandle(), m_window->GetWidth(), m_window->GetHeight()))
+        std::wstring shaderDirectory = GetExecutableDirectory() + L"shaders\\";
+        if (!m_renderer->Init(m_window->GetNativeHandle(), m_window->GetWidth(), m_window->GetHeight(), shaderDirectory))
         {
             return false;
         }
