@@ -74,6 +74,15 @@ namespace le::editor
             {
                 outSettings.skybox = ParseBool(value, outSettings.skybox);
             }
+            else if (key == "lightYaw")
+            {
+                // 숫자가 아니면 0이 된다. 범위는 Presenter가 자른다
+                outSettings.lightYaw = static_cast<float>(std::atof(value.c_str()));
+            }
+            else if (key == "lightPitch")
+            {
+                outSettings.lightPitch = static_cast<float>(std::atof(value.c_str()));
+            }
             else if (key == "shadows")
             {
                 outSettings.shadows = ParseBool(value, outSettings.shadows);
@@ -117,6 +126,8 @@ namespace le::editor
         file << "frustumCulling=" << (settings.frustumCulling ? 1 : 0) << "\n";
         file << "instancing=" << (settings.instancing ? 1 : 0) << "\n";
         file << "skybox=" << (settings.skybox ? 1 : 0) << "\n";
+        file << "lightYaw=" << settings.lightYaw << "\n";
+        file << "lightPitch=" << settings.lightPitch << "\n";
         file << "shadows=" << (settings.shadows ? 1 : 0) << "\n";
         file << "softShadows=" << (settings.softShadows ? 1 : 0) << "\n";
         file << "shadowBias=" << settings.shadowBias << "\n";

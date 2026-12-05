@@ -9,6 +9,9 @@ namespace le::editor
 {
     // 그림자 bias 슬라이더의 최댓값. 이보다 크면 그림자가 물체에서 떨어져 보이는 게 너무 커서 의미가 없다
     const float kMaxShadowBias = 0.01f;
+    // 빛 높이 범위. 0에 가까우면 그림자가 끝없이 길어져서 섀도우맵 해상도가 부족해진다
+    const float kMinLightPitch = 5.0f;
+    const float kMaxLightPitch = 90.0f;
 
     // 화면에 보여 줄 DebugView 이름. 순서는 DebugView enum과 같다
     static const char* kDebugViewNames[] = { "Final", "Depth", "Shadow Map" };
@@ -23,6 +26,7 @@ namespace le::editor
     {
         float farPlane = m_camera.GetFarPlane();
         m_store.Load(m_settings, farPlane);
+        ClampLightAngles();
         m_camera.SetFarPlane(farPlane);
     }
 
@@ -106,6 +110,54 @@ namespace le::editor
     {
         m_settings.skybox = enabled;
         SaveSettings();
+    }
+
+    void RenderSettingsPresenter::OnLightYawChanged(float yawDegrees)
+    {
+        m_settings.lightYaw = yawDegrees;
+        ClampLightAngles();
+    }
+
+    void RenderSettingsPresenter::OnLightPitchChanged(float pitchDegrees)
+    {
+        m_settings.lightPitch = pitchDegrees;
+        ClampLightAngles();
+    }
+
+    void RenderSettingsPresenter::OnLightEditFinished()
+    {
+        SaveSettings();
+    }
+
+    float RenderSettingsPresenter::GetMinLightPitch() const
+    {
+        return kMinLightPitch;
+    }
+
+    float RenderSettingsPresenter::GetMaxLightPitch() const
+    {
+        return kMaxLightPitch;
+    }
+
+    void RenderSettingsPresenter::ClampLightAngles()
+    {
+        // yaw는 0 ~ 360으로 감는다 (370도 = 10도)
+        while (m_settings.lightYaw < 0.0f)
+        {
+            m_settings.lightYaw = m_settings.lightYaw + 360.0f;
+        }
+        while (m_settings.lightYaw > 360.0f)
+        {
+            m_settings.lightYaw = m_settings.lightYaw - 360.0f;
+        }
+        if (m_settings.lightPitch < kMinLightPitch)
+        {
+            m_settings.lightPitch = kMinLightPitch;
+        }
+        if (m_settings.lightPitch > kMaxLightPitch)
+        {
+            m_settings.lightPitch = kMaxLightPitch;
+        }
     }
 
     void RenderSettingsPresenter::OnShadowsChanged(bool enabled)

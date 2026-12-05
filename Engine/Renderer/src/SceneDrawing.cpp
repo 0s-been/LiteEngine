@@ -241,6 +241,16 @@ namespace le::renderer
         return hasAny;
     }
 
+    core::Vec3 MakeLightDirection(float yawDegrees, float pitchDegrees)
+    {
+        // 수평 성분의 길이가 cos(pitch), 아래로 내려가는 성분이 sin(pitch)
+        float yaw = core::ToRadians(yawDegrees);
+        float pitch = core::ToRadians(pitchDegrees);
+        float horizontal = std::cos(pitch);
+        core::Vec3 direction(std::sin(yaw) * horizontal, -std::sin(pitch), std::cos(yaw) * horizontal);
+        return core::Normalize(direction);
+    }
+
     core::Mat4 MakeDirectionalLightViewProjection(const core::Vec3& lightDirection, const core::AABB& sceneBounds)
     {
         // 1. 씬 상자를 감싸는 구. 빛이 어느 방향이든 구는 같은 크기라서 상자를 매번 다시 투영할 필요가 없다

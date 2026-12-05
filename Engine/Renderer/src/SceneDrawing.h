@@ -72,6 +72,9 @@ namespace le::renderer
     bool ComputeObjectsBounds(const std::vector<const scene::SceneObject*>& objects, const scene::MeshLibrary& meshes,
                               core::AABB& outBounds);
 
+    // yaw / pitch(도)로 빛이 "나아가는" 방향(정규화)을 만든다. pitch가 높을수록 아래로 내리쬔다
+    core::Vec3 MakeLightDirection(float yawDegrees, float pitchDegrees);
+
     // 방향광 섀도우맵용 view * projection. 씬 상자를 감싸는 구가 섀도우맵에 꼭 맞게 들어간다
     // [설계] 카메라 절두체에 맞추는 방식(화질 좋음)보다 단순하고, 카메라가 움직여도 그림자가 떨리지 않는다
     core::Mat4 MakeDirectionalLightViewProjection(const core::Vec3& lightDirection, const core::AABB& sceneBounds);

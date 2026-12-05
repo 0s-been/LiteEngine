@@ -63,7 +63,29 @@ namespace le::editor
             m_presenter.OnSkyboxChanged(skybox);
         }
 
-        // 4. 그림자
+        // 4. 빛 방향 (그림자가 따라 움직이는지 보려고)
+        ImGui::SeparatorText("Light");
+        float lightYaw = settings.lightYaw;
+        if (ImGui::SliderFloat("Yaw", &lightYaw, 0.0f, 360.0f, "%.0f deg"))
+        {
+            m_presenter.OnLightYawChanged(lightYaw);
+        }
+        if (ImGui::IsItemDeactivatedAfterEdit())
+        {
+            m_presenter.OnLightEditFinished();
+        }
+        float lightPitch = settings.lightPitch;
+        if (ImGui::SliderFloat("Pitch", &lightPitch, m_presenter.GetMinLightPitch(), m_presenter.GetMaxLightPitch(),
+                               "%.0f deg"))
+        {
+            m_presenter.OnLightPitchChanged(lightPitch);
+        }
+        if (ImGui::IsItemDeactivatedAfterEdit())
+        {
+            m_presenter.OnLightEditFinished();
+        }
+
+        // 5. 그림자
         ImGui::SeparatorText("Shadows");
         bool shadows = settings.shadows;
         if (ImGui::Checkbox("Shadows", &shadows))
@@ -88,7 +110,7 @@ namespace le::editor
         }
         ImGui::EndDisabled();
 
-        // 5. 최적화 기술
+        // 6. 최적화 기술
         ImGui::SeparatorText("Optimization");
         bool frustumCulling = settings.frustumCulling;
         if (ImGui::Checkbox("Frustum Culling", &frustumCulling))
@@ -101,7 +123,7 @@ namespace le::editor
             m_presenter.OnInstancingChanged(instancing);
         }
 
-        // 6. 통계 (지난 프레임 값)
+        // 7. 통계 (지난 프레임 값)
         ImGui::SeparatorText("Stats");
         const renderer::RenderStats& stats = m_presenter.GetStats();
         ImGui::Text("Objects     %u (drawn %u / culled %u)", stats.totalObjects, stats.drawnObjects, stats.culledObjects);

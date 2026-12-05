@@ -32,8 +32,7 @@ namespace le::renderer
     // 깊이맵 보기에서 이 거리(월드 단위)부터 흰색. 기본 씬과 Test Grid가 잘 보이는 값으로 정했다
     const float kDepthViewMaxDistance = 30.0f;
 
-    // 조명: 빛이 나아가는 방향(위 앞쪽에서 비스듬히 내려옴)과 ambient 밝기
-    const le::core::Vec3 kLightDirection(0.4f, -1.0f, 0.6f);
+    // 조명: ambient 밝기 (빛 방향은 RenderSettings의 lightYaw / lightPitch)
     const float kAmbient = 0.2f;
     // 선택 하이라이트 색 (주황)
     const scene::Color kHighlightColor = { 1.0f, 0.6f, 0.1f, 1.0f };
@@ -256,7 +255,7 @@ namespace le::renderer
         }
 
         // 3. 빛 행렬: 씬 전체 상자에 맞춘다. 그릴 것이 없으면 그림자도 없다
-        core::Vec3 lightDirection = core::Normalize(kLightDirection);
+        core::Vec3 lightDirection = MakeLightDirection(m_settings.lightYaw, m_settings.lightPitch);
         core::AABB sceneBounds;
         bool drawShadows = m_settings.shadows && ComputeObjectsBounds(drawableObjects, meshes, sceneBounds);
         core::Mat4 lightViewProjection = core::Mat4::Identity();

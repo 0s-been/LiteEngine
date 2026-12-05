@@ -22,6 +22,10 @@ namespace le::renderer
         bool frustumCulling = true;
         bool instancing = true;
         bool skybox = true;          // 큐브맵 하늘 (끄면 단색 배경)
+        // 방향광. yaw: 위에서 봤을 때 빛이 나아가는 방향(도, +Z가 0, +X 쪽으로 돈다), pitch: 수평선 위 높이(도, 90이면 바로 위)
+        // 기본값은 M7까지 쓰던 고정 방향 (0.4, -1, 0.6)과 같다
+        float lightYaw = 34.0f;
+        float lightPitch = 54.0f;
         bool shadows = true;         // 방향광 섀도우맵
         bool softShadows = true;     // PCF 3x3 (끄면 한 번만 비교해서 경계가 계단진다)
         float shadowBias = 0.002f;   // 섀도우맵 깊이(0 ~ 1) 단위. 너무 작으면 줄무늬(acne), 너무 크면 그림자가 뜬다
