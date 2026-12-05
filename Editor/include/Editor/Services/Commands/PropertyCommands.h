@@ -53,22 +53,26 @@ namespace le::editor
         scene::Transform m_after;
     };
 
-    class SetColorCommand : public ICommand
+    // 머티리얼 편집 (색, Metallic, Roughness, 노멀맵).
+    // [설계] M9까지는 SetColorCommand였다. 값마다 Command를 따로 만들면 4개가 되는데 하는 일은 똑같아서,
+    //        머티리얼 전체의 before / after를 들고 있는 Command 하나로 바꿨다
+    class SetMaterialCommand : public ICommand
     {
     public:
-        SetColorCommand(scene::Scene& scene, core::ObjectId id, const scene::Color& before, const scene::Color& after);
+        SetMaterialCommand(scene::Scene& scene, core::ObjectId id, const scene::Material& before,
+                           const scene::Material& after);
 
         void Execute() override;
         void Undo() override;
         const char* GetName() const override;
 
     private:
-        void Apply(const scene::Color& color);
+        void Apply(const scene::Material& material);
 
         scene::Scene& m_scene;
         core::ObjectId m_id;
-        scene::Color m_before;
-        scene::Color m_after;
+        scene::Material m_before;
+        scene::Material m_after;
     };
 
     // 지침 표에는 없지만 Inspector의 Active 체크도 되돌릴 수 있어야 해서 추가했다

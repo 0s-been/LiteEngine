@@ -66,10 +66,10 @@ namespace le::editor
         object->transform = transform;
     }
 
-    // ---- SetColorCommand ----
+    // ---- SetMaterialCommand ----
 
-    SetColorCommand::SetColorCommand(scene::Scene& scene, core::ObjectId id, const scene::Color& before,
-                                     const scene::Color& after)
+    SetMaterialCommand::SetMaterialCommand(scene::Scene& scene, core::ObjectId id, const scene::Material& before,
+                                           const scene::Material& after)
         : m_scene(scene)
         , m_id(id)
         , m_before(before)
@@ -77,29 +77,29 @@ namespace le::editor
     {
     }
 
-    void SetColorCommand::Execute()
+    void SetMaterialCommand::Execute()
     {
         Apply(m_after);
     }
 
-    void SetColorCommand::Undo()
+    void SetMaterialCommand::Undo()
     {
         Apply(m_before);
     }
 
-    const char* SetColorCommand::GetName() const
+    const char* SetMaterialCommand::GetName() const
     {
-        return "Color";
+        return "Material";
     }
 
-    void SetColorCommand::Apply(const scene::Color& color)
+    void SetMaterialCommand::Apply(const scene::Material& material)
     {
         scene::SceneObject* object = m_scene.FindObject(m_id);
         if (object == nullptr || !object->hasMeshRenderer)
         {
             return;
         }
-        object->meshRenderer.color = color;
+        object->meshRenderer.material = material;
     }
 
     // ---- SetActiveCommand ----

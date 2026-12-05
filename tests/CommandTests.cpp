@@ -75,7 +75,8 @@ static void TestDelete(tests::TestCounter& counter)
     // 구의 값을 바꿔 둔다
     scene::SceneObject* object = world.scene.FindObject(sphere);
     object->transform.SetPosition(core::Vec3(1.0f, 2.0f, 3.0f));
-    object->meshRenderer.color.r = 0.25f;
+    object->meshRenderer.material.baseColor.r = 0.25f;
+    object->meshRenderer.material.normalMap = scene::NormalMap::Bricks;
 
     world.selection.Select(sphere);
     world.actions.DeleteSelected();
@@ -88,7 +89,8 @@ static void TestDelete(tests::TestCounter& counter)
     if (restored != nullptr)
     {
         LE_CHECK(counter, restored->transform.GetPosition().y == 2.0f);
-        LE_CHECK(counter, restored->meshRenderer.color.r == 0.25f);
+        LE_CHECK(counter, restored->meshRenderer.material.baseColor.r == 0.25f);
+        LE_CHECK(counter, restored->meshRenderer.material.normalMap == scene::NormalMap::Bricks);
     }
     LE_CHECK(counter, world.scene.GetOrderIndex(sphere) == 1);
 
@@ -168,14 +170,24 @@ static void TestPropertyCommands(tests::TestCounter& counter)
     LE_CHECK(counter, object->transform.GetPosition().y == 0.0f);
     world.history.Redo();
 
-    // 3. 색
-    scene::Color oldColor = object->meshRenderer.color;
-    scene::Color newColor = oldColor;
-    newColor.g = 0.1f;
-    object->meshRenderer.color = newColor;
-    world.actions.CommitColor(id, oldColor, newColor);
+    // 3. 머티리얼 (색, Metallic, Roughness, 노멀맵을 한 번에 바꾸고 한 번에 되돌린다)
+    scene::Material oldMaterial = object->meshRenderer.material;
+    scene::Material newMaterial = oldMaterial;
+    newMaterial.baseColor.g = 0.1f;
+    newMaterial.metallic = 1.0f;
+    newMaterial.roughness = 0.2f;
+    newMaterial.normalMap = scene::NormalMap::Tiles;
+    object->meshRenderer.material = newMaterial;
+    world.actions.CommitMaterial(id, oldMaterial, newMaterial);
     world.history.Undo();
-    LE_CHECK(counter, object->meshRenderer.color.g == oldColor.g);
+    LE_CHECK(counter, scene::IsSameMaterial(object->meshRenderer.material, oldMaterial));
+    world.history.Redo();
+    LE_CHECK(counter, scene::IsSameMaterial(object->meshRenderer.material, newMaterial));
+    world.history.Undo();
+    // 값이 같으면 기록하지 않는다 (기록했다면 새 실행이라 Redo가 비워진다)
+    world.actions.CommitMaterial(id, oldMaterial, oldMaterial);
+    LE_CHECK(counter, world.history.CanRedo());
+    world.history.Redo();
 
     // 4. 활성
     world.actions.SetActive(id, false);

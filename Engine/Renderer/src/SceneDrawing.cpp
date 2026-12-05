@@ -167,7 +167,7 @@ namespace le::renderer
             }
 
             batches[batchIndex].instances.push_back(
-                MakeObjectData(object->transform.GetWorldMatrix(), object->meshRenderer.color));
+                MakeObjectData(object->transform.GetWorldMatrix(), object->meshRenderer.material.baseColor));
         }
         return batches;
     }
@@ -202,7 +202,7 @@ namespace le::renderer
         {
             const scene::SceneObject* object = objects[i];
             if (DrawMesh(commandList, meshCache, frameConstants, meshes, object->meshRenderer.mesh,
-                         object->transform.GetWorldMatrix(), object->meshRenderer.color))
+                         object->transform.GetWorldMatrix(), object->meshRenderer.material.baseColor))
             {
                 stats.drawnObjects = stats.drawnObjects + 1;
                 stats.drawCalls = stats.drawCalls + 1;

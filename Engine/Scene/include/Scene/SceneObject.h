@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Scene/Material.h"
 #include "Scene/MeshLibrary.h"
 #include "Scene/Transform.h"
 
@@ -7,19 +8,12 @@
 
 namespace le::scene
 {
-    struct Color
-    {
-        float r = 0.8f;
-        float g = 0.8f;
-        float b = 0.8f;
-        float a = 1.0f;
-    };
-
-    // 메시를 어떤 색으로 그릴지. 단순한 데이터 묶음이다
+    // 메시를 어떤 재질로 그릴지. 단순한 데이터 묶음이다
+    // (M10에서 색 하나였던 color를 Material로 바꿨다)
     struct MeshRenderer
     {
         MeshId mesh;
-        Color color;
+        Material material;
         bool visible = true;
     };
 

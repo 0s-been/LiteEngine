@@ -26,6 +26,22 @@ namespace le::editor
         return value;
     }
 
+    // Roughness가 0이면 하이라이트가 한 점에 몰려서 거의 보이지 않는다
+    const float kMinRoughness = 0.05f;
+
+    static float ClampRange(float value, float minValue, float maxValue)
+    {
+        if (value < minValue)
+        {
+            return minValue;
+        }
+        if (value > maxValue)
+        {
+            return maxValue;
+        }
+        return value;
+    }
+
     InspectorPresenter::InspectorPresenter(scene::Scene& scene, const scene::MeshLibrary& meshes,
                                            Selection& selection, ObjectActions& actions)
         : m_scene(scene)
@@ -35,7 +51,7 @@ namespace le::editor
         , m_editing(false)
         , m_stableId()
         , m_stableTransform()
-        , m_stableColor()
+        , m_stableMaterial()
         , m_rotationCacheId()
         , m_rotationCacheQuat()
         , m_rotationCacheDegrees()
@@ -62,7 +78,7 @@ namespace le::editor
         {
             m_stableId = id;
             m_stableTransform = object->transform;
-            m_stableColor = object->meshRenderer.color;
+            m_stableMaterial = object->meshRenderer.material;
         }
 
         m_state.hasObject = true;
@@ -90,7 +106,7 @@ namespace le::editor
             {
                 m_state.meshName = *meshName;
             }
-            m_state.color = object->meshRenderer.color;
+            m_state.material = object->meshRenderer.material;
         }
         return m_state;
     }
@@ -137,7 +153,7 @@ namespace le::editor
         m_actions.CommitTransform(m_stableId, m_stableTransform, object->transform);
         if (object->hasMeshRenderer)
         {
-            m_actions.CommitColor(m_stableId, m_stableColor, object->meshRenderer.color);
+            m_actions.CommitMaterial(m_stableId, m_stableMaterial, object->meshRenderer.material);
         }
     }
 
@@ -178,14 +194,29 @@ namespace le::editor
         object->transform.SetScale(safeScale);
     }
 
-    void InspectorPresenter::OnColorChanged(const scene::Color& color)
+    void InspectorPresenter::OnMaterialChanged(const scene::Material& material)
     {
         scene::SceneObject* object = FindEditedObject();
         if (object == nullptr || !object->hasMeshRenderer)
         {
             return;
         }
-        object->meshRenderer.color = color;
+
+        // Metallic / Roughness는 0 ~ 1. Roughness가 0이면 하이라이트가 한 점에 몰려서 거의 안 보여서 조금 남긴다
+        scene::Material safeMaterial = material;
+        safeMaterial.metallic = ClampRange(safeMaterial.metallic, 0.0f, 1.0f);
+        safeMaterial.roughness = ClampRange(safeMaterial.roughness, kMinRoughness, 1.0f);
+        object->meshRenderer.material = safeMaterial;
+    }
+
+    int InspectorPresenter::GetNormalMapCount() const
+    {
+        return static_cast<int>(scene::NormalMap::Count);
+    }
+
+    const char* InspectorPresenter::GetNormalMapName(int index) const
+    {
+        return scene::GetNormalMapName(static_cast<scene::NormalMap>(index));
     }
 
     scene::SceneObject* InspectorPresenter::FindEditedObject()

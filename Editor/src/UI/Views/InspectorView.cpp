@@ -120,11 +120,14 @@ namespace le::editor
             ImGui::SeparatorText("Mesh Renderer");
             ImGui::Text("Mesh: %s", state.meshName.c_str());
 
+            // 5. Material
+            ImGui::SeparatorText("Material");
+
             // [주의] 색 위젯은 다른 위젯과 다르게 "지난 프레임에 잡고 있었나"를 직접 기억해서 시작 / 끝을 판단한다.
             //        색 고르기 팝업(picker) 안에서 드래그하면 IsItemActive는 맞게 나오지만,
             //        놓을 때 IsItemDeactivated가 오지 않는다 (ImGui 소스 ColorEdit4 끝부분 확인).
-            float color[3] = { state.color.r, state.color.g, state.color.b };
-            bool colorChanged = ImGui::ColorEdit3("Color", color);
+            float color[3] = { state.material.baseColor.r, state.material.baseColor.g, state.material.baseColor.b };
+            bool colorChanged = ImGui::ColorEdit3("Base Color", color);
             bool colorActive = ImGui::IsItemActive();
 
             // 1. 잡기 시작
@@ -142,11 +145,11 @@ namespace le::editor
                     m_presenter.OnEditBegin();
                 }
 
-                scene::Color newColor = state.color;
-                newColor.r = color[0];
-                newColor.g = color[1];
-                newColor.b = color[2];
-                m_presenter.OnColorChanged(newColor);
+                scene::Material newMaterial = state.material;
+                newMaterial.baseColor.r = color[0];
+                newMaterial.baseColor.g = color[1];
+                newMaterial.baseColor.b = color[2];
+                m_presenter.OnMaterialChanged(newMaterial);
 
                 if (singleEdit)
                 {
@@ -160,6 +163,50 @@ namespace le::editor
                 m_presenter.OnEditEnd();
             }
             m_colorWasActive = colorActive;
+
+            // Metallic / Roughness: 드래그 한 번 = Undo 한 번 (Transform과 같은 방식)
+            float metallic = state.material.metallic;
+            bool metallicChanged = ImGui::SliderFloat("Metallic", &metallic, 0.0f, 1.0f, "%.2f");
+            ReportEditState();
+            if (metallicChanged)
+            {
+                scene::Material newMaterial = state.material;
+                newMaterial.metallic = metallic;
+                m_presenter.OnMaterialChanged(newMaterial);
+            }
+
+            float roughness = state.material.roughness;
+            bool roughnessChanged = ImGui::SliderFloat("Roughness", &roughness, 0.0f, 1.0f, "%.2f");
+            ReportEditState();
+            if (roughnessChanged)
+            {
+                scene::Material newMaterial = state.material;
+                newMaterial.roughness = roughness;
+                m_presenter.OnMaterialChanged(newMaterial);
+            }
+
+            // 노멀맵 콤보: 고르는 순간 끝나는 편집이라 시작 + 반영 + 끝을 한 번에 부른다
+            int currentNormalMap = static_cast<int>(state.material.normalMap);
+            if (ImGui::BeginCombo("Normal Map", m_presenter.GetNormalMapName(currentNormalMap)))
+            {
+                for (int i = 0; i < m_presenter.GetNormalMapCount(); ++i)
+                {
+                    bool isSelected = (i == currentNormalMap);
+                    if (ImGui::Selectable(m_presenter.GetNormalMapName(i), isSelected) && !isSelected)
+                    {
+                        scene::Material newMaterial = state.material;
+                        newMaterial.normalMap = static_cast<scene::NormalMap>(i);
+                        m_presenter.OnEditBegin();
+                        m_presenter.OnMaterialChanged(newMaterial);
+                        m_presenter.OnEditEnd();
+                    }
+                    if (isSelected)
+                    {
+                        ImGui::SetItemDefaultFocus();
+                    }
+                }
+                ImGui::EndCombo();
+            }
         }
 
         ImGui::End();

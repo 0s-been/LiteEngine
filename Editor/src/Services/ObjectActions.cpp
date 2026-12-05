@@ -114,9 +114,10 @@ namespace le::editor
                                                         start + kSpacing * static_cast<float>(row)));
 
                 // 위치에 따라 색을 조금씩 바꿔서 인스턴스마다 색이 다르게 들어가는지 볼 수 있게 한다
-                object.meshRenderer.color.r = 0.3f + 0.6f * static_cast<float>(column) / static_cast<float>(kGridSize - 1);
-                object.meshRenderer.color.g = 0.5f;
-                object.meshRenderer.color.b = 0.3f + 0.6f * static_cast<float>(row) / static_cast<float>(kGridSize - 1);
+                scene::Color& color = object.meshRenderer.material.baseColor;
+                color.r = 0.3f + 0.6f * static_cast<float>(column) / static_cast<float>(kGridSize - 1);
+                color.g = 0.5f;
+                color.b = 0.3f + 0.6f * static_cast<float>(row) / static_cast<float>(kGridSize - 1);
                 objects.push_back(object);
             }
         }
@@ -216,13 +217,13 @@ namespace le::editor
         m_history.Execute(std::make_unique<SetTransformCommand>(m_scene, id, before, after));
     }
 
-    void ObjectActions::CommitColor(core::ObjectId id, const scene::Color& before, const scene::Color& after)
+    void ObjectActions::CommitMaterial(core::ObjectId id, const scene::Material& before, const scene::Material& after)
     {
-        if (before.r == after.r && before.g == after.g && before.b == after.b && before.a == after.a)
+        if (scene::IsSameMaterial(before, after))
         {
             return;
         }
-        m_history.Execute(std::make_unique<SetColorCommand>(m_scene, id, before, after));
+        m_history.Execute(std::make_unique<SetMaterialCommand>(m_scene, id, before, after));
     }
 
     void ObjectActions::NewScene()

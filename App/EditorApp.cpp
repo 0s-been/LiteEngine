@@ -271,14 +271,14 @@ namespace le::app
         plane.name = "Plane";
         plane.hasMeshRenderer = true;
         plane.meshRenderer.mesh = m_meshLibrary->GetPrimitiveMesh(core::PrimitiveType::Plane);
-        plane.meshRenderer.color = scene::Color{ 0.60f, 0.60f, 0.60f, 1.0f };
+        plane.meshRenderer.material.baseColor = scene::Color{ 0.60f, 0.60f, 0.60f, 1.0f };
         m_scene->CreateObject(plane);
 
         scene::SceneObject cube;
         cube.name = "Cube";
         cube.hasMeshRenderer = true;
         cube.meshRenderer.mesh = m_meshLibrary->GetPrimitiveMesh(core::PrimitiveType::Cube);
-        cube.meshRenderer.color = scene::Color{ 0.90f, 0.55f, 0.20f, 1.0f };
+        cube.meshRenderer.material.baseColor = scene::Color{ 0.90f, 0.55f, 0.20f, 1.0f };
         cube.transform.SetPosition(core::Vec3(-1.5f, 0.5f, 0.0f));
         m_scene->CreateObject(cube);
 
@@ -286,7 +286,7 @@ namespace le::app
         sphere.name = "Sphere";
         sphere.hasMeshRenderer = true;
         sphere.meshRenderer.mesh = m_meshLibrary->GetPrimitiveMesh(core::PrimitiveType::Sphere);
-        sphere.meshRenderer.color = scene::Color{ 0.30f, 0.60f, 0.90f, 1.0f };
+        sphere.meshRenderer.material.baseColor = scene::Color{ 0.30f, 0.60f, 0.90f, 1.0f };
         sphere.transform.SetPosition(core::Vec3(1.5f, 0.5f, 0.0f));
         m_scene->CreateObject(sphere);
     }

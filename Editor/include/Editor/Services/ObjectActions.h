@@ -45,7 +45,7 @@ namespace le::editor
         void SetActive(core::ObjectId id, bool active);
         // Inspector 편집이 끝났을 때 한 번 부른다 (드래그 한 번 = Undo 한 번). 값이 같으면 기록하지 않는다
         void CommitTransform(core::ObjectId id, const scene::Transform& before, const scene::Transform& after);
-        void CommitColor(core::ObjectId id, const scene::Color& before, const scene::Color& after);
+        void CommitMaterial(core::ObjectId id, const scene::Material& before, const scene::Material& after);
 
         // 모든 오브젝트를 지운다. 되돌릴 수 없어서 Undo 이력도 비운다 (File > New Scene)
         void NewScene();
