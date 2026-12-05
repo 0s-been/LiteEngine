@@ -43,8 +43,6 @@ namespace le::renderer
         bool CreateRootSignature();
         bool CreatePipelineState(ID3DBlob* vertexShader, ID3DBlob* pixelShader, bool wireframe,
                                  const wchar_t* name, ComPtr<ID3D12PipelineState>& outPipelineState);
-        bool CompileShader(const std::wstring& path, const char* entryPoint, const char* target,
-                           ComPtr<ID3DBlob>& outBlob);
 
         DX12Device& m_device;
         ComPtr<ID3D12RootSignature> m_rootSignature;

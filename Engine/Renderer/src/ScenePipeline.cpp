@@ -1,10 +1,10 @@
 #include "ScenePipeline.h"
 
 #include "DX12Device.h"
+#include "ShaderCompiler.h"
 
 #include "Core/Log.h"
 
-#include <d3dcompiler.h>
 #include <d3dx12.h>
 
 namespace le::renderer
@@ -13,22 +13,6 @@ namespace le::renderer
     // 하이라이트 선을 면보다 앞으로 당기는 양. 직접 보면서 선이 끊기지 않는 값으로 정했다
     const INT kHighlightDepthBias = -1000;
     const FLOAT kHighlightSlopeDepthBias = -1.0f;
-
-    // 로그에 쓰려고 wstring 경로를 UTF-8 문자열로 바꾼다
-    static std::string ToUtf8(const std::wstring& text)
-    {
-        if (text.empty())
-        {
-            return std::string();
-        }
-
-        int size = WideCharToMultiByte(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()),
-                                       nullptr, 0, nullptr, nullptr);
-        std::string result(static_cast<size_t>(size), '\0');
-        WideCharToMultiByte(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()),
-                            &result[0], size, nullptr, nullptr);
-        return result;
-    }
 
     ScenePipeline::ScenePipeline(DX12Device& device)
         : m_device(device)
@@ -49,19 +33,19 @@ namespace le::renderer
         ComPtr<ID3DBlob> instancedVertexShader;
         ComPtr<ID3DBlob> litPixelShader;
         ComPtr<ID3DBlob> unlitPixelShader;
-        if (!CompileShader(shaderPath, "VSMain", "vs_5_1", vertexShader))
+        if (!CompileShaderFromFile(shaderPath, "VSMain", "vs_5_1", vertexShader))
         {
             return false;
         }
-        if (!CompileShader(shaderPath, "VSInstanced", "vs_5_1", instancedVertexShader))
+        if (!CompileShaderFromFile(shaderPath, "VSInstanced", "vs_5_1", instancedVertexShader))
         {
             return false;
         }
-        if (!CompileShader(shaderPath, "PSMain", "ps_5_1", litPixelShader))
+        if (!CompileShaderFromFile(shaderPath, "PSMain", "ps_5_1", litPixelShader))
         {
             return false;
         }
-        if (!CompileShader(shaderPath, "PSUnlit", "ps_5_1", unlitPixelShader))
+        if (!CompileShaderFromFile(shaderPath, "PSUnlit", "ps_5_1", unlitPixelShader))
         {
             return false;
         }
@@ -190,46 +174,6 @@ namespace le::renderer
         LE_HR(m_device.GetDevice()->CreateRootSignature(0, serialized->GetBufferPointer(), serialized->GetBufferSize(),
                                                        IID_PPV_ARGS(&m_rootSignature)));
         m_rootSignature->SetName(L"MeshRootSignature");
-        return true;
-    }
-
-    bool ScenePipeline::CompileShader(const std::wstring& path, const char* entryPoint, const char* target,
-                                      ComPtr<ID3DBlob>& outBlob)
-    {
-        UINT flags = D3DCOMPILE_ENABLE_STRICTNESS;
-#ifdef _DEBUG
-        // 디버그 빌드에서는 PIX / RenderDoc에서 셰이더 코드를 보기 쉽게 최적화를 끈다
-        flags |= D3DCOMPILE_DEBUG | D3DCOMPILE_SKIP_OPTIMIZATION;
-#endif
-
-        ComPtr<ID3DBlob> errors;
-        HRESULT hr = D3DCompileFromFile(path.c_str(), nullptr, D3D_COMPILE_STANDARD_FILE_INCLUDE,
-                                        entryPoint, target, flags, 0, &outBlob, &errors);
-
-        // 컴파일 에러 / 경고 메시지는 Console에 그대로 출력한다
-        if (errors != nullptr)
-        {
-            const char* message = static_cast<const char*>(errors->GetBufferPointer());
-            if (FAILED(hr))
-            {
-                core::Log::Error("셰이더 컴파일 실패 (%s, %s):\n%s", entryPoint, target, message);
-            }
-            else
-            {
-                core::Log::Warn("셰이더 컴파일 경고 (%s, %s):\n%s", entryPoint, target, message);
-            }
-        }
-
-        if (FAILED(hr))
-        {
-            if (errors == nullptr)
-            {
-                // 에러 메시지가 없으면 대부분 파일을 못 찾은 경우다
-                core::Log::Error("셰이더 파일을 열 수 없습니다: %s (hr = 0x%08X)",
-                                 ToUtf8(path).c_str(), static_cast<unsigned int>(hr));
-            }
-            return false;
-        }
         return true;
     }
 }
