@@ -345,7 +345,7 @@ sequenceDiagram
 
 ### 3.6 그래픽스 기술
 
-M6까지 만든 핵심 기능 위에 그래픽스 기술을 하나씩 얹고 있습니다. 기술마다 켜고 끄면서 차이를 볼 수 있게 하는 것이 목표입니다. M10까지 Render Settings 패널, 절두체 컬링, GPU 인스턴싱, 깊이맵 보기, 큐브맵 스카이박스, 섀도우맵, SSAO, MSAA, PBR, 노멀맵을 넣었습니다.
+M6까지 만든 핵심 기능 위에 그래픽스 기술을 하나씩 얹고 있습니다. 기술마다 켜고 끄면서 차이를 볼 수 있게 하는 것이 목표입니다. M10까지 Render Settings 패널, 절두체 컬링, GPU 인스턴싱, 깊이맵 보기, 큐브맵 스카이박스, 섀도우맵, SSAO, MSAA, PBR, 노멀맵을 넣었습니다. M11에서는 HDR, 톤 매핑, 감마 보정을 넣었습니다.
 
 #### 동작 방식
 
@@ -373,6 +373,12 @@ MSAA(Multi-Sample Anti-Aliasing)는 픽셀 하나에 샘플을 4개씩 두고 �
 
 PBR(Physically Based Rendering)은 빛 반사를 물리 공식에 가깝게 계산하는 방법입니다. 여기서는 Cook-Torrance 방식을 썼습니다. 반사광은 세 가지를 곱해서 구합니다. 표면의 작은 면들이 하이라이트 방향을 얼마나 보는지(D, GGX), 작은 면끼리 가려서 빛이 줄어드는 정도(G, Smith), 비스듬히 볼수록 반사가 세지는 정도(F, Schlick)입니다. Metallic이 1이면 확산광이 없어지고 반사광이 물체 색을 띱니다. Roughness가 크면 하이라이트가 넓고 흐려집니다. 반사광은 보는 방향에 따라 달라서 카메라를 돌리면 하이라이트도 움직입니다. 빛 세기를 맞춰 두어서, PBR을 끄면(Lambert) 비금속은 밝기가 비슷하고 하이라이트만 사라집니다. 환경맵이 없어서 간접광은 "ambient x 색" 하나로 대신합니다. 그래서 금속은 하이라이트 말고는 꽤 어둡게 보입니다.
 
+한 프레임은 `RenderScene` 안에서 다음 순서로 그립니다. 준비(카메라 행렬, 컬링, 빛 행렬, 프레임 상수) → 섀도우 패스 → 프리패스 + SSAO → 메인 패스(오브젝트, 스카이박스, 디버그 화면, 하이라이트, resolve) → 후처리(톤 매핑) 순서입니다. M11에서 `RenderScene`이 이 단계 함수들을 순서대로 부르기만 하도록 정리했습니다. 단계끼리 넘기는 값은 `FrameContext` 구조체에 담겨 있습니다.
+
+HDR(High Dynamic Range)은 씬을 8비트(0~1) 대신 float 텍스처에 그려서, 1보다 밝은 값도 잘리지 않고 남게 하는 방법입니다. 이렇게 그린 값은 모니터에 바로 보여 줄 수 없어서, 마지막에 톤 매핑 패스가 0~1로 줄여서 표시용 8비트 텍스처에 씁니다. Scene 패널은 이 표시용 텍스처를 보여 줍니다. 톤 매핑 패스는 세 가지를 순서대로 합니다. 먼저 노출(Exposure)만큼 색에 2^EV를 곱합니다. 그다음 ACES 근사 곡선으로 밝기를 줄입니다. 이 곡선은 어두운 곳은 거의 그대로 두고 밝은 곳은 점점 눌러서, 아무리 밝아도 1을 넘지 않게 합니다. 톤 매핑을 끄면 1에서 그냥 자르기 때문에, 노출을 올리면 밝은 곳이 하얗게 뭉칩니다. 마지막으로 감마 보정을 합니다.
+
+감마 보정은 "빛 계산은 선형 값으로 하고, 화면에 보낼 때만 sRGB로 바꾸는 것"입니다. 모니터용 색(sRGB)은 어두운 쪽에 값을 많이 쓰도록 휘어 있어서, 그 값으로 빛을 더하고 곱하면 중간 밝기가 실제보다 어둡게 나옵니다. 그래서 셰이더가 머티리얼 색, 하이라이트 색, 하늘 큐브맵 색을 읽자마자 2.2 제곱해서 선형으로 바꾸고, 톤 매핑 패스가 마지막에 1/2.2 제곱으로 되돌립니다. 정확한 sRGB 식은 구간이 둘로 나뉘는데, 여기서는 많이 쓰는 근사인 2.2 제곱을 썼습니다. 머티리얼에는 계속 "보이는 색"을 저장해서 색 선택기에서 고른 색이 화면에서 비슷하게 보입니다. 감마 보정을 켜면 그림자 속처럼 ambient만 받는 곳이 예전보다 덜 어둡게 보입니다. Debug View 화면(깊이, 노멀 등)은 값을 그대로 보여 줘야 해서 노출, 톤 매핑, 감마를 모두 건너뜁니다. 감마와 톤 매핑을 둘 다 끄면 M10까지와 같은 화면이 나옵니다.
+
 노멀맵은 텍스처에 "표면이 어느 쪽으로 기울어 있는지"를 색으로 담아 두고, 픽셀마다 노멀을 바꿔서 평평한 면이 울퉁불퉁해 보이게 하는 방법입니다. 텍스처의 노멀은 표면 기준(탄젠트 공간: u 방향, v 방향, 바깥 방향)이라서, 정점의 tangent와 노멀로 월드 방향으로 바꿉니다. 노멀맵은 Tiles, Bricks, Bumps 세 가지이고, `tools/make_normal_maps.py`로 높이 함수에서 만든 이미지입니다. 멀리 있는 바닥에서 무늬가 반짝이지 않게 밉맵을 만들어서 씁니다. 인스턴싱을 켜면 같은 메시라도 노멀맵이 다르면 다른 묶음이 됩니다. 드로우콜 하나에는 텍스처를 하나만 묶을 수 있기 때문입니다.
 
 #### 사용자 조작 흐름
@@ -388,7 +394,8 @@ PBR(Physically Based Rendering)은 빛 반사를 물리 공식에 가깝게 계�
 9. SSAO를 켜고 Debug View > SSAO에서 AO만 봅니다. Radius / Intensity로 범위와 진하기를 바꿉니다. Debug View > Normal은 뷰 공간 노멀을 색으로 보여 줍니다.
 10. Create > Material Test (5x5)를 누르면 구 25개가 생깁니다. 가로로 갈수록 Metallic, 안쪽으로 갈수록 Roughness가 커집니다. Light > PBR 체크로 Lambert와 비교합니다.
 11. 오브젝트를 골라 Inspector > Material에서 Normal Map을 고르고, Light > Normal Mapping 체크로 켜고 끄며 비교합니다.
-12. Reset to Default로 처음 설정으로 돌아갑니다. 설정은 껐다 켜도 남아 있습니다.
+12. Image 구역에서 Tone Mapping (ACES), Gamma Correction (sRGB)을 껐다 켜며 비교합니다. 둘 다 끄면 M10까지의 화면입니다. Exposure를 +3까지 올려 보면, 톤 매핑이 켜져 있을 때는 밝은 곳이 부드럽게 눌리고 꺼져 있을 때는 하얗게 뭉칩니다.
+13. Reset to Default로 처음 설정으로 돌아갑니다. 설정은 껐다 켜도 남아 있습니다.
 
 #### 주요 모듈
 
@@ -397,11 +404,13 @@ PBR(Physically Based Rendering)은 빛 반사를 물리 공식에 가깝게 계�
 | `RenderSettings`, `RenderStats` | Renderer (공개, 값 구조체) | 에디터와 렌더러가 주고받는 값. DX12 타입 없음 |
 | `Frustum`, `IsAABBInFrustum` | Core | 평면 6개 뽑기, 상자 판정 |
 | `DX12Renderer` | Renderer (내부) | 패스 순서 정하기, 컬링, 통계 세기 |
+| `FrameContext` | Renderer (내부, 구조체) | 한 프레임 동안 단계끼리 넘기는 값 (행렬, 그릴 목록, 프레임 상수 주소) |
+| `ToneMapPass` | Renderer (내부) | HDR 씬 컬러 → 노출, ACES, 감마 → 표시용 텍스처 |
 | `DebugViewPass` | Renderer (내부) | 디버그 화면 (깊이, 섀도우맵, 노멀, SSAO) |
 | `RenderTexture` | Renderer (내부) | 씬 뷰 크기를 따라가는 텍스처 + RTV/DSV + SRV |
 | `NormalDepthPass` | Renderer (내부) | 프리패스 노멀 / 깊이 텍스처, 그리기 전후 상태 전환 |
 | `SsaoPass` | Renderer (내부) | 샘플 커널, 노이즈, SSAO / 블러 PSO, AO 텍스처 두 장 |
-| `SceneViewTarget` | Renderer (내부) | 씬 뷰 1x / 4x 텍스처, MSAA resolve |
+| `SceneViewTarget` | Renderer (내부) | 씬 뷰 HDR 1x / 4x 텍스처, MSAA resolve, 표시용 텍스처 (ImGui가 읽음) |
 | `TextureCache` | Renderer (내부) | 노멀맵 번호 → 파일, 밉맵 만들기, 업로드, SRV. 노멀맵이 없으면 평평한 1x1 |
 | `LoadImageRgba8` (TextureLoader) | Renderer (내부) | WIC로 PNG를 RGBA 8비트로 읽기 |
 | `Material` | Scene | 색, Metallic, Roughness, 노멀맵 번호 (파일은 모름) |
@@ -429,7 +438,7 @@ sequenceDiagram
     P->>St: Save(settings, far)
     App->>R: SetSettings(P.GetSettings())
     App->>R: RenderScene(...)
-    Note over R: 1. 그릴 오브젝트 고르기 (컬링)<br/>2. 섀도우 패스 (컬링 전 목록)<br/>3. 프리패스 + SSAO (필요할 때)<br/>4. 메인 패스 (1x / 4x, 인스턴싱이면 메시 + 노멀맵별로 묶기)<br/>5. 스카이박스 / 디버그 화면 / 하이라이트 / resolve<br/>(메인 패스는 오브젝트 / 묶음마다 노멀맵 t3을 바꿔 넣는다)
+    Note over R: 1. 그릴 오브젝트 고르기 (컬링)<br/>2. 섀도우 패스 (컬링 전 목록)<br/>3. 프리패스 + SSAO (필요할 때)<br/>4. 메인 패스 (1x / 4x, 인스턴싱이면 메시 + 노멀맵별로 묶기)<br/>5. 스카이박스 / 디버그 화면 / 하이라이트 / resolve<br/>6. 톤 매핑 (HDR → 표시용 텍스처)<br/>(메인 패스는 오브젝트 / 묶음마다 노멀맵 t3을 바꿔 넣는다)
     App->>P: SetStats(R.GetLastStats())
     V->>P: GetStats() 다음 프레임에 표시
 ```

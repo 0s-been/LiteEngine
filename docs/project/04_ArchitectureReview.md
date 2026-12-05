@@ -206,8 +206,9 @@ classDiagram
     }
     class SceneViewTarget {
         +Resize(w, h) bool
-        +BeginRender()
-        +EndRender()
+        +BeginRender() / EndRender()
+        +BeginDisplay() / EndDisplay()
+        +GetColorSrv()
     }
     class ScenePipeline {
         +Bind(kind, ScenePassBindings)
@@ -234,7 +235,16 @@ classDiagram
         +GetSrv()
     }
     class SkyboxPass {
-        +Draw(view, projection)
+        +Draw(view, projection, msaa, gamma)
+    }
+    class ToneMapPass {
+        +Draw(hdrSrv, exposure, toneMapping, gamma, passthrough)
+    }
+    class FrameContext {
+        <<struct>>
+        projection, viewProjection, frustum
+        drawableObjects, visibleObjects
+        lightViewProjection, frameAddress
     }
     class MeshBufferCache {
         +GetOrCreate(MeshId) MeshGpuBuffers*
@@ -256,6 +266,8 @@ classDiagram
     SsaoPass *-- RenderTexture : AO, 블러 AO
     DX12Renderer *-- ShadowMapPass
     DX12Renderer *-- SkyboxPass
+    DX12Renderer *-- ToneMapPass
+    DX12Renderer ..> FrameContext : 프레임마다 만들어 단계에 넘김
     SkyboxPass --> DeferredReleaseQueue : 업로드 버퍼
     DX12Renderer *-- MeshBufferCache
     SceneViewTarget --> DeferredReleaseQueue : 리사이즈 시 이전 텍스처
@@ -272,6 +284,8 @@ M8에서는 `SkyboxPass`와 `ShadowMapPass`가 생겼습니다. 스카이박스�
 M9에서는 프리패스와 SSAO가 들어왔습니다. 프리패스(`NormalDepthPass`)는 섀도우맵과 같은 이유로 PSO를 `ScenePipeline`에 두고 텍스처만 들고 있습니다. SSAO(`SsaoPass`)는 풀스크린 패스라서 디버그 화면 패스처럼 자기 루트 시그니처와 PSO를 가집니다. 정리하면 "메시를 그리는 패스는 `ScenePipeline`의 PSO를 빌려 쓰고, 화면 전체에 그리는 패스는 자기 PSO를 가진다"는 규칙이 생겼습니다. 씬 뷰 크기를 따라가는 텍스처는 `RenderTexture`로 묶었는데, 기존 `SceneViewTarget`은 MSAA resolve와 ImGui 연결이 섞여 있어서 바꾸지 않았습니다.
 
 M10에서는 패스를 늘리지 않고 메인 셰이더와 데이터를 바꿨습니다. 노멀맵에서 고민한 건 "Scene이 텍스처를 알아도 되나"였습니다. Scene은 `NormalMap` enum(번호와 UI 이름)만 들고, 번호를 파일 이름으로 바꾸고 GPU 텍스처를 만드는 건 Renderer의 `TextureCache`가 합니다. 그래서 Scene과 Editor는 여전히 파일이나 그래픽스를 모르고, `SceneTests` / `CommandTests`도 그대로 Core와 Scene만으로 돌아갑니다. 노멀맵 종류를 늘리려면 enum, 이름 표, 파일 표 세 곳을 고쳐야 하는데, 표 크기를 `static_assert`로 검사해서 하나를 빼먹으면 빌드가 실패하게 했습니다.
+
+M11에서는 두 가지가 바뀌었습니다. 하나는 `RenderScene`을 단계 함수(`PrepareFrame`, `RenderShadowPass`, `RenderPrepass`, `RenderMainPass`, `RenderPostProcess`)로 나눈 것입니다. 처음에는 패스마다 공통 인터페이스(`IRenderPass` 같은)를 만들어 목록으로 돌리는 방법도 생각했습니다. 그런데 패스마다 받는 입력이 전부 달라서, 공통 함수로 만들려면 결국 "모든 값을 담은 컨텍스트"를 넘겨야 합니다. 그러면 인터페이스로 얻는 것이 없어서, 순서는 `RenderScene`에 그대로 두고 단계만 함수로 나눴습니다. 단계끼리 넘기는 값은 `FrameContext` 구조체에 담았습니다. 다른 하나는 `ToneMapPass`입니다. 화면 전체에 그리는 패스라서 M9에서 정한 규칙대로 자기 루트 시그니처와 PSO를 가집니다. `SceneViewTarget`은 HDR 텍스처(씬을 그리는 곳)와 표시용 텍스처(ImGui가 읽는 곳)를 둘 다 들고 있습니다. 둘 다 씬 뷰 크기를 따라가고 리사이즈 시점이 같아서 한 클래스에 두었습니다.
 
 이 그림에서 볼 점은 `DX12Renderer`가 직접 하는 일이 거의 없다는 것입니다. M1에서는 한 파일(462줄)에 다 있었는데, 바뀌는 이유별로 나눴습니다. 스왑체인은 창 크기 때문에, `SceneViewTarget`은 패널 크기 때문에, `ScenePipeline`은 셰이더 때문에 바뀝니다. `DX12Renderer`는 이것들을 프레임 순서대로 부르기만 합니다.
 
@@ -653,15 +667,21 @@ Editor는 의존성 표에서 Renderer의 `Camera`만 알 수 있어서, `StatsP
 | (M10) | 정점 = 위치 + 노멀 | 위치 + 노멀 + UV + tangent (44바이트) | 노멀맵에 텍스처 좌표와 표면 방향이 필요 | - |
 | (M10) | 인스턴싱 묶음 기준 = MeshId | MeshId + 노멀맵 | 드로우콜 하나에 텍스처는 하나 | - |
 | (M10) | 그림자 비교 = 고정 depth bias | depth bias + normal offset | 비스듬한 면의 acne를 bias만으로 잡으면 그림자가 떨어짐 (DebugLog #4) | - |
+| (M11) | `RenderScene` 한 함수(152줄)에 모든 패스, 지역 변수로 값 전달 | 단계 함수 5개 + `FrameContext` 구조체 | M10 리뷰 6.1. 후처리 패스가 붙기 전에 정리 (승인 받음). 패스 공통 인터페이스는 만들지 않음 | - |
+| (M11) | 씬 컬러 = R8G8B8A8_UNORM, ImGui가 바로 읽음 | 씬 컬러 = R16G16B16A16_FLOAT, 톤 매핑 패스가 8비트 표시용 텍스처에 씀 | HDR: 1보다 밝은 값을 resolve까지 남겨야 톤 매핑을 할 수 있음 | - |
+| (M11) | 색을 sRGB 값 그대로 계산 | 셰이더 입구에서 선형으로, 톤 매핑 패스에서 sRGB로 | 감마 보정. 씬 데이터(Material)는 그대로 "보이는 색" | - |
+| (M11) | 프레임 상수의 마지막 칸이 padding | `gammaCorrection` | 빈 칸이 하나 남아 있어서 그 자리를 썼음 (칸을 새로 더하면 256바이트를 넘음) | - |
 
 ## 6. 프로젝트 리뷰
 
 
 ### 6.1 현재 문제점
 
-M1에서 적은 `DX12Renderer.cpp` 크기 문제와 백버퍼 포맷 중복은 M2에서 고쳤습니다(5절). M8 시작할 때 그리기 도우미를 `SceneDrawing`으로 옮겨 425줄까지 줄였지만, M9가 끝났을 때 620줄, M10이 끝난 지금은 647줄입니다. `RenderScene`은 152줄입니다. 패스가 늘 때마다 "이 패스를 돌릴지(NeedsSsao, NeedsPrepass)", "텍스처가 준비됐는지(IsReady)"를 확인하는 조건이 같이 늘어나는 것이 원인입니다. M10은 예상대로 패스가 늘지 않아서 7줄만 늘었습니다. 그래도 그래픽스 기술을 하나 더 넣는다면 "패스 목록을 순서대로 돌리는" 구조를 먼저 생각해 봐야 합니다.
+M1에서 적은 `DX12Renderer.cpp` 크기 문제와 백버퍼 포맷 중복은 M2에서 고쳤습니다(5절). M10이 끝났을 때 `RenderScene`이 152줄이었는데, M11에서 단계 함수로 나눠서 36줄이 됐습니다. 대신 파일 전체는 함수 머리와 주석이 늘어서 647줄에서 725줄이 됐습니다. 파일 길이보다는 "한 함수가 한 단계만 한다"는 쪽이 읽기 쉬워서 이쪽을 골랐습니다. 다만 "이 패스를 돌릴지(NeedsSsao, NeedsPrepass)"를 판단하는 조건은 각 단계 함수 안으로 옮겨졌을 뿐 줄어들지는 않았습니다.
 
-`PushFrameConstants`의 인자가 8개가 됐습니다(M10에서 섀도우 텍셀 크기 추가). 프레임 상수에 들어가는 값이 늘 때마다 인자가 늘어나서, 이 함수에 넘기는 값을 구조체 하나로 묶는 것이 좋을 것 같습니다.
+M10에서 적은 `PushFrameConstants` 인자 8개 문제는 M11에서 `FrameContext` 하나로 바꿔서 해결했습니다.
+
+`FrameContext`는 이번 `RenderScene` 안에서만 쓰는 포인터(씬, 카메라, 선택 목록)를 들고 있습니다. 구조체를 멤버로 들고 있거나 다음 프레임에 쓰면 안 되는데, 이건 주석으로만 막고 있습니다.
 
 `FrameConstantData`(C++)와 Mesh.hlsl의 cbuffer를 손으로 맞추고 있습니다. M10에서 이 구조체를 세 번 고쳤는데, 크기는 `static_assert`로 검사하지만 순서가 바뀐 것은 잡지 못합니다.
 
@@ -700,7 +720,10 @@ M5에서 적은 Inspector 문제(드래그마다 값을 바로 고쳐서 Command
 - `Log`는 여러 스레드에서 동시에 부르면 안전하지 않습니다. 지금은 스레드가 하나뿐이라 문제는 없습니다.
 - Console 필터는 대소문자를 구분합니다.
 - 환경맵(IBL)이 없어서 PBR의 간접광이 "ambient x 색" 하나입니다. Metallic 1인 물체는 하이라이트 말고는 어둡게 보입니다.
-- 감마 보정을 하지 않습니다(씬 컬러가 UNORM). PBR 결과가 교과서 그림보다 대비가 강하게 보입니다. sRGB로 바꾸면 ImGui와 색 편집까지 영향을 받아서 범위 밖으로 두었습니다.
+- 감마 보정(M11)은 정확한 sRGB 식 대신 2.2 제곱 근사를 씁니다. 아주 어두운 색에서 정확한 식과 조금 다릅니다.
+- 하늘을 끄면 보이는 배경색(지우기 색)을 선형 값으로 정해 두어서, 감마 보정을 끄면 배경이 거의 검게 보입니다. 비교용 모드라서 그대로 두었습니다.
+- ACES 톤 매핑은 빨강, 초록, 파랑을 따로 누르기 때문에 밝은 색은 채도와 색감이 조금 바뀝니다(주황이 노란 쪽으로). 색 선택기에서 고른 색과 화면 색이 완전히 같지는 않습니다.
+- HDR 씬 텍스처(float 16비트 x 4)는 예전 8비트 텍스처의 두 배 메모리를 씁니다. MSAA 4x 텍스처도 같이 커졌습니다.
 - 스케일에 음수가 들어가면(뒤집기) tangent 방향이 반대가 되어 노멀맵의 요철이 뒤집혀 보일 것 같습니다. 직접 확인하지는 않았고, 계산으로 추정한 것입니다.
 - SSAO 프리패스는 노멀맵을 적용하지 않은 면 노멀을 씁니다. AO는 큰 모양을 보는 효과라서 차이가 작다고 봤습니다.
 - 노멀맵은 첫 프레임에 세 장을 한 번에 올립니다. 파일이 없으면 Warn 로그를 남기고 평평한 노멀맵으로 대신합니다.
@@ -711,12 +734,11 @@ M5에서 적은 Inspector 문제(드래그마다 값을 바로 고쳐서 Command
 - SSAO 결과를 반 해상도로 계산하면 픽셀 셰이더 비용이 1/4이 됩니다. 지금 씬에서는 느리지 않아서 하지 않았습니다. (필요해지면)
 - 셰이더 컴파일 경고를 `Log::Warn`이 아니라 시작할 때 에러처럼 눈에 띄게 하거나, 빌드 단계에서 fxc로 한 번 검사합니다. (반 시간 정도)
 - 깊이맵 보기의 흰색 거리를 Render Settings에서 바꿀 수 있게 합니다. (필요해지면)
-- `PushFrameConstants`에 넘기는 값을 구조체 하나로 묶습니다. (반 시간 정도)
 
 ### 6.4 향후 개선 방향
 
-- 렌더러 내부 패스 분리: M7~M10에서 패스마다 클래스(`ShadowMapPass`, `NormalDepthPass`, `SsaoPass`, `SkyboxPass`, `DebugViewPass`)는 나눴습니다. 남은 건 `RenderScene`이 패스를 부르는 순서와 조건을 직접 들고 있는 부분입니다. 패스가 더 늘면 "패스 목록을 순서대로 돌리기"로 바꿀 생각입니다. "렌더 그래프"처럼 자동으로 순서를 정하는 구조까지는 이 규모에서 필요 없다고 생각합니다.
-- 환경맵(IBL)과 감마 보정: PBR을 제대로 보려면 둘 다 필요합니다. 스카이박스 큐브맵이 이미 있어서 그것을 간접광으로 쓰는 것부터 시작할 수 있을 것 같습니다.
+- 렌더러 내부 패스 분리: M7~M10에서 패스마다 클래스를 나눴고, M11에서 `RenderScene`을 단계 함수로 나눴습니다. "렌더 그래프"처럼 자동으로 순서를 정하는 구조까지는 이 규모에서 필요 없다고 생각합니다.
+- 환경맵(IBL): M11에서 감마 보정을 넣으면서 하늘 큐브맵도 선형 값으로 읽게 됐습니다. M12에서 이 큐브맵으로 간접광을 계산할 예정입니다.
 - 부모 / 자식 계층: 지금 Objects는 평면 목록입니다. 계층이 생기면 Transform이 부모 행렬을 알아야 하고, 삭제 Command가 자식까지 저장해야 합니다.
 - 저장 / 불러오기(직렬화): 씬을 파일로 남길 수 없어서 매번 예제 씬부터 시작합니다. `SceneObject`가 단순한 값 묶음이라 JSON 정도로 시작하면 될 것 같습니다.
 - 컴포넌트 시스템: 오브젝트 데이터가 Transform과 MeshRenderer 두 개뿐이라 지금은 필요 없습니다. 빛이나 카메라 같은 오브젝트 종류가 생기면 다시 생각해 볼 생각입니다.
