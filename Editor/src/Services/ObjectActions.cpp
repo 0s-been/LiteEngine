@@ -90,6 +90,43 @@ namespace le::editor
         CreateAndSelect(object, "Create Empty");
     }
 
+    void ObjectActions::CreateTestGrid()
+    {
+        // 격자 크기와 간격. 원점을 가운데로 두고 바닥(y = 0) 위에 놓는다
+        const int kGridSize = 10;
+        const float kSpacing = 2.0f;
+        float start = -kSpacing * static_cast<float>(kGridSize - 1) * 0.5f;
+
+        std::vector<scene::SceneObject> objects;
+        for (int row = 0; row < kGridSize; ++row)
+        {
+            for (int column = 0; column < kGridSize; ++column)
+            {
+                // 체크무늬로 큐브와 구를 번갈아 놓는다 (같은 도형이 50개씩 → 인스턴싱 묶음 2개)
+                bool isCube = ((row + column) % 2 == 0);
+                core::PrimitiveType type = isCube ? core::PrimitiveType::Cube : core::PrimitiveType::Sphere;
+
+                scene::SceneObject object;
+                object.name = isCube ? "Grid Cube" : "Grid Sphere";
+                object.hasMeshRenderer = true;
+                object.meshRenderer.mesh = m_meshes.GetPrimitiveMesh(type);
+                object.transform.SetPosition(core::Vec3(start + kSpacing * static_cast<float>(column), 0.5f,
+                                                        start + kSpacing * static_cast<float>(row)));
+
+                // 위치에 따라 색을 조금씩 바꿔서 인스턴스마다 색이 다르게 들어가는지 볼 수 있게 한다
+                object.meshRenderer.color.r = 0.3f + 0.6f * static_cast<float>(column) / static_cast<float>(kGridSize - 1);
+                object.meshRenderer.color.g = 0.5f;
+                object.meshRenderer.color.b = 0.3f + 0.6f * static_cast<float>(row) / static_cast<float>(kGridSize - 1);
+                objects.push_back(object);
+            }
+        }
+
+        // 100개를 다 선택하면 하이라이트도 100번 그려서 결과를 보기 어렵다. 그래서 선택은 비운다
+        m_history.Execute(std::make_unique<CreateObjectCommand>(m_scene, objects, "Create Test Grid"));
+        m_selection.Clear();
+        core::Log::Info("테스트 격자 생성: 오브젝트 %zu개", objects.size());
+    }
+
     void ObjectActions::DuplicateSelected()
     {
         // 1. 선택된 오브젝트를 복사하고 이름을 바꾼다

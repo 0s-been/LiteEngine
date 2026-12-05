@@ -34,6 +34,8 @@ namespace le::editor
         // 원점에 만들고 새 오브젝트를 선택한다
         void CreatePrimitive(core::PrimitiveType type);
         void CreateEmpty();
+        // 컬링 / 인스턴싱 확인용: 큐브와 구를 10 x 10 격자로 100개 만든다. Command 하나라서 Undo 한 번에 사라진다
+        void CreateTestGrid();
         // 선택된 오브젝트를 복제하고 복제본을 선택한다. 이름 뒤에 " (1)"이 붙는다
         void DuplicateSelected();
         void DeleteSelected();

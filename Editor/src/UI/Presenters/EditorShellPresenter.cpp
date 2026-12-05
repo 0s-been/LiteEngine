@@ -113,6 +113,11 @@ namespace le::editor
         m_actions.CreatePrimitive(type);
     }
 
+    void EditorShellPresenter::OnCreateTestGridClicked()
+    {
+        m_actions.CreateTestGrid();
+    }
+
     void EditorShellPresenter::OnCreateEmptyClicked()
     {
         m_actions.CreateEmpty();

@@ -50,6 +50,7 @@ namespace le::editor
         const std::vector<core::PrimitiveInfo>& GetCreatableTypes() const;
         void OnCreatePrimitiveClicked(core::PrimitiveType type);
         void OnCreateEmptyClicked();
+        void OnCreateTestGridClicked();
 
     private:
         ObjectActions& m_actions;

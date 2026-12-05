@@ -128,6 +128,11 @@ namespace le::editor
             {
                 m_presenter.OnCreateEmptyClicked();
             }
+            ImGui::Separator();
+            if (ImGui::MenuItem("Test Grid (10x10)"))
+            {
+                m_presenter.OnCreateTestGridClicked();
+            }
             ImGui::EndMenu();
         }
 
