@@ -7,10 +7,12 @@
 #include "Core/EventBus.h"
 #include "Core/Intersect.h"
 #include "Core/Math.h"
+#include "Core/Primitives.h"
 #include "Scene/MeshLibrary.h"
 #include "Scene/Scene.h"
 
 #include <cmath>
+#include <cstdio>
 
 using namespace le;
 
@@ -160,6 +162,46 @@ static void TestRaycast(tests::TestCounter& counter)
     LE_CHECK(counter, !scene.Raycast(ray, meshes, hit));
 }
 
+// 모든 기본 도형의 삼각형이 바깥을 앞면으로 하는지 (CW 앞면 = cross(b - a, c - a)가 바깥 방향)
+// 원점이 중심인 볼록한 도형이라서 "삼각형 중심에서 바깥 방향"을 중심 위치로 판단할 수 있다 (Plane은 위쪽)
+static void TestPrimitiveWinding(tests::TestCounter& counter)
+{
+    counter.BeginSection("기본 도형: 모든 삼각형의 앞면이 바깥을 본다");
+
+    const std::vector<core::PrimitiveInfo>& table = core::GetPrimitiveTable();
+    for (size_t t = 0; t < table.size(); ++t)
+    {
+        core::MeshData mesh = table[t].create();
+        int wrongCount = 0;
+        for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3)
+        {
+            core::Vec3 a = mesh.vertices[mesh.indices[i + 0]].position;
+            core::Vec3 b = mesh.vertices[mesh.indices[i + 1]].position;
+            core::Vec3 c = mesh.vertices[mesh.indices[i + 2]].position;
+            core::Vec3 normal = core::Cross(b - a, c - a);
+            if (core::Length(normal) < 0.000001f)
+            {
+                continue; // 구의 극점처럼 넓이가 0인 삼각형
+            }
+
+            core::Vec3 center = (a + b + c) * (1.0f / 3.0f);
+            if (table[t].type == core::PrimitiveType::Plane)
+            {
+                center = core::Vec3(0.0f, 1.0f, 0.0f);
+            }
+            if (core::Dot(normal, center) <= 0.0f)
+            {
+                wrongCount = wrongCount + 1;
+            }
+        }
+        if (wrongCount != 0)
+        {
+            std::printf("  %s: 뒤집힌 삼각형 %d개\n", table[t].name, wrongCount);
+        }
+        LE_CHECK(counter, wrongCount == 0);
+    }
+}
+
 static void TestTransformCache(tests::TestCounter& counter)
 {
     counter.BeginSection("Transform: 값을 바꾸면 월드 행렬도 다시 계산된다");
@@ -177,6 +219,7 @@ int main()
     TestRestore(counter);
     TestEventBus(counter);
     TestRaycast(counter);
+    TestPrimitiveWinding(counter);
     TestTransformCache(counter);
     return counter.Report();
 }
