@@ -31,7 +31,7 @@ namespace le::editor
         AddBinding(ShortcutAction::FocusSelected, platform::KeyCode::F, false, false, "F");
         AddBinding(ShortcutAction::RenameSelected, platform::KeyCode::F2, false, false, "F2");
         AddBinding(ShortcutAction::Undo, platform::KeyCode::Z, true, false, "Z");
-        AddBinding(ShortcutAction::Redo, platform::KeyCode::Y, true, false, "Y");
+        AddBinding(ShortcutAction::Redo, platform::KeyCode::X, true, false, "X");
         AddBinding(ShortcutAction::DuplicateSelected, platform::KeyCode::D, true, false, "D");
     }
 

@@ -109,7 +109,7 @@ Win32 메시지 → (ImGui 훅) → Window(Platform) → Input: 상태 저장
 | 휠 | 줌 |
 | F | 선택한 오브젝트로 포커스 |
 
-- 단축키(Ctrl+Z, Ctrl+Y, Ctrl+D, Delete, F2, Ctrl+N)는 `Shortcuts` 한 곳에서 관리한다. 메뉴의 단축키 표시도 여기서 읽는다
+- 단축키(Ctrl+Z, Ctrl+X(Redo), Ctrl+D, Delete, F2, Ctrl+N)는 `Shortcuts` 한 곳에서 관리한다. 메뉴의 단축키 표시도 여기서 읽는다
 
 완료 기준
 - [ ] 카메라 조작이 모두 동작하고 프레임레이트와 상관없이 같은 속도로 움직인다

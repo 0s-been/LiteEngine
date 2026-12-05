@@ -31,7 +31,7 @@ namespace le::editor
         FocusSelected,    // F
         RenameSelected,   // F2 (Objects 패널이 처리한다)
         Undo,             // Ctrl+Z
-        Redo,             // Ctrl+Y
+        Redo,             // Ctrl+X (사용자가 정한 키)
         DuplicateSelected,// Ctrl+D
 
         Count // 배열 크기용
