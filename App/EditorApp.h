@@ -1,0 +1,59 @@
+#pragma once
+
+#include <memory>
+
+namespace le::platform
+{
+    class Input;
+    class Window;
+}
+
+namespace le::renderer
+{
+    class DX12Renderer;
+}
+
+namespace le::editor
+{
+    class ConsolePresenter;
+    class EditorShellPresenter;
+    class EditorShellView;
+}
+
+namespace le::app
+{
+    class ImGuiLayer;
+
+    // Composition Root. 모든 구체 클래스를 여기서 만들고 생성자로 연결한다. 에디터 로직은 두지 않는다.
+    // [설계] 전역 싱글턴 대신 여기서 만든 객체를 참조로 넘긴다. 누가 누구에게 의존하는지가 Init()에 다 보인다.
+    class EditorApp
+    {
+    public:
+        EditorApp();
+        ~EditorApp();
+
+        EditorApp(const EditorApp&) = delete;
+        EditorApp& operator=(const EditorApp&) = delete;
+
+        bool Init();
+        void Run();
+        void Shutdown();
+
+    private:
+        void Tick();
+
+        // [주의] 멤버 선언 순서 = 생성 순서다. 의존받는 쪽을 먼저 선언한다.
+        //        파괴는 Shutdown()에서 지침 순서(GPU 대기 → ImGui → Editor → Renderer → Platform)대로 직접 한다.
+
+        // 초기화 중에 나오는 로그부터 모으려고 Console Presenter를 제일 먼저 만든다
+        std::unique_ptr<editor::ConsolePresenter> m_consolePresenter;
+
+        std::unique_ptr<platform::Input> m_input;
+        std::unique_ptr<platform::Window> m_window;
+        std::unique_ptr<renderer::DX12Renderer> m_renderer;
+        std::unique_ptr<ImGuiLayer> m_imgui;
+
+        std::unique_ptr<editor::EditorShellPresenter> m_shellPresenter;
+        std::unique_ptr<editor::EditorShellView> m_shellView;
+    };
+}

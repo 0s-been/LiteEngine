@@ -2,6 +2,10 @@
 # 의존: 전부
 add_executable(LiteEditor
     main.cpp
+    EditorApp.h
+    EditorApp.cpp
+    ImGuiLayer.h
+    ImGuiLayer.cpp
 )
 target_link_libraries(LiteEditor PRIVATE
     Core Scene Platform Renderer Editor
