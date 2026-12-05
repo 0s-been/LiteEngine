@@ -3,6 +3,7 @@
 add_library(Core STATIC
     include/Core/Assert.h
     include/Core/EventBus.h
+    include/Core/Frustum.h
     include/Core/Geometry.h
     include/Core/ILogSink.h
     include/Core/Intersect.h
@@ -11,6 +12,7 @@ add_library(Core STATIC
     include/Core/ObjectId.h
     include/Core/Primitives.h
     src/EventBus.cpp
+    src/Frustum.cpp
     src/Geometry.cpp
     src/Intersect.cpp
     src/Log.cpp

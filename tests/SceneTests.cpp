@@ -5,6 +5,7 @@
 #include "TestHelper.h"
 
 #include "Core/EventBus.h"
+#include "Core/Frustum.h"
 #include "Core/Intersect.h"
 #include "Core/Math.h"
 #include "Core/Primitives.h"
@@ -202,6 +203,38 @@ static void TestPrimitiveWinding(tests::TestCounter& counter)
     }
 }
 
+static core::AABB MakeBox(const core::Vec3& center, float halfSize)
+{
+    core::AABB box;
+    box.min = core::Vec3(center.x - halfSize, center.y - halfSize, center.z - halfSize);
+    box.max = core::Vec3(center.x + halfSize, center.y + halfSize, center.z + halfSize);
+    return box;
+}
+
+static void TestFrustum(tests::TestCounter& counter)
+{
+    counter.BeginSection("Frustum: 앞 / 뒤 / 옆 / 너무 먼 상자, 경계에 걸친 상자");
+
+    // 원점에서 +z를 보는 카메라, 세로 시야 60도, 종횡비 1, near 0.1, far 100
+    core::Mat4 view = core::Mat4::LookAtLH(core::Vec3(0.0f, 0.0f, 0.0f), core::Vec3(0.0f, 0.0f, 1.0f),
+                                           core::Vec3(0.0f, 1.0f, 0.0f));
+    core::Mat4 projection = core::Mat4::PerspectiveFovLH(core::ToRadians(60.0f), 1.0f, 0.1f, 100.0f);
+    core::Frustum frustum = core::Frustum::FromViewProjection(view * projection);
+
+    LE_CHECK(counter, core::IsAABBInFrustum(frustum, MakeBox(core::Vec3(0.0f, 0.0f, 10.0f), 0.5f)));    // 앞
+    LE_CHECK(counter, !core::IsAABBInFrustum(frustum, MakeBox(core::Vec3(0.0f, 0.0f, -10.0f), 0.5f)));  // 뒤
+    LE_CHECK(counter, !core::IsAABBInFrustum(frustum, MakeBox(core::Vec3(20.0f, 0.0f, 10.0f), 0.5f)));  // 오른쪽 밖
+    LE_CHECK(counter, !core::IsAABBInFrustum(frustum, MakeBox(core::Vec3(-20.0f, 0.0f, 10.0f), 0.5f))); // 왼쪽 밖
+    LE_CHECK(counter, !core::IsAABBInFrustum(frustum, MakeBox(core::Vec3(0.0f, 20.0f, 10.0f), 0.5f)));  // 위 밖
+    LE_CHECK(counter, !core::IsAABBInFrustum(frustum, MakeBox(core::Vec3(0.0f, 0.0f, 150.0f), 0.5f)));  // far 밖
+
+    // 시야 60도면 z = 10에서 화면 가장자리는 x = 10 * tan(30도) ≈ 5.77. 가장자리에 걸친 상자는 보여야 한다
+    LE_CHECK(counter, core::IsAABBInFrustum(frustum, MakeBox(core::Vec3(6.0f, 0.0f, 10.0f), 0.5f)));
+    LE_CHECK(counter, !core::IsAABBInFrustum(frustum, MakeBox(core::Vec3(7.0f, 0.0f, 10.0f), 0.5f)));
+    // 카메라를 감싸는 큰 상자(바닥 평면 같은 것)는 보여야 한다
+    LE_CHECK(counter, core::IsAABBInFrustum(frustum, MakeBox(core::Vec3(0.0f, 0.0f, 0.0f), 5.0f)));
+}
+
 static void TestTransformCache(tests::TestCounter& counter)
 {
     counter.BeginSection("Transform: 값을 바꾸면 월드 행렬도 다시 계산된다");
@@ -220,6 +253,7 @@ int main()
     TestEventBus(counter);
     TestRaycast(counter);
     TestPrimitiveWinding(counter);
+    TestFrustum(counter);
     TestTransformCache(counter);
     return counter.Report();
 }
