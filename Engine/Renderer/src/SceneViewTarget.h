@@ -29,9 +29,9 @@ namespace le::renderer
         bool Resize(uint32_t width, uint32_t height);
         bool IsReady() const;
 
-        // 컬러: SRV → RT 전환, 지우기, 렌더 타깃 / 뷰포트 지정
-        void BeginRender(ID3D12GraphicsCommandList* commandList);
-        // 컬러: RT → SRV 전환
+        // 지우기, 렌더 타깃 / 뷰포트 지정. msaa면 4x 컬러 + 깊이에, 아니면 1x 컬러 + 깊이에 그린다
+        void BeginRender(ID3D12GraphicsCommandList* commandList, bool msaa);
+        // msaa면 4x 컬러를 1x 컬러로 resolve 한다. 끝나면 1x 컬러는 ImGui가 읽는 SRV 상태
         void EndRender(ID3D12GraphicsCommandList* commandList);
 
         uint64_t GetTextureId() const;
@@ -48,8 +48,13 @@ namespace le::renderer
         DescriptorAllocator& m_srvAllocator;
         DeferredReleaseQueue& m_deferredRelease;
 
-        GpuResource m_color;
-        GpuResource m_depth;
+        GpuResource m_color;        // 1x 컬러. ImGui가 이 텍스처를 Scene 패널에 보여 준다
+        GpuResource m_depth;        // 1x 깊이
+        GpuResource m_msaaColor;    // 4x 컬러 (MSAA를 켰을 때 여기에 그리고 m_color로 resolve)
+        GpuResource m_msaaDepth;    // 4x 깊이
+        uint32_t m_msaaRtvIndex;
+        uint32_t m_msaaDsvIndex;
+        bool m_msaaActive;          // 지금 BeginRender ~ EndRender가 MSAA로 그리는 중인지
         uint32_t m_rtvIndex;
         uint32_t m_dsvIndex;
         uint32_t m_srvIndex;

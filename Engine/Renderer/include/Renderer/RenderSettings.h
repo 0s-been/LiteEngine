@@ -23,6 +23,7 @@ namespace le::renderer
         bool frustumCulling = true;
         bool instancing = true;
         bool skybox = true;          // 큐브맵 하늘 (끄면 단색 배경)
+        bool msaa = true;            // 씬 뷰를 4x MSAA로 그리고 resolve (끄면 1x, 가장자리가 계단진다)
         // 방향광. yaw: 위에서 봤을 때 빛이 나아가는 방향(도, +Z가 0, +X 쪽으로 돈다), pitch: 수평선 위 높이(도, 90이면 바로 위)
         // 기본값은 M7까지 쓰던 고정 방향 (0.4, -1, 0.6)과 같다
         float lightYaw = 34.0f;

@@ -74,6 +74,10 @@ namespace le::editor
             {
                 outSettings.skybox = ParseBool(value, outSettings.skybox);
             }
+            else if (key == "msaa")
+            {
+                outSettings.msaa = ParseBool(value, outSettings.msaa);
+            }
             else if (key == "lightYaw")
             {
                 // 숫자가 아니면 0이 된다. 범위는 Presenter가 자른다
@@ -126,6 +130,7 @@ namespace le::editor
         file << "frustumCulling=" << (settings.frustumCulling ? 1 : 0) << "\n";
         file << "instancing=" << (settings.instancing ? 1 : 0) << "\n";
         file << "skybox=" << (settings.skybox ? 1 : 0) << "\n";
+        file << "msaa=" << (settings.msaa ? 1 : 0) << "\n";
         file << "lightYaw=" << settings.lightYaw << "\n";
         file << "lightPitch=" << settings.lightPitch << "\n";
         file << "shadows=" << (settings.shadows ? 1 : 0) << "\n";

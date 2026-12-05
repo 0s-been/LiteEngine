@@ -63,7 +63,15 @@ namespace le::editor
             m_presenter.OnSkyboxChanged(skybox);
         }
 
-        // 4. 빛 방향 (그림자가 따라 움직이는지 보려고)
+        // 4. 안티에일리어싱
+        ImGui::SeparatorText("Anti-Aliasing");
+        bool msaa = settings.msaa;
+        if (ImGui::Checkbox("MSAA 4x", &msaa))
+        {
+            m_presenter.OnMsaaChanged(msaa);
+        }
+
+        // 5. 빛 방향 (그림자가 따라 움직이는지 보려고)
         ImGui::SeparatorText("Light");
         float lightYaw = settings.lightYaw;
         if (ImGui::SliderFloat("Yaw", &lightYaw, 0.0f, 360.0f, "%.0f deg"))
@@ -85,7 +93,7 @@ namespace le::editor
             m_presenter.OnLightEditFinished();
         }
 
-        // 5. 그림자
+        // 6. 그림자
         ImGui::SeparatorText("Shadows");
         bool shadows = settings.shadows;
         if (ImGui::Checkbox("Shadows", &shadows))
@@ -110,7 +118,7 @@ namespace le::editor
         }
         ImGui::EndDisabled();
 
-        // 6. 최적화 기술
+        // 7. 최적화 기술
         ImGui::SeparatorText("Optimization");
         bool frustumCulling = settings.frustumCulling;
         if (ImGui::Checkbox("Frustum Culling", &frustumCulling))
@@ -123,7 +131,7 @@ namespace le::editor
             m_presenter.OnInstancingChanged(instancing);
         }
 
-        // 7. 통계 (지난 프레임 값)
+        // 8. 통계 (지난 프레임 값)
         ImGui::SeparatorText("Stats");
         const renderer::RenderStats& stats = m_presenter.GetStats();
         ImGui::Text("Objects     %u (drawn %u / culled %u)", stats.totalObjects, stats.drawnObjects, stats.culledObjects);

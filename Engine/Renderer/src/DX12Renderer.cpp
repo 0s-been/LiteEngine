@@ -304,6 +304,7 @@ namespace le::renderer
         ScenePassBindings bindings;
         bindings.frameAddress = frameAddress;
         bindings.shadowMap = m_shadowMapPass->GetSrv();
+        bindings.msaa = false; // 프리패스는 항상 1x. 메인 패스 전에 m_settings.msaa로 바꾼다
 
         // 7. 노멀 + 깊이 프리패스: 화면에 보이는 오브젝트의 뷰 공간 노멀과 깊이 (필요할 때만)
         if (NeedsPrepass() && m_normalDepthPass->IsReady())
@@ -319,14 +320,15 @@ namespace le::renderer
 
         // 8. 메인 패스: 씬 뷰 텍스처에 그린다 (인스턴싱이 켜져 있으면 MeshId별로 묶어서)
 
-        m_sceneView->BeginRender(commandList);
+        bindings.msaa = m_settings.msaa;
+        m_sceneView->BeginRender(commandList, m_settings.msaa);
         DrawObjectList(commandList, *m_pipeline, ScenePipelineKind::Lit, ScenePipelineKind::LitInstanced, bindings,
                        *m_meshCache, *m_frameConstants, meshes, visibleObjects, m_settings.instancing, m_stats);
 
         // 8-1. 스카이박스: 오브젝트 뒤(깊이가 1로 남은 곳)에만 하늘을 그린다
         if (m_settings.skybox)
         {
-            m_skyboxPass->Draw(commandList, camera.view, projection);
+            m_skyboxPass->Draw(commandList, camera.view, projection, m_settings.msaa);
         }
 
         // 8-2. 디버그 화면: 하이라이트는 그다음에 그려서 디버그 화면에서도 무엇을 골랐는지 보이게 한다
@@ -409,6 +411,8 @@ namespace le::renderer
 
     void DX12Renderer::DrawDebugView(ID3D12GraphicsCommandList* commandList, const Camera& camera)
     {
+        m_debugViewPass->SetMsaa(m_settings.msaa);
+
         // 프리패스 텍스처를 읽는 화면인데 아직 텍스처가 없으면(첫 프레임) 건너뛴다
         if (NeedsPrepass() && !m_normalDepthPass->IsReady())
         {

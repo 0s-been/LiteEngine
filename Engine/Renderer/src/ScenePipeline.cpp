@@ -55,40 +55,46 @@ namespace le::renderer
             return false;
         }
 
-        // 3. PSO 일곱 개. 섀도우 PSO는 정점 셰이더를 그대로 쓰고 픽셀 셰이더가 없다
+        // 3. 씬 뷰에 그리는 PSO 세 종류 x 샘플 수 두 가지
+        UINT sampleCounts[kPipelineSampleVariants] = { 1, kSceneMsaaSampleCount };
+        for (int i = 0; i < kPipelineSampleVariants; ++i)
+        {
+            if (!CreatePipelineState(vertexShader.Get(), litPixelShader.Get(), ScenePipelineKind::Lit, sampleCounts[i],
+                                     L"MeshLitPSO", m_litPipelineState[i]))
+            {
+                return false;
+            }
+            if (!CreatePipelineState(instancedVertexShader.Get(), litPixelShader.Get(), ScenePipelineKind::LitInstanced,
+                                     sampleCounts[i], L"MeshLitInstancedPSO", m_litInstancedPipelineState[i]))
+            {
+                return false;
+            }
+            if (!CreatePipelineState(vertexShader.Get(), unlitPixelShader.Get(), ScenePipelineKind::Highlight,
+                                     sampleCounts[i], L"MeshHighlightPSO", m_highlightPipelineState[i]))
+            {
+                return false;
+            }
+        }
+
+        // 4. 섀도우 / 프리패스 PSO (항상 1x). 섀도우 PSO는 정점 셰이더를 그대로 쓰고 픽셀 셰이더가 없다
         //    (빛의 view * projection을 프레임 상수의 viewProjection 자리에 넣어서 그린다)
-        if (!CreatePipelineState(vertexShader.Get(), litPixelShader.Get(), ScenePipelineKind::Lit, L"MeshLitPSO",
-                                 m_litPipelineState))
-        {
-            return false;
-        }
-        if (!CreatePipelineState(instancedVertexShader.Get(), litPixelShader.Get(), ScenePipelineKind::LitInstanced,
-                                 L"MeshLitInstancedPSO", m_litInstancedPipelineState))
-        {
-            return false;
-        }
-        if (!CreatePipelineState(vertexShader.Get(), unlitPixelShader.Get(), ScenePipelineKind::Highlight,
-                                 L"MeshHighlightPSO", m_highlightPipelineState))
-        {
-            return false;
-        }
-        if (!CreatePipelineState(vertexShader.Get(), nullptr, ScenePipelineKind::ShadowDepth, L"MeshShadowPSO",
+        if (!CreatePipelineState(vertexShader.Get(), nullptr, ScenePipelineKind::ShadowDepth, 1, L"MeshShadowPSO",
                                  m_shadowPipelineState))
         {
             return false;
         }
-        if (!CreatePipelineState(instancedVertexShader.Get(), nullptr, ScenePipelineKind::ShadowDepthInstanced,
+        if (!CreatePipelineState(instancedVertexShader.Get(), nullptr, ScenePipelineKind::ShadowDepthInstanced, 1,
                                  L"MeshShadowInstancedPSO", m_shadowInstancedPipelineState))
         {
             return false;
         }
-        if (!CreatePipelineState(vertexShader.Get(), normalPixelShader.Get(), ScenePipelineKind::NormalDepth,
+        if (!CreatePipelineState(vertexShader.Get(), normalPixelShader.Get(), ScenePipelineKind::NormalDepth, 1,
                                  L"MeshNormalPSO", m_normalPipelineState))
         {
             return false;
         }
         if (!CreatePipelineState(instancedVertexShader.Get(), normalPixelShader.Get(),
-                                 ScenePipelineKind::NormalDepthInstanced, L"MeshNormalInstancedPSO",
+                                 ScenePipelineKind::NormalDepthInstanced, 1, L"MeshNormalInstancedPSO",
                                  m_normalInstancedPipelineState))
         {
             return false;
@@ -99,7 +105,8 @@ namespace le::renderer
     }
 
     bool ScenePipeline::CreatePipelineState(ID3DBlob* vertexShader, ID3DBlob* pixelShader, ScenePipelineKind kind,
-                                            const wchar_t* name, ComPtr<ID3D12PipelineState>& outPipelineState)
+                                            UINT sampleCount, const wchar_t* name,
+                                            ComPtr<ID3D12PipelineState>& outPipelineState)
     {
         // 1. 입력 레이아웃: core::Vertex { Vec3 position; Vec3 normal; } 와 같은 배치
         D3D12_INPUT_ELEMENT_DESC inputLayout[2] =
@@ -136,7 +143,7 @@ namespace le::renderer
         desc.NumRenderTargets = 1;
         desc.RTVFormats[0] = kSceneColorFormat;
         desc.DSVFormat = kSceneDepthFormat;
-        desc.SampleDesc.Count = 1;
+        desc.SampleDesc.Count = sampleCount;
         if (pixelShader != nullptr)
         {
             desc.PS = CD3DX12_SHADER_BYTECODE(pixelShader);
@@ -169,24 +176,32 @@ namespace le::renderer
         m_normalPipelineState.Reset();
         m_shadowInstancedPipelineState.Reset();
         m_shadowPipelineState.Reset();
-        m_highlightPipelineState.Reset();
-        m_litInstancedPipelineState.Reset();
-        m_litPipelineState.Reset();
+        for (int i = 0; i < kPipelineSampleVariants; ++i)
+        {
+            m_highlightPipelineState[i].Reset();
+            m_litInstancedPipelineState[i].Reset();
+            m_litPipelineState[i].Reset();
+        }
         m_rootSignature.Reset();
     }
 
     void ScenePipeline::Bind(ID3D12GraphicsCommandList* commandList, ScenePipelineKind kind,
                              const ScenePassBindings& bindings)
     {
-        // 1. 루트 시그니처와 PSO
+        // 1. 루트 시그니처와 PSO. 씬 뷰에 그리는 종류는 MSAA 여부로 PSO를 고른다
+        int variant = kPipeline1x;
+        if (bindings.msaa)
+        {
+            variant = kPipelineMsaa;
+        }
         commandList->SetGraphicsRootSignature(m_rootSignature.Get());
         if (kind == ScenePipelineKind::Highlight)
         {
-            commandList->SetPipelineState(m_highlightPipelineState.Get());
+            commandList->SetPipelineState(m_highlightPipelineState[variant].Get());
         }
         else if (kind == ScenePipelineKind::LitInstanced)
         {
-            commandList->SetPipelineState(m_litInstancedPipelineState.Get());
+            commandList->SetPipelineState(m_litInstancedPipelineState[variant].Get());
         }
         else if (kind == ScenePipelineKind::ShadowDepth)
         {
@@ -206,7 +221,7 @@ namespace le::renderer
         }
         else
         {
-            commandList->SetPipelineState(m_litPipelineState.Get());
+            commandList->SetPipelineState(m_litPipelineState[variant].Get());
         }
         commandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 

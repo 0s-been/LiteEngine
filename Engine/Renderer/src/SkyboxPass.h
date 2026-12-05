@@ -31,7 +31,9 @@ namespace le::renderer
         // view: 카메라 뷰 행렬 (이동은 여기서 뺀다), projection: 카메라 투영 행렬
         // [주의] 씬 뷰의 컬러 + 깊이가 묶인 상태에서, 오브젝트를 다 그린 다음에 부른다
         //        첫 호출에서 큐브맵을 올리는 복사 명령도 같이 기록한다
-        void Draw(ID3D12GraphicsCommandList* commandList, const core::Mat4& view, const core::Mat4& projection);
+        // msaa: 씬 뷰를 4x MSAA로 그리는 중이면 true (PSO의 샘플 수를 맞춘다)
+        void Draw(ID3D12GraphicsCommandList* commandList, const core::Mat4& view, const core::Mat4& projection,
+                  bool msaa);
 
     private:
         bool CreateRootSignature();
@@ -42,7 +44,7 @@ namespace le::renderer
         DescriptorAllocator& m_srvAllocator;
         DeferredReleaseQueue& m_deferredRelease;
         ComPtr<ID3D12RootSignature> m_rootSignature;
-        ComPtr<ID3D12PipelineState> m_pipelineState;
+        ComPtr<ID3D12PipelineState> m_pipelineState[2]; // [0] 1x, [1] 4x MSAA
         GpuResource m_cubemap;
         uint32_t m_srvIndex;
         bool m_hasSrv;

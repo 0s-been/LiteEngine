@@ -37,6 +37,7 @@ namespace le::editor
         void OnFrustumCullingChanged(bool enabled);
         void OnInstancingChanged(bool enabled);
         void OnSkyboxChanged(bool enabled);
+        void OnMsaaChanged(bool enabled);
         // 빛 방향 슬라이더. 드래그 중에는 값만 바꾸고 놓을 때 저장한다
         void OnLightYawChanged(float yawDegrees);
         void OnLightPitchChanged(float pitchDegrees);

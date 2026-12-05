@@ -133,11 +133,13 @@ namespace le::renderer
             m_hasSrv = false;
         }
         m_cubemap.Release();
-        m_pipelineState.Reset();
+        m_pipelineState[0].Reset();
+        m_pipelineState[1].Reset();
         m_rootSignature.Reset();
     }
 
-    void SkyboxPass::Draw(ID3D12GraphicsCommandList* commandList, const core::Mat4& view, const core::Mat4& projection)
+    void SkyboxPass::Draw(ID3D12GraphicsCommandList* commandList, const core::Mat4& view, const core::Mat4& projection,
+                          bool msaa)
     {
         // 1. 큐브맵이 아직 없으면 만든다 (복사 명령이 이 커맨드 리스트에 같이 들어간다)
         if (!m_cubemap.IsValid())
@@ -162,7 +164,14 @@ namespace le::renderer
 
         // 3. 그리기: 정점 버퍼 없이 큐브 정점 36개 (셰이더가 SV_VertexID로 만든다)
         commandList->SetGraphicsRootSignature(m_rootSignature.Get());
-        commandList->SetPipelineState(m_pipelineState.Get());
+        if (msaa)
+        {
+            commandList->SetPipelineState(m_pipelineState[1].Get());
+        }
+        else
+        {
+            commandList->SetPipelineState(m_pipelineState[0].Get());
+        }
         commandList->SetGraphicsRoot32BitConstants(kSkyRootParamConstants, kSkyMatrixConstantCount,
                                                    &skyViewProjection.m[0][0], 0);
         commandList->SetGraphicsRootDescriptorTable(kSkyRootParamCubemap, m_srvAllocator.GetGpuHandle(m_srvIndex));
@@ -246,15 +255,20 @@ namespace le::renderer
         desc.NumRenderTargets = 1;
         desc.RTVFormats[0] = kSceneColorFormat;
         desc.DSVFormat = kSceneDepthFormat;
-        desc.SampleDesc.Count = 1;
 
-        HRESULT hr = m_device.GetDevice()->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(&m_pipelineState));
-        if (FAILED(hr))
+        // 씬 뷰가 1x일 때와 4x MSAA일 때 PSO를 하나씩 (샘플 수만 다르다)
+        UINT sampleCounts[2] = { 1, kSceneMsaaSampleCount };
+        for (int i = 0; i < 2; ++i)
         {
-            core::Log::Error("스카이박스 PSO 생성 실패 (hr = 0x%08X)", static_cast<unsigned int>(hr));
-            return false;
+            desc.SampleDesc.Count = sampleCounts[i];
+            HRESULT hr = m_device.GetDevice()->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(&m_pipelineState[i]));
+            if (FAILED(hr))
+            {
+                core::Log::Error("스카이박스 PSO 생성 실패 (hr = 0x%08X)", static_cast<unsigned int>(hr));
+                return false;
+            }
+            m_pipelineState[i]->SetName(L"SkyboxPSO");
         }
-        m_pipelineState->SetName(L"SkyboxPSO");
         return true;
     }
 

@@ -112,6 +112,12 @@ namespace le::editor
         SaveSettings();
     }
 
+    void RenderSettingsPresenter::OnMsaaChanged(bool enabled)
+    {
+        m_settings.msaa = enabled;
+        SaveSettings();
+    }
+
     void RenderSettingsPresenter::OnLightYawChanged(float yawDegrees)
     {
         m_settings.lightYaw = yawDegrees;

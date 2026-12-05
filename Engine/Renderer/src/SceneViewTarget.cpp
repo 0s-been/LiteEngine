@@ -26,6 +26,9 @@ namespace le::renderer
         , m_dsvIndex(0)
         , m_srvIndex(0)
         , m_hasSrv(false)
+        , m_msaaRtvIndex(0)
+        , m_msaaDsvIndex(0)
+        , m_msaaActive(false)
         , m_width(0)
         , m_height(0)
     {
@@ -44,6 +47,14 @@ namespace le::renderer
         {
             return false;
         }
+        if (!m_rtvAllocator.Allocate(m_msaaRtvIndex))
+        {
+            return false;
+        }
+        if (!m_dsvAllocator.Allocate(m_msaaDsvIndex))
+        {
+            return false;
+        }
         return true;
     }
 
@@ -51,6 +62,8 @@ namespace le::renderer
     {
         m_color.Release();
         m_depth.Release();
+        m_msaaColor.Release();
+        m_msaaDepth.Release();
         if (m_hasSrv)
         {
             m_srvAllocator.Free(m_srvIndex);
@@ -87,14 +100,25 @@ namespace le::renderer
         return m_color.IsValid();
     }
 
-    void SceneViewTarget::BeginRender(ID3D12GraphicsCommandList* commandList)
+    void SceneViewTarget::BeginRender(ID3D12GraphicsCommandList* commandList, bool msaa)
     {
-        // 1. 컬러 텍스처를 렌더 타깃 상태로
-        m_color.Transition(commandList, D3D12_RESOURCE_STATE_RENDER_TARGET);
+        m_msaaActive = msaa;
 
-        // 2. 지우기
+        // 1. 그릴 텍스처를 렌더 타깃 상태로. MSAA면 4x 텍스처에 그리고 1x 컬러는 resolve 때만 쓴다
         D3D12_CPU_DESCRIPTOR_HANDLE rtv = m_rtvAllocator.GetCpuHandle(m_rtvIndex);
         D3D12_CPU_DESCRIPTOR_HANDLE dsv = m_dsvAllocator.GetCpuHandle(m_dsvIndex);
+        if (msaa)
+        {
+            m_msaaColor.Transition(commandList, D3D12_RESOURCE_STATE_RENDER_TARGET);
+            rtv = m_rtvAllocator.GetCpuHandle(m_msaaRtvIndex);
+            dsv = m_dsvAllocator.GetCpuHandle(m_msaaDsvIndex);
+        }
+        else
+        {
+            m_color.Transition(commandList, D3D12_RESOURCE_STATE_RENDER_TARGET);
+        }
+
+        // 2. 지우기
         commandList->ClearRenderTargetView(rtv, kSceneClearColor, 0, nullptr);
         commandList->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, kSceneClearDepth, 0, 0, nullptr);
 
@@ -116,8 +140,17 @@ namespace le::renderer
 
     void SceneViewTarget::EndRender(ID3D12GraphicsCommandList* commandList)
     {
-        // ImGui가 읽을 수 있게 다시 셰이더 리소스 상태로
+        // 1. MSAA: 픽셀마다 샘플 4개의 평균을 1x 컬러에 쓴다 (resolve). 가장자리가 부드러워지는 곳이 여기다
+        if (m_msaaActive)
+        {
+            m_msaaColor.Transition(commandList, D3D12_RESOURCE_STATE_RESOLVE_SOURCE);
+            m_color.Transition(commandList, D3D12_RESOURCE_STATE_RESOLVE_DEST);
+            commandList->ResolveSubresource(m_color.Get(), 0, m_msaaColor.Get(), 0, kSceneColorFormat);
+        }
+
+        // 2. ImGui가 읽을 수 있게 셰이더 리소스 상태로
         m_color.Transition(commandList, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        m_msaaActive = false;
     }
 
     uint64_t SceneViewTarget::GetTextureId() const
@@ -186,13 +219,50 @@ namespace le::renderer
         depth->SetName(L"SceneViewDepth");
         m_depth.Attach(depth.Get(), D3D12_RESOURCE_STATE_DEPTH_WRITE);
 
-        // 3. 뷰(디스크립터) 만들기
+        // 3. MSAA 4x 컬러 / 깊이. MSAA를 꺼도 만들어 둔다 (끄고 켤 때 다시 만들지 않으려고. 메모리는 조금 더 쓴다)
+        //    4x 텍스처는 셰이더에서 직접 읽지 않아서 깊이도 TYPELESS가 아닌 D32_FLOAT로 만든다
+        CD3DX12_RESOURCE_DESC msaaColorDesc = CD3DX12_RESOURCE_DESC::Tex2D(
+            kSceneColorFormat, width, height, 1, 1, kSceneMsaaSampleCount, 0, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET);
+        ComPtr<ID3D12Resource> msaaColor;
+        hr = device->CreateCommittedResource(&defaultHeap, D3D12_HEAP_FLAG_NONE, &msaaColorDesc,
+                                             D3D12_RESOURCE_STATE_RESOLVE_SOURCE, &colorClear,
+                                             IID_PPV_ARGS(&msaaColor));
+        if (FAILED(hr))
+        {
+            core::Log::Error("씬 뷰 MSAA 컬러 텍스처 생성 실패 (hr = 0x%08X)", static_cast<unsigned int>(hr));
+            return false;
+        }
+        msaaColor->SetName(L"SceneViewMsaaColor");
+        m_msaaColor.Attach(msaaColor.Get(), D3D12_RESOURCE_STATE_RESOLVE_SOURCE);
+
+        CD3DX12_RESOURCE_DESC msaaDepthDesc = CD3DX12_RESOURCE_DESC::Tex2D(
+            kSceneDepthFormat, width, height, 1, 1, kSceneMsaaSampleCount, 0, D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL);
+        ComPtr<ID3D12Resource> msaaDepth;
+        hr = device->CreateCommittedResource(&defaultHeap, D3D12_HEAP_FLAG_NONE, &msaaDepthDesc,
+                                             D3D12_RESOURCE_STATE_DEPTH_WRITE, &depthClear,
+                                             IID_PPV_ARGS(&msaaDepth));
+        if (FAILED(hr))
+        {
+            core::Log::Error("씬 뷰 MSAA 깊이 텍스처 생성 실패 (hr = 0x%08X)", static_cast<unsigned int>(hr));
+            return false;
+        }
+        msaaDepth->SetName(L"SceneViewMsaaDepth");
+        m_msaaDepth.Attach(msaaDepth.Get(), D3D12_RESOURCE_STATE_DEPTH_WRITE);
+
+        // 4. 뷰(디스크립터) 만들기
         device->CreateRenderTargetView(m_color.Get(), nullptr, m_rtvAllocator.GetCpuHandle(m_rtvIndex));
         // TYPELESS 리소스라서 뷰를 만들 때 포맷을 직접 알려 줘야 한다
         D3D12_DEPTH_STENCIL_VIEW_DESC dsvDesc = {};
         dsvDesc.Format = kSceneDepthFormat;
         dsvDesc.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D;
         device->CreateDepthStencilView(m_depth.Get(), &dsvDesc, m_dsvAllocator.GetCpuHandle(m_dsvIndex));
+
+        // MSAA 뷰는 차원이 TEXTURE2DMS다
+        device->CreateRenderTargetView(m_msaaColor.Get(), nullptr, m_rtvAllocator.GetCpuHandle(m_msaaRtvIndex));
+        D3D12_DEPTH_STENCIL_VIEW_DESC msaaDsvDesc = {};
+        msaaDsvDesc.Format = kSceneDepthFormat;
+        msaaDsvDesc.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2DMS;
+        device->CreateDepthStencilView(m_msaaDepth.Get(), &msaaDsvDesc, m_dsvAllocator.GetCpuHandle(m_msaaDsvIndex));
 
         if (!m_srvAllocator.Allocate(m_srvIndex))
         {
@@ -220,6 +290,16 @@ namespace le::renderer
         {
             m_deferredRelease.ReleaseResource(m_depth.Get(), fenceValue);
             m_depth.Release();
+        }
+        if (m_msaaColor.IsValid())
+        {
+            m_deferredRelease.ReleaseResource(m_msaaColor.Get(), fenceValue);
+            m_msaaColor.Release();
+        }
+        if (m_msaaDepth.IsValid())
+        {
+            m_deferredRelease.ReleaseResource(m_msaaDepth.Get(), fenceValue);
+            m_msaaDepth.Release();
         }
         if (m_hasSrv)
         {

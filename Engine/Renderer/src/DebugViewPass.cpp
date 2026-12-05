@@ -22,6 +22,7 @@ namespace le::renderer
 
     DebugViewPass::DebugViewPass(DX12Device& device)
         : m_device(device)
+        , m_msaa(false)
     {
     }
 
@@ -68,23 +69,34 @@ namespace le::renderer
         desc.NumRenderTargets = 1;
         desc.RTVFormats[0] = kSceneColorFormat;
         desc.DSVFormat = kSceneDepthFormat;
-        desc.SampleDesc.Count = 1;
 
-        HRESULT hr = m_device.GetDevice()->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(&m_pipelineState));
-        if (FAILED(hr))
+        // 씬 뷰가 1x일 때와 4x MSAA일 때 PSO를 하나씩 (샘플 수만 다르다)
+        UINT sampleCounts[2] = { 1, kSceneMsaaSampleCount };
+        for (int i = 0; i < 2; ++i)
         {
-            core::Log::Error("디버그 화면 PSO 생성 실패 (hr = 0x%08X)", static_cast<unsigned int>(hr));
-            return false;
+            desc.SampleDesc.Count = sampleCounts[i];
+            HRESULT hr = m_device.GetDevice()->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(&m_pipelineState[i]));
+            if (FAILED(hr))
+            {
+                core::Log::Error("디버그 화면 PSO 생성 실패 (hr = 0x%08X)", static_cast<unsigned int>(hr));
+                return false;
+            }
+            m_pipelineState[i]->SetName(L"DebugViewPSO");
         }
-        m_pipelineState->SetName(L"DebugViewPSO");
 
         core::Log::Info("디버그 화면 패스 생성 완료");
         return true;
     }
 
+    void DebugViewPass::SetMsaa(bool msaa)
+    {
+        m_msaa = msaa;
+    }
+
     void DebugViewPass::Shutdown()
     {
-        m_pipelineState.Reset();
+        m_pipelineState[0].Reset();
+        m_pipelineState[1].Reset();
         m_rootSignature.Reset();
     }
 
@@ -113,7 +125,14 @@ namespace le::renderer
                                           const float* constants)
     {
         commandList->SetGraphicsRootSignature(m_rootSignature.Get());
-        commandList->SetPipelineState(m_pipelineState.Get());
+        if (m_msaa)
+        {
+            commandList->SetPipelineState(m_pipelineState[1].Get());
+        }
+        else
+        {
+            commandList->SetPipelineState(m_pipelineState[0].Get());
+        }
         commandList->SetGraphicsRoot32BitConstants(kDebugRootParamConstants, kDebugConstantCount, constants, 0);
         commandList->SetGraphicsRootDescriptorTable(kDebugRootParamTexture, textureSrv);
         commandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);

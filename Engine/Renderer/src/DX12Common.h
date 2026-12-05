@@ -26,6 +26,8 @@ namespace le::renderer
     // 깊이 텍스처를 셰이더에서도 읽으려면(깊이맵 보기, M7) 리소스는 TYPELESS로 만들고 뷰마다 포맷을 따로 준다
     const DXGI_FORMAT kSceneDepthResourceFormat = DXGI_FORMAT_R32_TYPELESS;
     const DXGI_FORMAT kSceneDepthSrvFormat = DXGI_FORMAT_R32_FLOAT;
+    // MSAA(M9)를 켰을 때 씬 컬러 / 깊이의 샘플 수. 4x는 D3D12 하드웨어가 이 포맷들에서 반드시 지원한다
+    const UINT kSceneMsaaSampleCount = 4;
     // 노멀 + 깊이 프리패스(M9)의 노멀 텍스처. 뷰 공간 노멀(-1 ~ 1)을 그대로 담으려고 부호 있는 float를 쓴다
     const DXGI_FORMAT kSceneNormalFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
 

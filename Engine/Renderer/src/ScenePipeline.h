@@ -31,7 +31,13 @@ namespace le::renderer
     {
         uint64_t frameAddress = 0;               // b0 프레임 상수의 GPU 주소
         D3D12_GPU_DESCRIPTOR_HANDLE shadowMap = {}; // t1. ptr이 0이면 넣지 않는다 (섀도우 패스는 자기 자신을 읽지 않는다)
+        bool msaa = false;                       // 씬 뷰를 4x MSAA로 그리는 중인지 (Lit / LitInstanced / Highlight만 해당)
     };
+
+    // 샘플 수별 PSO 배열의 번호
+    const int kPipeline1x = 0;
+    const int kPipelineMsaa = 1;
+    const int kPipelineSampleVariants = 2;
 
     // 씬 메시를 그리는 파이프라인: 셰이더 컴파일, 루트 시그니처, PSO.
     // [설계] 루트 시그니처와 셰이더 파일은 하나를 같이 쓰고, PSO만 그리는 방식별로 하나씩 둔다.
@@ -53,14 +59,18 @@ namespace le::renderer
     private:
         bool CreateRootSignature();
         // pixelShader가 nullptr이면 깊이만 쓰는 섀도우 PSO로 만든다
+        // sampleCount: 렌더 타깃의 샘플 수 (1 또는 kSceneMsaaSampleCount)
         bool CreatePipelineState(ID3DBlob* vertexShader, ID3DBlob* pixelShader, ScenePipelineKind kind,
-                                 const wchar_t* name, ComPtr<ID3D12PipelineState>& outPipelineState);
+                                 UINT sampleCount, const wchar_t* name,
+                                 ComPtr<ID3D12PipelineState>& outPipelineState);
 
         DX12Device& m_device;
         ComPtr<ID3D12RootSignature> m_rootSignature;
-        ComPtr<ID3D12PipelineState> m_litPipelineState;
-        ComPtr<ID3D12PipelineState> m_litInstancedPipelineState;
-        ComPtr<ID3D12PipelineState> m_highlightPipelineState;
+        // 씬 뷰에 그리는 PSO는 1x / 4x MSAA 두 벌 (MSAA를 끄고 켤 때 다시 만들지 않으려고 처음에 다 만든다)
+        ComPtr<ID3D12PipelineState> m_litPipelineState[kPipelineSampleVariants];
+        ComPtr<ID3D12PipelineState> m_litInstancedPipelineState[kPipelineSampleVariants];
+        ComPtr<ID3D12PipelineState> m_highlightPipelineState[kPipelineSampleVariants];
+        // 섀도우맵 / 프리패스는 항상 1x
         ComPtr<ID3D12PipelineState> m_shadowPipelineState;
         ComPtr<ID3D12PipelineState> m_shadowInstancedPipelineState;
         ComPtr<ID3D12PipelineState> m_normalPipelineState;

@@ -25,6 +25,9 @@ namespace le::renderer
         bool Init(const std::wstring& shaderDirectory);
         void Shutdown();
 
+        // 씬 뷰를 4x MSAA로 그리는 중이면 true. 아래 Draw 함수들이 샘플 수가 맞는 PSO를 쓴다
+        void SetMsaa(bool msaa);
+
         // 씬 깊이(원근)를 카메라 거리로 바꿔 흑백으로. maxDistance부터 흰색
         void DrawSceneDepth(ID3D12GraphicsCommandList* commandList, D3D12_GPU_DESCRIPTOR_HANDLE depthSrv,
                             float nearPlane, float farPlane, float maxDistance);
@@ -41,6 +44,7 @@ namespace le::renderer
 
         DX12Device& m_device;
         ComPtr<ID3D12RootSignature> m_rootSignature;
-        ComPtr<ID3D12PipelineState> m_pipelineState;
+        ComPtr<ID3D12PipelineState> m_pipelineState[2]; // [0] 1x, [1] 4x MSAA
+        bool m_msaa;
     };
 }
