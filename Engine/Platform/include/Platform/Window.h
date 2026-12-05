@@ -34,7 +34,7 @@ namespace le::platform
         void* GetNativeHandle() const;
         uint32_t GetWidth() const;
         uint32_t GetHeight() const;
-        bool IsWindowMinimized() const; // [주의] IsMinimized는 windows.h 매크로와 이름이 겹쳐서 쓰지 않는다
+        bool IsWindowMinimized() const; // [주의] IsMinimized는 windowsx.h의 매크로(IsIconic)와 이름이 겹쳐서 쓰지 않는다
 
         // 지난번 호출 이후 크기가 바뀌었으면 true를 돌려주고 표시를 지운다
         bool ConsumeResized();
