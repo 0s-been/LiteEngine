@@ -44,7 +44,8 @@ namespace le::renderer
         void Shutdown();
 
         void BeginFrame() override;
-        void RenderScene(const scene::MeshLibrary& meshes, const Camera& camera) override;
+        void RenderScene(const scene::Scene& scene, const scene::MeshLibrary& meshes,
+                         const Camera& camera, const std::vector<core::ObjectId>& selected) override;
         void ResizeSceneView(uint32_t width, uint32_t height) override;
         uint64_t GetSceneViewTextureId() const override;
         void EndFrame() override;

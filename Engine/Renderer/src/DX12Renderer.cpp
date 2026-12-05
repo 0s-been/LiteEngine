@@ -13,8 +13,8 @@
 
 #include "Core/Assert.h"
 #include "Core/Log.h"
-#include "Core/Primitives.h"
 #include "Scene/MeshLibrary.h"
+#include "Scene/Scene.h"
 
 namespace le::renderer
 {
@@ -32,7 +32,7 @@ namespace le::renderer
     // 메시 하나를 그린다: 오브젝트 상수 올리기 → 루트 CBV 지정 → 버퍼 지정 → DrawIndexed
     static void DrawMesh(ID3D12GraphicsCommandList* commandList, MeshBufferCache& meshCache,
                          FrameConstants& frameConstants, const scene::MeshLibrary& meshes,
-                         scene::MeshId meshId, const core::Mat4& world, const float color[4])
+                         scene::MeshId meshId, const core::Mat4& world, const scene::Color& color)
     {
         // 1. CPU 메시 데이터와 GPU 버퍼 (처음이면 여기서 업로드)
         const core::MeshData* meshData = meshes.GetMesh(meshId);
@@ -52,10 +52,10 @@ namespace le::renderer
         core::Mat4 normalMatrix = core::Mat4::Transpose(core::Mat4::Inverse(world));
         objectData.world = core::Mat4::Transpose(world);
         objectData.normalMatrix = core::Mat4::Transpose(normalMatrix);
-        objectData.color[0] = color[0];
-        objectData.color[1] = color[1];
-        objectData.color[2] = color[2];
-        objectData.color[3] = color[3];
+        objectData.color[0] = color.r;
+        objectData.color[1] = color.g;
+        objectData.color[2] = color.b;
+        objectData.color[3] = color.a;
 
         uint64_t objectAddress = frameConstants.Push(&objectData, sizeof(objectData));
         if (objectAddress == 0)
@@ -219,7 +219,8 @@ namespace le::renderer
         commandList->SetDescriptorHeaps(1, heaps);
     }
 
-    void DX12Renderer::RenderScene(const scene::MeshLibrary& meshes, const Camera& camera)
+    void DX12Renderer::RenderScene(const scene::Scene& scene, const scene::MeshLibrary& meshes,
+                                   const Camera& camera, const std::vector<core::ObjectId>& selected)
     {
         // 패널 크기를 아직 모르면(첫 프레임) 텍스처가 없다
         if (!m_sceneView->IsReady())
@@ -250,23 +251,32 @@ namespace le::renderer
         m_pipeline->Bind(commandList);
         commandList->SetGraphicsRootConstantBufferView(kRootParamFrameConstants, frameAddress);
 
-        // 3. TODO(M3): Scene의 오브젝트를 돌면서 그린다. 지금은 기본 도형 3개를 정해진 위치에 놓는다
-        const float cubeColor[4] = { 0.90f, 0.55f, 0.20f, 1.0f };
-        const float sphereColor[4] = { 0.30f, 0.60f, 0.90f, 1.0f };
-        const float planeColor[4] = { 0.60f, 0.60f, 0.60f, 1.0f };
-        DrawMesh(commandList, *m_meshCache, *m_frameConstants, meshes,
-                 meshes.GetPrimitiveMesh(core::PrimitiveType::Plane),
-                 core::Mat4::Identity(), planeColor);
-        DrawMesh(commandList, *m_meshCache, *m_frameConstants, meshes,
-                 meshes.GetPrimitiveMesh(core::PrimitiveType::Cube),
-                 core::Mat4::Translation(core::Vec3(-1.5f, 0.5f, 0.0f)), cubeColor);
-        DrawMesh(commandList, *m_meshCache, *m_frameConstants, meshes,
-                 meshes.GetPrimitiveMesh(core::PrimitiveType::Sphere),
-                 core::Mat4::Translation(core::Vec3(1.5f, 0.5f, 0.0f)), sphereColor);
+        // 3. 씬의 오브젝트를 만든 순서대로 그린다
+        //    비활성, 메시 없음(Empty), 안 보이기, 지울 표시가 된 오브젝트는 건너뛴다
+        const std::vector<core::ObjectId>& objectIds = scene.GetObjectIds();
+        for (size_t i = 0; i < objectIds.size(); ++i)
+        {
+            core::ObjectId id = objectIds[i];
+            const scene::SceneObject* object = scene.FindObject(id);
+            if (object == nullptr || scene.IsPendingDestroy(id))
+            {
+                continue;
+            }
+            if (!object->active || !object->hasMeshRenderer || !object->meshRenderer.visible)
+            {
+                continue;
+            }
+
+            DrawMesh(commandList, *m_meshCache, *m_frameConstants, meshes, object->meshRenderer.mesh,
+                     object->transform.GetWorldMatrix(), object->meshRenderer.color);
+        }
+
+        // TODO(M5): selected 오브젝트 위에 와이어프레임 하이라이트
+        (void)selected;
 
         m_sceneView->EndRender(commandList);
 
-        // 2. 이 다음에 ImGui가 백버퍼에 그리기 때문에 렌더 타깃을 백버퍼로 되돌려 둔다
+        // 4. 이 다음에 ImGui가 백버퍼에 그리기 때문에 렌더 타깃을 백버퍼로 되돌려 둔다
         D3D12_CPU_DESCRIPTOR_HANDLE rtv = m_swapChain->GetRtv(m_frameIndex);
         commandList->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
     }

@@ -2,7 +2,12 @@
 # 의존: Core
 add_library(Scene STATIC
     include/Scene/MeshLibrary.h
+    include/Scene/Scene.h
+    include/Scene/SceneObject.h
+    include/Scene/Transform.h
     src/MeshLibrary.cpp
+    src/Scene.cpp
+    src/Transform.cpp
 )
 target_include_directories(Scene
     PUBLIC include
