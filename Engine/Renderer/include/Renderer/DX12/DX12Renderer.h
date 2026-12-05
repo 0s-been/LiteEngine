@@ -30,6 +30,8 @@ namespace le::renderer
     class ScenePipeline;
     class SceneViewTarget;
     class SwapChain;
+    struct FrameContext;
+    struct ScenePassBindings;
 
     // IRenderer의 DX12 구현.
     // [설계] 실제 일은 src/ 안의 작은 클래스들(디바이스, 스왑체인, 커맨드 등)이 하고,
@@ -79,12 +81,15 @@ namespace le::renderer
         void FreeSrv(uint64_t cpuHandle);
 
     private:
-        // RenderScene을 나눈 단계들
-        // 프레임 상수 두 벌(섀도우 패스용 빛 시점, 메인 패스용 카메라 시점)을 올린다. 업로드 영역이 모자라면 false
-        bool PushFrameConstants(const core::Mat4& view, const core::Mat4& viewProjection,
-                                const core::Mat4& lightViewProjection,
-                                const core::Vec3& lightDirection, bool drawShadows, float shadowTexelWorldSize,
-                                uint64_t& outShadowFrameAddress, uint64_t& outFrameAddress);
+        // RenderScene을 나눈 단계들 (순서는 RenderScene에 적혀 있다. FrameContext는 src/FrameContext.h)
+        // 카메라 행렬, 그릴 목록(컬링), 빛 행렬, 프레임 상수를 채운다. 프레임 상수를 못 올리면 false
+        bool PrepareFrame(FrameContext& frame);
+        // 프레임 상수 두 벌(섀도우 패스용 빛 시점, 나머지 패스용 카메라 시점)을 올린다. 업로드 영역이 모자라면 false
+        bool PushFrameConstants(FrameContext& frame);
+        void RenderShadowPass(FrameContext& frame);
+        void RenderPrepass(FrameContext& frame);
+        void RenderMainPass(FrameContext& frame);
+        void DrawHighlights(FrameContext& frame, const ScenePassBindings& bindings);
         // SSAO를 돌려야 하는지 (켜져 있거나, SSAO 디버그 화면을 보는 중)
         bool NeedsSsao() const;
         // 노멀 + 깊이 프리패스가 필요한지 (SSAO, 또는 프리패스 텍스처를 보여 주는 디버그 화면)

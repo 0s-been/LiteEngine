@@ -5,6 +5,7 @@
 #include "DeferredReleaseQueue.h"
 #include "DebugViewPass.h"
 #include "DescriptorAllocator.h"
+#include "FrameContext.h"
 #include "FrameConstants.h"
 #include "MeshBufferCache.h"
 #include "NormalDepthPass.h"
@@ -261,161 +262,86 @@ namespace le::renderer
             return;
         }
 
-        ID3D12GraphicsCommandList* commandList = m_commands->GetList();
+        // 프레임 렌더링 파이프라인: 아래 순서가 곧 한 프레임을 만드는 순서다.
+        // 각 단계가 무엇을 읽고 쓰는지는 함수 위의 주석에 적었다
+        FrameContext frame;
+        frame.scene = &scene;
+        frame.meshes = &meshes;
+        frame.camera = &camera;
+        frame.selected = &selected;
+        frame.commandList = m_commands->GetList();
+
+        // 1. CPU 준비: 카메라 행렬, 그릴 목록(컬링), 빛 행렬, 프레임 상수
+        if (!PrepareFrame(frame))
+        {
+            return;
+        }
+        // 2. 섀도우 패스: 빛 시점 깊이 → 섀도우맵
+        RenderShadowPass(frame);
+        // 3. 프리패스 + SSAO: 뷰 공간 노멀 / 깊이 → AO (필요할 때만)
+        RenderPrepass(frame);
+        // 4. 메인 패스: 오브젝트, 스카이박스, 디버그 화면, 하이라이트 → 씬 뷰 텍스처 (MSAA면 resolve까지)
+        RenderMainPass(frame);
+
+        // 5. 이 다음에 ImGui가 백버퍼에 그리기 때문에 렌더 타깃을 백버퍼로 되돌려 둔다
+        D3D12_CPU_DESCRIPTOR_HANDLE rtv = m_swapChain->GetRtv(m_frameIndex);
+        frame.commandList->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
+    }
+
+    bool DX12Renderer::PrepareFrame(FrameContext& frame)
+    {
+        const Camera& camera = *frame.camera;
 
         // 1. 카메라 행렬: 투영 행렬은 씬 뷰 텍스처의 종횡비로 만든다 (패널 크기가 바뀌어도 찌그러지지 않게)
         float aspectRatio = static_cast<float>(m_sceneView->GetWidth()) / static_cast<float>(m_sceneView->GetHeight());
-        core::Mat4 projection = core::Mat4::PerspectiveFovLH(core::ToRadians(camera.verticalFovDegrees), aspectRatio,
-                                                             camera.nearPlane, camera.farPlane);
-        core::Mat4 viewProjection = camera.view * projection;
+        frame.projection = core::Mat4::PerspectiveFovLH(core::ToRadians(camera.verticalFovDegrees), aspectRatio,
+                                                        camera.nearPlane, camera.farPlane);
+        frame.viewProjection = camera.view * frame.projection;
 
         // 2. 그릴 오브젝트를 고른다
         //    drawableObjects: 그릴 수 있는 전부 (섀도우 패스용. 화면 밖 오브젝트도 화면 안에 그림자를 드리울 수 있다)
         //    visibleObjects: 그중 카메라 절두체 안 (메인 패스용. 컬링이 꺼져 있으면 전부)
         m_stats = RenderStats();
-        core::Frustum frustum = core::Frustum::FromViewProjection(viewProjection);
-        std::vector<const scene::SceneObject*> drawableObjects = CollectDrawableObjects(scene);
-        std::vector<const scene::SceneObject*> visibleObjects;
-        for (size_t i = 0; i < drawableObjects.size(); ++i)
+        frame.frustum = core::Frustum::FromViewProjection(frame.viewProjection);
+        frame.drawableObjects = CollectDrawableObjects(*frame.scene);
+        for (size_t i = 0; i < frame.drawableObjects.size(); ++i)
         {
-            const scene::SceneObject* object = drawableObjects[i];
+            const scene::SceneObject* object = frame.drawableObjects[i];
             m_stats.totalObjects = m_stats.totalObjects + 1;
-            if (m_settings.frustumCulling && !IsInFrustum(*object, meshes, frustum))
+            if (m_settings.frustumCulling && !IsInFrustum(*object, *frame.meshes, frame.frustum))
             {
                 m_stats.culledObjects = m_stats.culledObjects + 1;
                 continue;
             }
-            visibleObjects.push_back(object);
+            frame.visibleObjects.push_back(object);
         }
 
         // 3. 빛 행렬: 씬 전체 상자에 맞춘다. 그릴 것이 없으면 그림자도 없다
-        core::Vec3 lightDirection = MakeLightDirection(m_settings.lightYaw, m_settings.lightPitch);
+        frame.lightDirection = MakeLightDirection(m_settings.lightYaw, m_settings.lightPitch);
         core::AABB sceneBounds;
-        bool drawShadows = m_settings.shadows && ComputeObjectsBounds(drawableObjects, meshes, sceneBounds);
-        core::Mat4 lightViewProjection = core::Mat4::Identity();
-        float shadowTexelWorldSize = 0.0f;
-        if (drawShadows)
+        frame.drawShadows = m_settings.shadows && ComputeObjectsBounds(frame.drawableObjects, *frame.meshes, sceneBounds);
+        frame.lightViewProjection = core::Mat4::Identity();
+        frame.shadowTexelWorldSize = 0.0f;
+        if (frame.drawShadows)
         {
-            lightViewProjection = MakeDirectionalLightViewProjection(lightDirection, sceneBounds);
-            shadowTexelWorldSize = ComputeShadowTexelWorldSize(sceneBounds, m_shadowMapPass->GetSize());
+            frame.lightViewProjection = MakeDirectionalLightViewProjection(frame.lightDirection, sceneBounds);
+            frame.shadowTexelWorldSize = ComputeShadowTexelWorldSize(sceneBounds, m_shadowMapPass->GetSize());
         }
 
-        // 4. 프레임 상수 두 벌: 섀도우 패스(빛 시점)와 메인 패스(카메라 시점)
-        uint64_t shadowFrameAddress = 0;
-        uint64_t frameAddress = 0;
-        if (!PushFrameConstants(camera.view, viewProjection, lightViewProjection, lightDirection, drawShadows,
-                                shadowTexelWorldSize, shadowFrameAddress, frameAddress))
-        {
-            return;
-        }
-
-        // 5. 섀도우 패스: 빛 시점에서 깊이만 그린다. 그림자를 꺼도 지우기와 상태 전환은 해서
-        //    메인 패스가 항상 "읽을 수 있는 상태"의 섀도우맵을 받게 한다
-        m_shadowMapPass->Begin(commandList);
-        if (drawShadows)
-        {
-            ScenePassBindings shadowBindings;
-            shadowBindings.frameAddress = shadowFrameAddress;
-            RenderStats shadowStats;
-            DrawObjectList(commandList, *m_pipeline, ScenePipelineKind::ShadowDepth,
-                           ScenePipelineKind::ShadowDepthInstanced, shadowBindings, *m_meshCache, *m_frameConstants,
-                           meshes, drawableObjects, m_settings.instancing, shadowStats);
-            m_stats.shadowDrawCalls = shadowStats.drawCalls;
-        }
-        m_shadowMapPass->End(commandList);
-
-        // 6. 메인 패스와 프리패스가 같이 쓰는 바인딩
-        ScenePassBindings bindings;
-        bindings.frameAddress = frameAddress;
-        bindings.shadowMap = m_shadowMapPass->GetSrv();
-        bindings.msaa = false; // 프리패스는 항상 1x. 메인 패스 전에 m_settings.msaa로 바꾼다
-
-        // 7. 노멀 + 깊이 프리패스: 화면에 보이는 오브젝트의 뷰 공간 노멀과 깊이 (필요할 때만)
-        if (NeedsPrepass() && m_normalDepthPass->IsReady())
-        {
-            m_normalDepthPass->Begin(commandList);
-            RenderStats prepassStats;
-            DrawObjectList(commandList, *m_pipeline, ScenePipelineKind::NormalDepth,
-                           ScenePipelineKind::NormalDepthInstanced, bindings, *m_meshCache, *m_frameConstants, meshes,
-                           visibleObjects, m_settings.instancing, prepassStats);
-            m_stats.prepassDrawCalls = prepassStats.drawCalls;
-            m_normalDepthPass->End(commandList);
-
-            // 7-1. SSAO + 블러: 프리패스 노멀 / 깊이 → AO
-            if (NeedsSsao() && m_ssaoPass->IsReady())
-            {
-                m_ssaoPass->Draw(commandList, *m_frameConstants, m_normalDepthPass->GetDepthSrv(),
-                                 m_normalDepthPass->GetNormalSrv(), projection, camera.nearPlane, camera.farPlane,
-                                 m_settings.ssaoRadius, m_settings.ssaoIntensity);
-            }
-        }
-
-        // 8. 메인 패스: 씬 뷰 텍스처에 그린다 (인스턴싱이 켜져 있으면 MeshId별로 묶어서)
-
-        bindings.msaa = m_settings.msaa;
-        bindings.aoMap = m_ssaoPass->GetResultSrv(); // 셰이더가 읽는 테이블은 항상 채운다 (SSAO를 끄면 상수로 건너뛴다)
-        bindings.normalMaps = m_textureCache.get();   // 노멀맵은 메인 패스만 읽는다
-        m_textureCache->UploadIfNeeded(commandList);  // 첫 프레임에만 실제로 올린다 (씬 뷰 렌더 타깃을 묶기 전에)
-        m_sceneView->BeginRender(commandList, m_settings.msaa);
-        DrawObjectList(commandList, *m_pipeline, ScenePipelineKind::Lit, ScenePipelineKind::LitInstanced, bindings,
-                       *m_meshCache, *m_frameConstants, meshes, visibleObjects, m_settings.instancing, m_stats);
-
-        // 8-1. 스카이박스: 오브젝트 뒤(깊이가 1로 남은 곳)에만 하늘을 그린다
-        if (m_settings.skybox)
-        {
-            m_skyboxPass->Draw(commandList, camera.view, projection, m_settings.msaa);
-        }
-
-        // 8-2. 디버그 화면: 하이라이트는 그다음에 그려서 디버그 화면에서도 무엇을 골랐는지 보이게 한다
-        DrawDebugView(commandList, camera);
-
-        // 9. 선택 하이라이트: 선택된 오브젝트를 와이어프레임으로 한 번 더 그린다
-        if (!selected.empty())
-        {
-            m_pipeline->Bind(commandList, ScenePipelineKind::Highlight, bindings);
-
-            // 하이라이트는 조명 없이 색만 쓴다 (PSUnlit). 머티리얼에서 색만 채운다
-            scene::Material highlightMaterial;
-            highlightMaterial.baseColor = kHighlightColor;
-            for (size_t i = 0; i < selected.size(); ++i)
-            {
-                const scene::SceneObject* object = FindDrawableObject(scene, selected[i]);
-                if (object == nullptr)
-                {
-                    continue;
-                }
-                if (m_settings.frustumCulling && !IsInFrustum(*object, meshes, frustum))
-                {
-                    continue;
-                }
-
-                if (DrawMesh(commandList, *m_meshCache, *m_frameConstants, meshes, object->meshRenderer.mesh,
-                             object->transform.GetWorldMatrix(), highlightMaterial))
-                {
-                    m_stats.drawCalls = m_stats.drawCalls + 1;
-                }
-            }
-        }
-
-        m_sceneView->EndRender(commandList);
-
-        // 10. 이 다음에 ImGui가 백버퍼에 그리기 때문에 렌더 타깃을 백버퍼로 되돌려 둔다
-        D3D12_CPU_DESCRIPTOR_HANDLE rtv = m_swapChain->GetRtv(m_frameIndex);
-        commandList->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
+        // 4. 프레임 상수 두 벌: 섀도우 패스(빛 시점)와 나머지 패스(카메라 시점)
+        return PushFrameConstants(frame);
     }
 
-    bool DX12Renderer::PushFrameConstants(const core::Mat4& view, const core::Mat4& viewProjection,
-                                          const core::Mat4& lightViewProjection,
-                                          const core::Vec3& lightDirection, bool drawShadows,
-                                          float shadowTexelWorldSize, uint64_t& outShadowFrameAddress,
-                                          uint64_t& outFrameAddress)
+    bool DX12Renderer::PushFrameConstants(FrameContext& frame)
     {
+        const core::Mat4& view = frame.camera->view;
+
         // 1. 섀도우 패스용: viewProjection 자리에 빛 행렬을 넣는다. 그림자 비교는 하지 않는다
         FrameConstantData shadowFrameData;
-        shadowFrameData.viewProjection = core::Mat4::Transpose(lightViewProjection);
+        shadowFrameData.viewProjection = core::Mat4::Transpose(frame.lightViewProjection);
         shadowFrameData.view = core::Mat4::Transpose(view);
-        shadowFrameData.lightViewProjection = core::Mat4::Transpose(lightViewProjection);
-        shadowFrameData.lightDirection = lightDirection;
+        shadowFrameData.lightViewProjection = core::Mat4::Transpose(frame.lightViewProjection);
+        shadowFrameData.lightDirection = frame.lightDirection;
         shadowFrameData.ambient = kAmbient;
         shadowFrameData.shadowEnabled = 0.0f;
         shadowFrameData.softShadows = 0.0f;
@@ -432,26 +358,150 @@ namespace le::renderer
 
         // 2. 메인 패스용: 카메라 행렬과 그림자 설정
         FrameConstantData frameData = shadowFrameData;
-        frameData.viewProjection = core::Mat4::Transpose(viewProjection);
-        frameData.shadowEnabled = drawShadows ? 1.0f : 0.0f;
+        frameData.viewProjection = core::Mat4::Transpose(frame.viewProjection);
+        frameData.shadowEnabled = frame.drawShadows ? 1.0f : 0.0f;
         frameData.softShadows = m_settings.softShadows ? 1.0f : 0.0f;
         frameData.shadowBias = m_settings.shadowBias;
         frameData.shadowTexelSize = 1.0f / static_cast<float>(m_shadowMapPass->GetSize());
         // normal offset: 텍셀 kShadowNormalOffsetTexels개만큼. PCF 3x3은 옆 텍셀까지 읽어서 1개보다 조금 더 민다
-        frameData.shadowNormalOffset = shadowTexelWorldSize * kShadowNormalOffsetTexels;
+        frameData.shadowNormalOffset = frame.shadowTexelWorldSize * kShadowNormalOffsetTexels;
         // 프리패스 / SSAO 텍스처가 아직 없으면(첫 프레임) 읽지 않는다
         bool useSsao = m_settings.ssao && m_normalDepthPass->IsReady() && m_ssaoPass->IsReady();
         frameData.ssaoEnabled = useSsao ? 1.0f : 0.0f;
         frameData.pbrEnabled = m_settings.pbr ? 1.0f : 0.0f;
         frameData.normalMapping = m_settings.normalMapping ? 1.0f : 0.0f;
 
-        outShadowFrameAddress = m_frameConstants->Push(&shadowFrameData, sizeof(shadowFrameData));
-        outFrameAddress = m_frameConstants->Push(&frameData, sizeof(frameData));
-        if (outShadowFrameAddress == 0 || outFrameAddress == 0)
+        frame.shadowFrameAddress = m_frameConstants->Push(&shadowFrameData, sizeof(shadowFrameData));
+        frame.frameAddress = m_frameConstants->Push(&frameData, sizeof(frameData));
+        if (frame.shadowFrameAddress == 0 || frame.frameAddress == 0)
         {
             return false;
         }
         return true;
+    }
+
+    // 섀도우 패스
+    //   읽기: drawableObjects(컬링 전 전부), shadowFrameAddress
+    //   쓰기: 섀도우맵 (끝나면 셰이더가 읽을 수 있는 상태)
+    void DX12Renderer::RenderShadowPass(FrameContext& frame)
+    {
+        // 그림자를 꺼도 지우기와 상태 전환은 해서 메인 패스가 항상 "읽을 수 있는 상태"의 섀도우맵을 받게 한다
+        m_shadowMapPass->Begin(frame.commandList);
+        if (frame.drawShadows)
+        {
+            ScenePassBindings shadowBindings;
+            shadowBindings.frameAddress = frame.shadowFrameAddress;
+            RenderStats shadowStats;
+            DrawObjectList(frame.commandList, *m_pipeline, ScenePipelineKind::ShadowDepth,
+                           ScenePipelineKind::ShadowDepthInstanced, shadowBindings, *m_meshCache, *m_frameConstants,
+                           *frame.meshes, frame.drawableObjects, m_settings.instancing, shadowStats);
+            m_stats.shadowDrawCalls = shadowStats.drawCalls;
+        }
+        m_shadowMapPass->End(frame.commandList);
+    }
+
+    // 노멀 + 깊이 프리패스와 SSAO (필요할 때만)
+    //   읽기: visibleObjects, frameAddress
+    //   쓰기: 프리패스 노멀 / 깊이, SSAO 결과
+    void DX12Renderer::RenderPrepass(FrameContext& frame)
+    {
+        if (!NeedsPrepass() || !m_normalDepthPass->IsReady())
+        {
+            return;
+        }
+
+        // 1. 프리패스: 항상 1x
+        ScenePassBindings bindings;
+        bindings.frameAddress = frame.frameAddress;
+        bindings.shadowMap = m_shadowMapPass->GetSrv();
+        bindings.msaa = false;
+
+        m_normalDepthPass->Begin(frame.commandList);
+        RenderStats prepassStats;
+        DrawObjectList(frame.commandList, *m_pipeline, ScenePipelineKind::NormalDepth,
+                       ScenePipelineKind::NormalDepthInstanced, bindings, *m_meshCache, *m_frameConstants,
+                       *frame.meshes, frame.visibleObjects, m_settings.instancing, prepassStats);
+        m_stats.prepassDrawCalls = prepassStats.drawCalls;
+        m_normalDepthPass->End(frame.commandList);
+
+        // 2. SSAO + 블러: 프리패스 노멀 / 깊이 → AO
+        if (NeedsSsao() && m_ssaoPass->IsReady())
+        {
+            const Camera& camera = *frame.camera;
+            m_ssaoPass->Draw(frame.commandList, *m_frameConstants, m_normalDepthPass->GetDepthSrv(),
+                             m_normalDepthPass->GetNormalSrv(), frame.projection, camera.nearPlane, camera.farPlane,
+                             m_settings.ssaoRadius, m_settings.ssaoIntensity);
+        }
+    }
+
+    // 메인 패스
+    //   읽기: visibleObjects, frameAddress, 섀도우맵(t1), AO(t2), 노멀맵(t3)
+    //   쓰기: 씬 뷰 텍스처 (MSAA면 4x에 그리고 마지막에 1x로 resolve)
+    void DX12Renderer::RenderMainPass(FrameContext& frame)
+    {
+        ID3D12GraphicsCommandList* commandList = frame.commandList;
+
+        ScenePassBindings bindings;
+        bindings.frameAddress = frame.frameAddress;
+        bindings.shadowMap = m_shadowMapPass->GetSrv();
+        bindings.msaa = m_settings.msaa;
+        bindings.aoMap = m_ssaoPass->GetResultSrv(); // 셰이더가 읽는 테이블은 항상 채운다 (SSAO를 끄면 상수로 건너뛴다)
+        bindings.normalMaps = m_textureCache.get();   // 노멀맵은 메인 패스만 읽는다
+        m_textureCache->UploadIfNeeded(commandList);  // 첫 프레임에만 실제로 올린다 (씬 뷰 렌더 타깃을 묶기 전에)
+
+        // 1. 오브젝트 (인스턴싱이 켜져 있으면 메시 + 노멀맵별로 묶어서)
+        m_sceneView->BeginRender(commandList, m_settings.msaa);
+        DrawObjectList(commandList, *m_pipeline, ScenePipelineKind::Lit, ScenePipelineKind::LitInstanced, bindings,
+                       *m_meshCache, *m_frameConstants, *frame.meshes, frame.visibleObjects, m_settings.instancing,
+                       m_stats);
+
+        // 2. 스카이박스: 오브젝트 뒤(깊이가 1로 남은 곳)에만 하늘을 그린다
+        if (m_settings.skybox)
+        {
+            m_skyboxPass->Draw(commandList, frame.camera->view, frame.projection, m_settings.msaa);
+        }
+
+        // 3. 디버그 화면: 하이라이트는 그다음에 그려서 디버그 화면에서도 무엇을 골랐는지 보이게 한다
+        DrawDebugView(commandList, *frame.camera);
+
+        // 4. 선택 하이라이트
+        DrawHighlights(frame, bindings);
+
+        m_sceneView->EndRender(commandList);
+    }
+
+    void DX12Renderer::DrawHighlights(FrameContext& frame, const ScenePassBindings& bindings)
+    {
+        const std::vector<core::ObjectId>& selected = *frame.selected;
+        if (selected.empty())
+        {
+            return;
+        }
+
+        // 선택된 오브젝트를 와이어프레임으로 한 번 더 그린다
+        m_pipeline->Bind(frame.commandList, ScenePipelineKind::Highlight, bindings);
+
+        // 하이라이트는 조명 없이 색만 쓴다 (PSUnlit). 머티리얼에서 색만 채운다
+        scene::Material highlightMaterial;
+        highlightMaterial.baseColor = kHighlightColor;
+        for (size_t i = 0; i < selected.size(); ++i)
+        {
+            const scene::SceneObject* object = FindDrawableObject(*frame.scene, selected[i]);
+            if (object == nullptr)
+            {
+                continue;
+            }
+            if (m_settings.frustumCulling && !IsInFrustum(*object, *frame.meshes, frame.frustum))
+            {
+                continue;
+            }
+
+            if (DrawMesh(frame.commandList, *m_meshCache, *m_frameConstants, *frame.meshes, object->meshRenderer.mesh,
+                         object->transform.GetWorldMatrix(), highlightMaterial))
+            {
+                m_stats.drawCalls = m_stats.drawCalls + 1;
+            }
+        }
     }
 
     bool DX12Renderer::NeedsSsao() const
