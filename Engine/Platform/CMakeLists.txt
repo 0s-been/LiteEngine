@@ -1,8 +1,11 @@
 # Platform: Window, Input (Win32는 src/의 비공개 구현)
 # 의존: Core (외부: user32 - 비공개)
 add_library(Platform STATIC
-    include/Platform/PlatformModule.h
-    src/PlatformModule.cpp
+    include/Platform/Input.h
+    include/Platform/KeyCode.h
+    include/Platform/Window.h
+    src/Input.cpp
+    src/Window.cpp
 )
 target_include_directories(Platform
     PUBLIC include
