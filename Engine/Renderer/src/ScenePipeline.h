@@ -11,11 +11,13 @@ namespace le::renderer
     // 루트 시그니처의 파라미터 번호. Mesh.hlsl의 register와 맞춘다
     const UINT kRootParamFrameConstants = 0;  // b0
     const UINT kRootParamObjectConstants = 1; // b1
+    const UINT kRootParamInstances = 2;       // t0 (인스턴싱용 StructuredBuffer, 루트 SRV)
 
     // 어떤 방식으로 그릴지
     enum class ScenePipelineKind
     {
-        Lit,        // 면을 채우고 방향광으로 셰이딩
+        Lit,            // 면을 채우고 방향광으로 셰이딩
+        LitInstanced,   // Lit과 같지만 행렬 / 색을 인스턴스 배열(t0)에서 읽는다
         Highlight   // 선택 하이라이트: 와이어프레임, 조명 없이 단색, 면보다 살짝 앞에 그려진다
     };
 
@@ -47,6 +49,7 @@ namespace le::renderer
         DX12Device& m_device;
         ComPtr<ID3D12RootSignature> m_rootSignature;
         ComPtr<ID3D12PipelineState> m_litPipelineState;
+        ComPtr<ID3D12PipelineState> m_litInstancedPipelineState;
         ComPtr<ID3D12PipelineState> m_highlightPipelineState;
     };
 }

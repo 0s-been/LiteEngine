@@ -43,12 +43,17 @@ namespace le::renderer
             return false;
         }
 
-        // 2. 셰이더 컴파일 (SM 5.1). 정점 셰이더 하나에 픽셀 셰이더 둘
+        // 2. 셰이더 컴파일 (SM 5.1). 정점 셰이더 둘(일반, 인스턴싱), 픽셀 셰이더 둘(조명, 단색)
         std::wstring shaderPath = shaderDirectory + kMeshShaderFileName;
         ComPtr<ID3DBlob> vertexShader;
+        ComPtr<ID3DBlob> instancedVertexShader;
         ComPtr<ID3DBlob> litPixelShader;
         ComPtr<ID3DBlob> unlitPixelShader;
         if (!CompileShader(shaderPath, "VSMain", "vs_5_1", vertexShader))
+        {
+            return false;
+        }
+        if (!CompileShader(shaderPath, "VSInstanced", "vs_5_1", instancedVertexShader))
         {
             return false;
         }
@@ -61,8 +66,13 @@ namespace le::renderer
             return false;
         }
 
-        // 3. PSO 두 개
+        // 3. PSO 세 개
         if (!CreatePipelineState(vertexShader.Get(), litPixelShader.Get(), false, L"MeshLitPSO", m_litPipelineState))
+        {
+            return false;
+        }
+        if (!CreatePipelineState(instancedVertexShader.Get(), litPixelShader.Get(), false, L"MeshLitInstancedPSO",
+                                 m_litInstancedPipelineState))
         {
             return false;
         }
@@ -130,6 +140,7 @@ namespace le::renderer
     void ScenePipeline::Shutdown()
     {
         m_highlightPipelineState.Reset();
+        m_litInstancedPipelineState.Reset();
         m_litPipelineState.Reset();
         m_rootSignature.Reset();
     }
@@ -141,6 +152,10 @@ namespace le::renderer
         {
             commandList->SetPipelineState(m_highlightPipelineState.Get());
         }
+        else if (kind == ScenePipelineKind::LitInstanced)
+        {
+            commandList->SetPipelineState(m_litInstancedPipelineState.Get());
+        }
         else
         {
             commandList->SetPipelineState(m_litPipelineState.Get());
@@ -150,13 +165,15 @@ namespace le::renderer
 
     bool ScenePipeline::CreateRootSignature()
     {
-        // b0, b1 둘 다 루트 CBV (디스크립터 테이블 없이 GPU 주소를 바로 넘긴다)
-        CD3DX12_ROOT_PARAMETER parameters[2];
+        // b0, b1은 루트 CBV, t0은 루트 SRV (디스크립터 테이블 없이 GPU 주소를 바로 넘긴다)
+        // [설계] StructuredBuffer는 루트 SRV로 넘길 수 있어서, 인스턴스 배열용 디스크립터를 따로 만들지 않았다
+        CD3DX12_ROOT_PARAMETER parameters[3];
         parameters[kRootParamFrameConstants].InitAsConstantBufferView(0);
         parameters[kRootParamObjectConstants].InitAsConstantBufferView(1);
+        parameters[kRootParamInstances].InitAsShaderResourceView(0);
 
         CD3DX12_ROOT_SIGNATURE_DESC desc;
-        desc.Init(2, parameters, 0, nullptr, D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT);
+        desc.Init(3, parameters, 0, nullptr, D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT);
 
         ComPtr<ID3DBlob> serialized;
         ComPtr<ID3DBlob> errors;

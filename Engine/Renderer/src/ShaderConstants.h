@@ -17,6 +17,7 @@ namespace le::renderer
     };
 
     // b1: 오브젝트마다 한 번
+    // GPU 인스턴싱에서는 이 구조체의 배열을 그대로 StructuredBuffer(t0)로 올린다 (Mesh.hlsl의 InstanceData)
     struct ObjectConstantData
     {
         core::Mat4 world;

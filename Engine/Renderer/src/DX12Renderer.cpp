@@ -24,7 +24,8 @@ namespace le::renderer
     const uint32_t kSrvHeapCapacity = 256;
     const float kBackBufferClearColor[4] = { 0.10f, 0.10f, 0.12f, 1.0f };
     // 한 프레임에 쓸 상수 버퍼 크기. 오브젝트 하나에 256바이트라서 약 1000개까지 그릴 수 있다
-    const uint32_t kConstantBytesPerFrame = 256 * 1024;
+    // 오브젝트 상수(256바이트 단위)와 인스턴스 배열이 같이 쓴다. 인스턴싱을 끄고 오브젝트 약 4000개까지 들어간다
+    const uint32_t kConstantBytesPerFrame = 1024 * 1024;
 
     // 조명: 빛이 나아가는 방향(위 앞쪽에서 비스듬히 내려옴)과 ambient 밝기
     const le::core::Vec3 kLightDirection(0.4f, -1.0f, 0.6f);
@@ -61,6 +62,61 @@ namespace le::renderer
         return core::IsAABBInFrustum(frustum, worldBounds);
     }
 
+    // 오브젝트 하나의 셰이더 데이터 (월드, 법선 행렬, 색). 일반 그리기와 인스턴싱이 같이 쓴다
+    //   법선 행렬 = world의 역행렬의 전치. 셰이더로 넘기는 행렬은 전부 한 번 더 전치한다
+    static ObjectConstantData MakeObjectData(const core::Mat4& world, const scene::Color& color)
+    {
+        ObjectConstantData objectData;
+        core::Mat4 normalMatrix = core::Mat4::Transpose(core::Mat4::Inverse(world));
+        objectData.world = core::Mat4::Transpose(world);
+        objectData.normalMatrix = core::Mat4::Transpose(normalMatrix);
+        objectData.color[0] = color.r;
+        objectData.color[1] = color.g;
+        objectData.color[2] = color.b;
+        objectData.color[3] = color.a;
+        return objectData;
+    }
+
+    // GPU 인스턴싱 묶음 하나: 같은 메시를 쓰는 오브젝트들의 데이터
+    struct InstanceBatch
+    {
+        scene::MeshId mesh;
+        std::vector<ObjectConstantData> instances;
+    };
+
+    // 묶음 하나를 DrawIndexedInstanced 한 번으로 그린다. 그렸으면 true
+    static bool DrawInstanceBatch(ID3D12GraphicsCommandList* commandList, MeshBufferCache& meshCache,
+                                  FrameConstants& frameConstants, const scene::MeshLibrary& meshes,
+                                  const InstanceBatch& batch)
+    {
+        // 1. GPU 버퍼 (처음이면 여기서 업로드)
+        const core::MeshData* meshData = meshes.GetMesh(batch.mesh);
+        if (meshData == nullptr)
+        {
+            return false;
+        }
+        const MeshGpuBuffers* buffers = meshCache.GetOrCreate(commandList, batch.mesh, *meshData);
+        if (buffers == nullptr)
+        {
+            return false;
+        }
+
+        // 2. 인스턴스 배열을 한 번에 올리고 루트 SRV(t0)로 넘긴다
+        uint32_t bytes = static_cast<uint32_t>(sizeof(ObjectConstantData) * batch.instances.size());
+        uint64_t instanceAddress = frameConstants.Push(batch.instances.data(), bytes);
+        if (instanceAddress == 0)
+        {
+            return false;
+        }
+        commandList->SetGraphicsRootShaderResourceView(kRootParamInstances, instanceAddress);
+
+        // 3. 그리기: 인스턴스 수만큼 한 번에
+        commandList->IASetVertexBuffers(0, 1, &buffers->vertexView);
+        commandList->IASetIndexBuffer(&buffers->indexView);
+        commandList->DrawIndexedInstanced(buffers->indexCount, static_cast<UINT>(batch.instances.size()), 0, 0, 0);
+        return true;
+    }
+
     // 메시 하나를 그린다: 오브젝트 상수 올리기 → 루트 CBV 지정 → 버퍼 지정 → DrawIndexed
     // 실제로 그렸으면 true (드로우콜 수를 세려고)
     static bool DrawMesh(ID3D12GraphicsCommandList* commandList, MeshBufferCache& meshCache,
@@ -80,15 +136,7 @@ namespace le::renderer
         }
 
         // 2. 오브젝트 상수
-        //    법선 행렬 = world의 역행렬의 전치. 셰이더로 넘기는 행렬은 전부 한 번 더 전치한다
-        ObjectConstantData objectData;
-        core::Mat4 normalMatrix = core::Mat4::Transpose(core::Mat4::Inverse(world));
-        objectData.world = core::Mat4::Transpose(world);
-        objectData.normalMatrix = core::Mat4::Transpose(normalMatrix);
-        objectData.color[0] = color.r;
-        objectData.color[1] = color.g;
-        objectData.color[2] = color.b;
-        objectData.color[3] = color.a;
+        ObjectConstantData objectData = MakeObjectData(world, color);
 
         uint64_t objectAddress = frameConstants.Push(&objectData, sizeof(objectData));
         if (objectAddress == 0)
@@ -311,15 +359,60 @@ namespace le::renderer
             visibleObjects.push_back(object);
         }
 
-        //    3-2. 하나씩 그린다
-        for (size_t i = 0; i < visibleObjects.size(); ++i)
+        if (m_settings.instancing)
         {
-            const scene::SceneObject* object = visibleObjects[i];
-            if (DrawMesh(commandList, *m_meshCache, *m_frameConstants, meshes, object->meshRenderer.mesh,
-                         object->transform.GetWorldMatrix(), object->meshRenderer.color))
+            //    3-2a. GPU 인스턴싱: 같은 MeshId끼리 묶어서 묶음마다 한 번만 그린다
+            //          묶음 수는 도형 종류 수 정도라서 목록을 직접 찾아도 충분하다
+            std::vector<InstanceBatch> batches;
+            for (size_t i = 0; i < visibleObjects.size(); ++i)
             {
-                m_stats.drawnObjects = m_stats.drawnObjects + 1;
-                m_stats.drawCalls = m_stats.drawCalls + 1;
+                const scene::SceneObject* object = visibleObjects[i];
+
+                int batchIndex = -1;
+                for (size_t b = 0; b < batches.size(); ++b)
+                {
+                    if (batches[b].mesh.value == object->meshRenderer.mesh.value)
+                    {
+                        batchIndex = static_cast<int>(b);
+                        break;
+                    }
+                }
+                if (batchIndex < 0)
+                {
+                    InstanceBatch newBatch;
+                    newBatch.mesh = object->meshRenderer.mesh;
+                    batches.push_back(newBatch);
+                    batchIndex = static_cast<int>(batches.size()) - 1;
+                }
+
+                batches[batchIndex].instances.push_back(
+                    MakeObjectData(object->transform.GetWorldMatrix(), object->meshRenderer.color));
+            }
+
+            m_pipeline->Bind(commandList, ScenePipelineKind::LitInstanced);
+            commandList->SetGraphicsRootConstantBufferView(kRootParamFrameConstants, frameAddress);
+            for (size_t b = 0; b < batches.size(); ++b)
+            {
+                if (DrawInstanceBatch(commandList, *m_meshCache, *m_frameConstants, meshes, batches[b]))
+                {
+                    m_stats.drawnObjects = m_stats.drawnObjects + static_cast<uint32_t>(batches[b].instances.size());
+                    m_stats.drawCalls = m_stats.drawCalls + 1;
+                    m_stats.instanceBatches = m_stats.instanceBatches + 1;
+                }
+            }
+        }
+        else
+        {
+            //    3-2b. 인스턴싱 끔: 오브젝트마다 한 번씩 그린다 (M6까지의 방식)
+            for (size_t i = 0; i < visibleObjects.size(); ++i)
+            {
+                const scene::SceneObject* object = visibleObjects[i];
+                if (DrawMesh(commandList, *m_meshCache, *m_frameConstants, meshes, object->meshRenderer.mesh,
+                             object->transform.GetWorldMatrix(), object->meshRenderer.color))
+                {
+                    m_stats.drawnObjects = m_stats.drawnObjects + 1;
+                    m_stats.drawCalls = m_stats.drawCalls + 1;
+                }
             }
         }
 
