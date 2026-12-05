@@ -1,0 +1,138 @@
+# 03. 핵심 기능 명세와 로드맵
+
+완료 기준을 모두 통과해야 `docs/project/02_Progress.md`에서 해당 기능을 "완료"로 바꿀 수 있다.
+
+---
+
+## F1. 툴 UI
+
+화면 구성 (DockSpace, 처음 실행 시 DockBuilder로 배치, `imgui.ini`에 저장)
+```
+┌ File  Edit  Create  Window ─────────────────────────────┐
+├ Objects ─────┬ Scene ─────────────────────┬ Inspector ──┤
+│ Cube         │ (씬 뷰 텍스처)              │ Name        │
+│ Sphere       │                            │ Transform   │
+├──────────────┴────────────────────────────┴─────────────┤
+│ Console                                                 │
+└─────────────────────────────────────────────────────────┘
+```
+- **메뉴**: File(New Scene, Exit) / Edit(Undo, Redo, Duplicate, Delete) / Create(Cube, Sphere, Plane, Empty) / Window(패널 보이기, 레이아웃 초기화)
+- **Objects**: 오브젝트 목록(평면 리스트), 클릭 선택, Ctrl+클릭 추가 선택, F2로 이름 변경, 우클릭 메뉴(생성, 복제, 삭제)
+- **Inspector**: 선택한 오브젝트 1개의 이름, 활성 여부, 위치 / 회전(도) / 스케일, 색. 여러 개를 선택하면 "N개 선택됨"만 표시한다
+- **Scene**: 씬 뷰 텍스처 표시, 카메라 조작과 픽킹 입력을 받는다
+- **Console**: 로그 레벨별 색, 필터, Clear, 자동 스크롤
+
+완료 기준
+- [ ] 위 레이아웃으로 실행되고 패널을 도킹하거나 떼어 낼 수 있다
+- [ ] Window 메뉴로 패널을 숨기고 다시 열 수 있고, 레이아웃 초기화가 동작한다
+- [ ] 로그가 Console에 표시되고 필터가 동작한다
+- [ ] Presenter에 `imgui.h` include가 없다 (검사 스크립트 통과)
+- [ ] 창 리사이즈 / 최소화 / 복원에서 크래시나 Debug Layer 메시지가 없다
+
+## F2. 기본 메시 생성과 렌더링
+
+- `Primitives`: `Cube(1)` 정점 24개(면마다 법선이 다름), `Sphere(0.5, 32, 16)` UV 구, `Plane(10, 10)` XZ 평면. 이름 / 생성 함수 표 하나로 관리하고, Create 메뉴는 이 표를 읽어서 만든다
+- `MeshLibrary`: 시작할 때 기본 도형을 한 번만 만들고 모든 오브젝트가 `MeshId`로 공유한다
+- `DX12Renderer`: `MeshId`별 GPU 버퍼 캐시(처음 그릴 때 업로드), 오프스크린 컬러 + 깊이 타깃, 방향광 Lambert + 약한 ambient
+- 선택 하이라이트: 선택된 오브젝트 위에 와이어프레임을 한 번 더 그린다 (가볍게. 외곽선은 범위 밖)
+
+완료 기준
+- [ ] 세 도형이 올바른 법선으로 셰이딩된다 (뒤집힌 면이 없다)
+- [ ] 같은 도형 오브젝트가 여러 개여도 GPU 버퍼는 도형당 1개다
+- [ ] 씬 뷰 패널 크기를 바꾸면 종횡비가 맞게 다시 그려진다
+- [ ] Debug Layer 메시지 0개, 종료 시 누수 0개
+- [ ] Renderer 공개 헤더에 DX12 / Win32 타입이 없다
+
+## F3. 오브젝트 관리
+
+- `Scene`: `ObjectId`(세대 값 포함). `Destroy`는 표시만 하고 `FlushDestroyed`에서 실제로 지운다
+- `Selection`: Select / Toggle / Clear / Contains. 변경되면 `SelectionChanged`를 발행하고, `ObjectDestroyed`를 받으면 해당 ID를 목록에서 뺀다
+- Command
+
+| Command | Execute | Undo |
+|---|---|---|
+| `CreateObjectCommand` | 생성 | 삭제 |
+| `DeleteObjectCommand` | 스냅샷 저장 후 삭제 | 스냅샷으로 **같은 ID** 복원 |
+| `DuplicateObjectCommand` | 복제(이름 뒤에 " (1)") | 복제본 삭제 |
+| `RenameCommand` | 이름 변경 | 이전 이름 |
+| `SetTransformCommand` | 새 값 | 이전 값 |
+| `SetColorCommand` | 새 색 | 이전 색 |
+
+- `CommandHistory`: undo / redo 스택(최대 100개). 새 Command를 실행하면 redo 스택을 비운다. 선택 변경은 Undo 대상이 아니다
+- 부모 / 자식 계층과 저장 / 불러오기는 범위 밖이다
+
+완료 기준
+- [ ] 메뉴, 우클릭, 단축키로 생성 / 복제 / 삭제할 수 있다
+- [ ] Inspector 드래그 한 번이 Undo 한 번이다
+- [ ] 삭제 → Undo 하면 같은 ID, 같은 값으로 돌아온다
+- [ ] 삭제된 ID로 조회하면 없음(`nullptr`)이 나온다
+- [ ] (권장) Command의 Execute → Undo → Redo 단위 테스트 통과
+
+## F4. 픽킹
+
+```
+SceneView(View): 이미지 기준 마우스 좌표, 이미지 크기 → ScenePresenter.OnClick(pos, size, ctrl)
+ScenePresenter : 드래그가 아닌 클릭인지 판정(이동 4px 미만)
+                 ray = editorCamera.ScreenPointToRay(pos, size)
+                 bool hit = scene.Raycast(ray, meshLibrary, outHit)
+                    ├ 월드 AABB로 1차 걸러내기
+                    └ 레이를 오브젝트 로컬 공간으로 바꿔서 삼각형 검사(Möller–Trumbore), 가장 가까운 것
+                 hit이 있으면 Select / Ctrl이면 Toggle, 없으면 Clear
+```
+- 좌표는 **씬 뷰 이미지의 왼쪽 위 기준**이다(창 기준이 아님)
+- 비활성이거나 보이지 않는 오브젝트는 제외한다. 카메라 조작 중에는 픽킹하지 않는다
+- 로컬 공간 레이의 t 값을 월드 거리와 비교할 수 있도록 변환 방식을 하나로 정하고 주석으로 남긴다
+
+완료 기준
+- [ ] 겹친 오브젝트 중 가장 앞의 것이 선택된다
+- [ ] 구의 AABB 모서리(구 바깥)를 클릭하면 선택되지 않는다
+- [ ] 회전 / 비균일 스케일이 걸린 오브젝트도 정확히 선택된다
+- [ ] 씬 뷰 패널을 다른 위치로 도킹해도 정확하다
+- [ ] 선택 하이라이트가 Objects, Inspector와 동기화된다
+
+## F5. 입력 처리
+
+```
+Win32 메시지 → (ImGui 훅) → Window(Platform) → Input: 상태 저장
+                                                 ├ Shortcuts      : 키 조합 → 동작
+                                                 └ EditorCamera   : 씬 뷰에서만
+```
+- `Input`: `IsDown / IsPressed / IsReleased`, 마우스 위치 / 델타 / 휠. 창이 포커스를 잃으면 모든 키를 뗀 상태로 초기화한다
+- 입력 분배: ImGui가 키보드를 잡고 있으면(텍스트 입력 중) 단축키와 카메라를 막는다. 마우스는 **씬 뷰 이미지가 hover 상태이거나 카메라 조작 중일 때만** 카메라 / 픽킹으로 보낸다. 조작이 시작된 뒤에는 마우스가 패널 밖으로 나가도 유지한다
+- 에디터 카메라
+
+| 조작 | 동작 |
+|---|---|
+| 우클릭 드래그 / + WASDQE | 둘러보기 / 비행 이동 (Shift: 빠르게) |
+| Alt + 좌클릭 드래그 | 피벗 기준 궤도 회전 |
+| 휠 클릭 드래그 | 평행 이동 |
+| 휠 | 줌 |
+| F | 선택한 오브젝트로 포커스 |
+
+- 단축키(Ctrl+Z, Ctrl+Y, Ctrl+D, Delete, F2, Ctrl+N)는 `Shortcuts` 한 곳에서 관리한다. 메뉴의 단축키 표시도 여기서 읽는다
+
+완료 기준
+- [ ] 카메라 조작이 모두 동작하고 프레임레이트와 상관없이 같은 속도로 움직인다
+- [ ] Inspector에서 이름을 입력하는 중에 W / Delete를 눌러도 카메라가 움직이거나 오브젝트가 지워지지 않는다
+- [ ] 우클릭 드래그 중 마우스가 패널 밖으로 나가도 회전이 유지된다
+- [ ] Alt+Tab 후 돌아와도 키가 눌린 상태로 남지 않는다
+
+---
+
+## 로드맵
+
+- 하루 4~5시간 기준 추정이다. 사용자가 **시작일**을 알려 주면 Progress 문서의 계획 날짜를 채운다(주말 포함 여부는 물어본다).
+- 실제 날짜는 `date`로 확인한 값만 기록한다.
+
+| ID | 마일스톤 | 작업 | 기능 | 계획 일수 |
+|---|---|---|---|---|
+| M0 | 골격 | CMake, 모듈 6개 타깃, `include/` 구조, external 추가, Log / Assert, include 검사 스크립트, docs/project 초기화. 허용되지 않은 include가 컴파일 에러로 막히는지 확인 | - | 1 |
+| M1 | 창 + DX12 + UI 셸 | Platform(Window, Input 이벤트), DX12Renderer 초기화(Debug Layer, 스왑체인, 프레임 2개, 펜스, 디스크립터, DeferredRelease), ImGuiLayer, DockSpace, 빈 패널들, Console(**첫 MVP**) | F1 | 4 |
+| M2 | 메시 + 씬 뷰 | Primitives, MeshLibrary, 셰이더 / PSO, 업로드, 오프스크린 타깃 → Scene 패널, 리사이즈, 임시 고정 카메라 | F2 | 4 |
+| M3 | 씬 + 편집 UI | Scene / ObjectId / Transform / 지연 삭제, EventBus, Selection, Objects / Inspector(MVP), Create 메뉴. 편집은 직접 반영하고 `TODO(M6)`를 남긴다 | F1, F3 | 4 |
+| M4 | 입력 + 카메라 | Input 상태, deltaTime, EditorCamera, Shortcuts, 입력 분배 | F5 | 2 |
+| M5 | 픽킹 | Ray / AABB / 삼각형 교차, Scene::Raycast, ScreenPointToRay, 클릭 판정, 와이어프레임 하이라이트 | F4 | 3 |
+| M6 | Undo + 정리 | Command / CommandHistory, `TODO(M6)` 교체, Duplicate, 구조 검증 시나리오(01_Architecture 8절), 경고 / 누수 0개, 문서 마무리 | F3, 전체 | 4 |
+| | **합계** | | | **22** |
+
+범위 밖(요청 시에만): 부모 / 자식 계층, 저장 / 불러오기, 기즈모, GPU 픽킹, 텍스처 / 머티리얼, 모델 임포트, 플레이 모드
