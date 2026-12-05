@@ -129,6 +129,7 @@ namespace le::editor
         ImGui::Text("Objects     %u (drawn %u / culled %u)", stats.totalObjects, stats.drawnObjects, stats.culledObjects);
         ImGui::Text("Draw calls  %u (instanced batches %u)", stats.drawCalls, stats.instanceBatches);
         ImGui::Text("Shadow pass %u draw calls", stats.shadowDrawCalls);
+        ImGui::Text("Prepass     %u draw calls", stats.prepassDrawCalls);
 
         ImGui::Separator();
         if (ImGui::Button("Reset to Default"))

@@ -10,6 +10,7 @@ namespace le::renderer
         Final,  // 보통 화면
         Depth,  // 깊이 버퍼를 선형 깊이로 (가까우면 어둡고 멀면 밝다)
         ShadowMap, // 섀도우맵 (빛에서 가까우면 어둡다). 정사각형이라 씬 뷰 가운데에 그린다
+        Normal, // 프리패스의 뷰 공간 노멀 (x 빨강, y 초록, z 파랑)
         Count
     };
 
@@ -40,5 +41,6 @@ namespace le::renderer
         uint32_t drawCalls = 0;       // DrawIndexedInstanced 호출 수 (하이라이트 포함, UI 제외)
         uint32_t instanceBatches = 0; // 인스턴싱으로 묶어서 그린 묶음 수
         uint32_t shadowDrawCalls = 0; // 섀도우 패스의 드로우콜 수 (drawCalls에는 넣지 않는다)
+        uint32_t prepassDrawCalls = 0; // 노멀 + 깊이 프리패스의 드로우콜 수 (필요할 때만 그린다)
     };
 }

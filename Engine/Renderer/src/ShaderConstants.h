@@ -12,6 +12,7 @@ namespace le::renderer
     struct FrameConstantData
     {
         core::Mat4 viewProjection;      // 섀도우 패스에서는 빛의 view * projection
+        core::Mat4 view;                // 카메라 뷰 행렬 (프리패스에서 노멀을 뷰 공간으로 바꿀 때)
         core::Mat4 lightViewProjection; // 월드 → 섀도우맵 공간 (메인 패스의 그림자 비교용)
         core::Vec3 lightDirection;
         float ambient;
@@ -30,6 +31,6 @@ namespace le::renderer
         float color[4];
     };
 
-    static_assert(sizeof(FrameConstantData) == 160, "Mesh.hlsl의 FrameConstants 크기와 달라졌습니다");
+    static_assert(sizeof(FrameConstantData) == 224, "Mesh.hlsl의 FrameConstants 크기와 달라졌습니다");
     static_assert(sizeof(ObjectConstantData) == 144, "Mesh.hlsl의 ObjectConstants 크기와 달라졌습니다");
 }

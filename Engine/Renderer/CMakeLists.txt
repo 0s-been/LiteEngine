@@ -14,8 +14,8 @@ add_library(Renderer STATIC
     src/DX12Device.h
     src/DX12Device.cpp
     src/DX12Renderer.cpp
-    src/DepthViewPass.h
-    src/DepthViewPass.cpp
+    src/DebugViewPass.h
+    src/DebugViewPass.cpp
     src/DeferredReleaseQueue.h
     src/DeferredReleaseQueue.cpp
     src/DescriptorAllocator.h
@@ -26,6 +26,10 @@ add_library(Renderer STATIC
     src/GpuResource.cpp
     src/MeshBufferCache.h
     src/MeshBufferCache.cpp
+    src/NormalDepthPass.h
+    src/NormalDepthPass.cpp
+    src/RenderTexture.h
+    src/RenderTexture.cpp
     src/ShadowMapPass.h
     src/ShadowMapPass.cpp
     src/SkyboxPass.h

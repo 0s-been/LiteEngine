@@ -26,8 +26,6 @@ namespace le::renderer
         , m_dsvIndex(0)
         , m_srvIndex(0)
         , m_hasSrv(false)
-        , m_depthSrvIndex(0)
-        , m_hasDepthSrv(false)
         , m_width(0)
         , m_height(0)
     {
@@ -57,11 +55,6 @@ namespace le::renderer
         {
             m_srvAllocator.Free(m_srvIndex);
             m_hasSrv = false;
-        }
-        if (m_hasDepthSrv)
-        {
-            m_srvAllocator.Free(m_depthSrvIndex);
-            m_hasDepthSrv = false;
         }
         m_width = 0;
         m_height = 0;
@@ -127,29 +120,6 @@ namespace le::renderer
         m_color.Transition(commandList, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     }
 
-    void SceneViewTarget::BeginDepthRead(ID3D12GraphicsCommandList* commandList)
-    {
-        m_depth.Transition(commandList, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-
-        // 깊이를 읽으면서 같은 깊이 버퍼를 렌더 타깃으로 묶어 두면 안 된다
-        D3D12_CPU_DESCRIPTOR_HANDLE rtv = m_rtvAllocator.GetCpuHandle(m_rtvIndex);
-        commandList->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
-    }
-
-    void SceneViewTarget::EndDepthRead(ID3D12GraphicsCommandList* commandList)
-    {
-        m_depth.Transition(commandList, D3D12_RESOURCE_STATE_DEPTH_WRITE);
-
-        D3D12_CPU_DESCRIPTOR_HANDLE rtv = m_rtvAllocator.GetCpuHandle(m_rtvIndex);
-        D3D12_CPU_DESCRIPTOR_HANDLE dsv = m_dsvAllocator.GetCpuHandle(m_dsvIndex);
-        commandList->OMSetRenderTargets(1, &rtv, FALSE, &dsv);
-    }
-
-    D3D12_GPU_DESCRIPTOR_HANDLE SceneViewTarget::GetDepthSrv() const
-    {
-        return m_srvAllocator.GetGpuHandle(m_depthSrvIndex);
-    }
-
     uint64_t SceneViewTarget::GetTextureId() const
     {
         if (!m_hasSrv)
@@ -197,7 +167,7 @@ namespace le::renderer
         color->SetName(L"SceneViewColor");
         m_color.Attach(color.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 
-        // 2. 깊이 텍스처. 깊이맵 보기에서 셰이더가 읽어야 해서 TYPELESS로 만든다 (DSV는 D32_FLOAT, SRV는 R32_FLOAT)
+        // 2. 깊이 텍스처. TYPELESS로 만들고 DSV에서 D32_FLOAT로 본다 (M9부터 셰이더는 프리패스 깊이를 읽어서 SRV는 없다)
         CD3DX12_RESOURCE_DESC depthDesc = CD3DX12_RESOURCE_DESC::Tex2D(
             kSceneDepthResourceFormat, width, height, 1, 1, 1, 0, D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL);
         D3D12_CLEAR_VALUE depthClear = {};
@@ -231,18 +201,6 @@ namespace le::renderer
         m_hasSrv = true;
         device->CreateShaderResourceView(m_color.Get(), nullptr, m_srvAllocator.GetCpuHandle(m_srvIndex));
 
-        if (!m_srvAllocator.Allocate(m_depthSrvIndex))
-        {
-            return false;
-        }
-        m_hasDepthSrv = true;
-        D3D12_SHADER_RESOURCE_VIEW_DESC depthSrvDesc = {};
-        depthSrvDesc.Format = kSceneDepthSrvFormat;
-        depthSrvDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-        depthSrvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-        depthSrvDesc.Texture2D.MipLevels = 1;
-        device->CreateShaderResourceView(m_depth.Get(), &depthSrvDesc, m_srvAllocator.GetCpuHandle(m_depthSrvIndex));
-
         m_width = width;
         m_height = height;
         return true;
@@ -267,11 +225,6 @@ namespace le::renderer
         {
             m_deferredRelease.ReleaseSrv(m_srvIndex, fenceValue);
             m_hasSrv = false;
-        }
-        if (m_hasDepthSrv)
-        {
-            m_deferredRelease.ReleaseSrv(m_depthSrvIndex, fenceValue);
-            m_hasDepthSrv = false;
         }
     }
 }

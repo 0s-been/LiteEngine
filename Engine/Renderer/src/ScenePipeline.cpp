@@ -33,6 +33,7 @@ namespace le::renderer
         ComPtr<ID3DBlob> instancedVertexShader;
         ComPtr<ID3DBlob> litPixelShader;
         ComPtr<ID3DBlob> unlitPixelShader;
+        ComPtr<ID3DBlob> normalPixelShader;
         if (!CompileShaderFromFile(shaderPath, "VSMain", "vs_5_1", vertexShader))
         {
             return false;
@@ -49,8 +50,12 @@ namespace le::renderer
         {
             return false;
         }
+        if (!CompileShaderFromFile(shaderPath, "PSNormal", "ps_5_1", normalPixelShader))
+        {
+            return false;
+        }
 
-        // 3. PSO 다섯 개. 섀도우 PSO는 정점 셰이더를 그대로 쓰고 픽셀 셰이더가 없다
+        // 3. PSO 일곱 개. 섀도우 PSO는 정점 셰이더를 그대로 쓰고 픽셀 셰이더가 없다
         //    (빛의 view * projection을 프레임 상수의 viewProjection 자리에 넣어서 그린다)
         if (!CreatePipelineState(vertexShader.Get(), litPixelShader.Get(), ScenePipelineKind::Lit, L"MeshLitPSO",
                                  m_litPipelineState))
@@ -74,6 +79,17 @@ namespace le::renderer
         }
         if (!CreatePipelineState(instancedVertexShader.Get(), nullptr, ScenePipelineKind::ShadowDepthInstanced,
                                  L"MeshShadowInstancedPSO", m_shadowInstancedPipelineState))
+        {
+            return false;
+        }
+        if (!CreatePipelineState(vertexShader.Get(), normalPixelShader.Get(), ScenePipelineKind::NormalDepth,
+                                 L"MeshNormalPSO", m_normalPipelineState))
+        {
+            return false;
+        }
+        if (!CreatePipelineState(instancedVertexShader.Get(), normalPixelShader.Get(),
+                                 ScenePipelineKind::NormalDepthInstanced, L"MeshNormalInstancedPSO",
+                                 m_normalInstancedPipelineState))
         {
             return false;
         }
@@ -131,6 +147,11 @@ namespace le::renderer
             desc.NumRenderTargets = 0;
             desc.RTVFormats[0] = DXGI_FORMAT_UNKNOWN;
         }
+        if (kind == ScenePipelineKind::NormalDepth || kind == ScenePipelineKind::NormalDepthInstanced)
+        {
+            // 프리패스: 컬러 대신 노멀 텍스처에 쓴다
+            desc.RTVFormats[0] = kSceneNormalFormat;
+        }
 
         HRESULT hr = m_device.GetDevice()->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(&outPipelineState));
         if (FAILED(hr))
@@ -144,6 +165,8 @@ namespace le::renderer
 
     void ScenePipeline::Shutdown()
     {
+        m_normalInstancedPipelineState.Reset();
+        m_normalPipelineState.Reset();
         m_shadowInstancedPipelineState.Reset();
         m_shadowPipelineState.Reset();
         m_highlightPipelineState.Reset();
@@ -172,6 +195,14 @@ namespace le::renderer
         else if (kind == ScenePipelineKind::ShadowDepthInstanced)
         {
             commandList->SetPipelineState(m_shadowInstancedPipelineState.Get());
+        }
+        else if (kind == ScenePipelineKind::NormalDepth)
+        {
+            commandList->SetPipelineState(m_normalPipelineState.Get());
+        }
+        else if (kind == ScenePipelineKind::NormalDepthInstanced)
+        {
+            commandList->SetPipelineState(m_normalInstancedPipelineState.Get());
         }
         else
         {

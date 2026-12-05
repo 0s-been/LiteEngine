@@ -5,6 +5,7 @@
 cbuffer FrameConstants : register(b0)
 {
     float4x4 viewProjection;      // 섀도우 패스에서는 빛의 view * projection
+    float4x4 view;                // 카메라 뷰 행렬 (프리패스에서 노멀을 뷰 공간으로)
     float4x4 lightViewProjection; // 월드 → 섀도우맵 공간
     float3 lightDirection;        // 빛이 "나아가는" 방향 (정규화됨)
     float ambient;                // 빛을 받지 않는 면의 최소 밝기 (0 ~ 1)
@@ -130,4 +131,13 @@ float4 PSMain(PSInput input) : SV_TARGET
 float4 PSUnlit(PSInput input) : SV_TARGET
 {
     return input.color;
+}
+
+// 노멀 + 깊이 프리패스: 뷰 공간 노멀을 노멀 텍스처에 쓴다 (깊이는 깊이 버퍼에 자동으로 써진다)
+// a = 1은 "여기에 물체가 있음" 표시. 지울 때 a = 0이라 SSAO가 빈 곳을 구분할 수 있다
+float4 PSNormal(PSInput input) : SV_TARGET
+{
+    float3 worldNormal = normalize(input.normal);
+    float3 viewNormal = normalize(mul(float4(worldNormal, 0.0f), view).xyz);
+    return float4(viewNormal, 1.0f);
 }

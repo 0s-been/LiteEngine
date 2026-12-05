@@ -21,7 +21,9 @@ namespace le::renderer
         LitInstanced,   // Lit과 같지만 행렬 / 색을 인스턴스 배열(t0)에서 읽는다
         Highlight,      // 선택 하이라이트: 와이어프레임, 조명 없이 단색, 면보다 살짝 앞에 그려진다
         ShadowDepth,          // 섀도우맵: 빛 시점 깊이만 쓴다 (픽셀 셰이더, 컬러 없음)
-        ShadowDepthInstanced  // ShadowDepth의 인스턴싱 버전
+        ShadowDepthInstanced, // ShadowDepth의 인스턴싱 버전
+        NormalDepth,          // 노멀 + 깊이 프리패스: 뷰 공간 노멀을 노멀 텍스처에, 깊이를 프리패스 깊이에
+        NormalDepthInstanced  // NormalDepth의 인스턴싱 버전
     };
 
     // Bind할 때 같이 넣는 값. 루트 시그니처를 다시 지정하면 바인딩이 지워져서 Bind 안에서 다시 넣는다
@@ -61,5 +63,7 @@ namespace le::renderer
         ComPtr<ID3D12PipelineState> m_highlightPipelineState;
         ComPtr<ID3D12PipelineState> m_shadowPipelineState;
         ComPtr<ID3D12PipelineState> m_shadowInstancedPipelineState;
+        ComPtr<ID3D12PipelineState> m_normalPipelineState;
+        ComPtr<ID3D12PipelineState> m_normalInstancedPipelineState;
     };
 }

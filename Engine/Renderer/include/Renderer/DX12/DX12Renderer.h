@@ -18,7 +18,8 @@ namespace le::renderer
     class CommandContext;
     class DX12Device;
     class DeferredReleaseQueue;
-    class DepthViewPass;
+    class DebugViewPass;
+    class NormalDepthPass;
     class SkyboxPass;
     class ShadowMapPass;
     class DescriptorAllocator;
@@ -78,9 +79,12 @@ namespace le::renderer
     private:
         // RenderScene을 나눈 단계들
         // 프레임 상수 두 벌(섀도우 패스용 빛 시점, 메인 패스용 카메라 시점)을 올린다. 업로드 영역이 모자라면 false
-        bool PushFrameConstants(const core::Mat4& viewProjection, const core::Mat4& lightViewProjection,
+        bool PushFrameConstants(const core::Mat4& view, const core::Mat4& viewProjection,
+                                const core::Mat4& lightViewProjection,
                                 const core::Vec3& lightDirection, bool drawShadows, uint64_t& outShadowFrameAddress,
                                 uint64_t& outFrameAddress);
+        // 노멀 + 깊이 프리패스가 필요한지 (SSAO, 또는 프리패스 텍스처를 보여 주는 디버그 화면)
+        bool NeedsPrepass() const;
         // Debug View가 Final이 아니면 씬 뷰 컬러를 디버그 화면으로 덮어쓴다
         void DrawDebugView(ID3D12GraphicsCommandList* commandList, const Camera& camera);
 
@@ -95,7 +99,8 @@ namespace le::renderer
         std::unique_ptr<SceneViewTarget> m_sceneView;
         std::unique_ptr<FrameConstants> m_frameConstants;
         std::unique_ptr<ScenePipeline> m_pipeline;
-        std::unique_ptr<DepthViewPass> m_depthViewPass;
+        std::unique_ptr<DebugViewPass> m_debugViewPass;
+        std::unique_ptr<NormalDepthPass> m_normalDepthPass;
         std::unique_ptr<ShadowMapPass> m_shadowMapPass;
         std::unique_ptr<SkyboxPass> m_skyboxPass;
         std::unique_ptr<MeshBufferCache> m_meshCache;

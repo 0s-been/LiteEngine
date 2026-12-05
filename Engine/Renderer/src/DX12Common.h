@@ -26,6 +26,8 @@ namespace le::renderer
     // 깊이 텍스처를 셰이더에서도 읽으려면(깊이맵 보기, M7) 리소스는 TYPELESS로 만들고 뷰마다 포맷을 따로 준다
     const DXGI_FORMAT kSceneDepthResourceFormat = DXGI_FORMAT_R32_TYPELESS;
     const DXGI_FORMAT kSceneDepthSrvFormat = DXGI_FORMAT_R32_FLOAT;
+    // 노멀 + 깊이 프리패스(M9)의 노멀 텍스처. 뷰 공간 노멀(-1 ~ 1)을 그대로 담으려고 부호 있는 float를 쓴다
+    const DXGI_FORMAT kSceneNormalFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
 
     // HRESULT 실패를 로그로 남기고 멈춘다. LE_HR 매크로에서만 호출한다.
     void ReportHResultFailure(HRESULT hr, const char* expression, const char* file, int line);

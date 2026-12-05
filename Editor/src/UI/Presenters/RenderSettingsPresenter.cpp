@@ -14,7 +14,7 @@ namespace le::editor
     const float kMaxLightPitch = 90.0f;
 
     // 화면에 보여 줄 DebugView 이름. 순서는 DebugView enum과 같다
-    static const char* kDebugViewNames[] = { "Final", "Depth", "Shadow Map" };
+    static const char* kDebugViewNames[] = { "Final", "Depth", "Shadow Map", "Normal" };
     static_assert(sizeof(kDebugViewNames) / sizeof(kDebugViewNames[0]) == static_cast<size_t>(renderer::DebugView::Count),
                   "DebugView를 추가하면 kDebugViewNames에도 이름을 추가해야 한다");
 

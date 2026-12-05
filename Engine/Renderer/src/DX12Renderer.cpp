@@ -3,10 +3,11 @@
 #include "CommandContext.h"
 #include "DX12Device.h"
 #include "DeferredReleaseQueue.h"
-#include "DepthViewPass.h"
+#include "DebugViewPass.h"
 #include "DescriptorAllocator.h"
 #include "FrameConstants.h"
 #include "MeshBufferCache.h"
+#include "NormalDepthPass.h"
 #include "SceneDrawing.h"
 #include "ScenePipeline.h"
 #include "SceneViewTarget.h"
@@ -24,7 +25,7 @@
 namespace le::renderer
 {
     const uint32_t kRtvHeapCapacity = 16;
-    const uint32_t kDsvHeapCapacity = 4;
+    const uint32_t kDsvHeapCapacity = 8; // 씬 뷰, 섀도우맵, 프리패스 깊이, MSAA 깊이 + 여유
     const uint32_t kSrvHeapCapacity = 256;
     const float kBackBufferClearColor[4] = { 0.10f, 0.10f, 0.12f, 1.0f };
     // 한 프레임에 쓸 업로드 영역 크기. 오브젝트 상수(256바이트 단위)와 인스턴스 배열이 같이 쓴다. 인스턴싱을 끄고 오브젝트 약 4000개까지 들어간다
@@ -111,8 +112,14 @@ namespace le::renderer
         {
             return false;
         }
-        m_depthViewPass = std::make_unique<DepthViewPass>(*m_device);
-        if (!m_depthViewPass->Init(shaderDirectory))
+        m_debugViewPass = std::make_unique<DebugViewPass>(*m_device);
+        if (!m_debugViewPass->Init(shaderDirectory))
+        {
+            return false;
+        }
+        m_normalDepthPass = std::make_unique<NormalDepthPass>(*m_device, *m_rtvAllocator, *m_dsvAllocator,
+                                                              *m_srvAllocator, *m_deferredRelease);
+        if (!m_normalDepthPass->Init())
         {
             return false;
         }
@@ -165,11 +172,16 @@ namespace le::renderer
             m_shadowMapPass->Shutdown();
         }
         m_shadowMapPass.reset();
-        if (m_depthViewPass != nullptr)
+        if (m_normalDepthPass != nullptr)
         {
-            m_depthViewPass->Shutdown();
+            m_normalDepthPass->Shutdown();
         }
-        m_depthViewPass.reset();
+        m_normalDepthPass.reset();
+        if (m_debugViewPass != nullptr)
+        {
+            m_debugViewPass->Shutdown();
+        }
+        m_debugViewPass.reset();
         if (m_pipeline != nullptr)
         {
             m_pipeline->Shutdown();
@@ -267,7 +279,7 @@ namespace le::renderer
         // 4. 프레임 상수 두 벌: 섀도우 패스(빛 시점)와 메인 패스(카메라 시점)
         uint64_t shadowFrameAddress = 0;
         uint64_t frameAddress = 0;
-        if (!PushFrameConstants(viewProjection, lightViewProjection, lightDirection, drawShadows, shadowFrameAddress,
+        if (!PushFrameConstants(camera.view, viewProjection, lightViewProjection, lightDirection, drawShadows, shadowFrameAddress,
                                 frameAddress))
         {
             return;
@@ -288,25 +300,39 @@ namespace le::renderer
         }
         m_shadowMapPass->End(commandList);
 
-        // 6. 메인 패스: 씬 뷰 텍스처에 그린다 (인스턴싱이 켜져 있으면 MeshId별로 묶어서)
+        // 6. 메인 패스와 프리패스가 같이 쓰는 바인딩
         ScenePassBindings bindings;
         bindings.frameAddress = frameAddress;
         bindings.shadowMap = m_shadowMapPass->GetSrv();
+
+        // 7. 노멀 + 깊이 프리패스: 화면에 보이는 오브젝트의 뷰 공간 노멀과 깊이 (필요할 때만)
+        if (NeedsPrepass() && m_normalDepthPass->IsReady())
+        {
+            m_normalDepthPass->Begin(commandList);
+            RenderStats prepassStats;
+            DrawObjectList(commandList, *m_pipeline, ScenePipelineKind::NormalDepth,
+                           ScenePipelineKind::NormalDepthInstanced, bindings, *m_meshCache, *m_frameConstants, meshes,
+                           visibleObjects, m_settings.instancing, prepassStats);
+            m_stats.prepassDrawCalls = prepassStats.drawCalls;
+            m_normalDepthPass->End(commandList);
+        }
+
+        // 8. 메인 패스: 씬 뷰 텍스처에 그린다 (인스턴싱이 켜져 있으면 MeshId별로 묶어서)
 
         m_sceneView->BeginRender(commandList);
         DrawObjectList(commandList, *m_pipeline, ScenePipelineKind::Lit, ScenePipelineKind::LitInstanced, bindings,
                        *m_meshCache, *m_frameConstants, meshes, visibleObjects, m_settings.instancing, m_stats);
 
-        // 6-1. 스카이박스: 오브젝트 뒤(깊이가 1로 남은 곳)에만 하늘을 그린다
+        // 8-1. 스카이박스: 오브젝트 뒤(깊이가 1로 남은 곳)에만 하늘을 그린다
         if (m_settings.skybox)
         {
             m_skyboxPass->Draw(commandList, camera.view, projection);
         }
 
-        // 6-2. 디버그 화면: 하이라이트는 그다음에 그려서 디버그 화면에서도 무엇을 골랐는지 보이게 한다
+        // 8-2. 디버그 화면: 하이라이트는 그다음에 그려서 디버그 화면에서도 무엇을 골랐는지 보이게 한다
         DrawDebugView(commandList, camera);
 
-        // 7. 선택 하이라이트: 선택된 오브젝트를 와이어프레임으로 한 번 더 그린다
+        // 9. 선택 하이라이트: 선택된 오브젝트를 와이어프레임으로 한 번 더 그린다
         if (!selected.empty())
         {
             m_pipeline->Bind(commandList, ScenePipelineKind::Highlight, bindings);
@@ -333,18 +359,20 @@ namespace le::renderer
 
         m_sceneView->EndRender(commandList);
 
-        // 8. 이 다음에 ImGui가 백버퍼에 그리기 때문에 렌더 타깃을 백버퍼로 되돌려 둔다
+        // 10. 이 다음에 ImGui가 백버퍼에 그리기 때문에 렌더 타깃을 백버퍼로 되돌려 둔다
         D3D12_CPU_DESCRIPTOR_HANDLE rtv = m_swapChain->GetRtv(m_frameIndex);
         commandList->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
     }
 
-    bool DX12Renderer::PushFrameConstants(const core::Mat4& viewProjection, const core::Mat4& lightViewProjection,
+    bool DX12Renderer::PushFrameConstants(const core::Mat4& view, const core::Mat4& viewProjection,
+                                          const core::Mat4& lightViewProjection,
                                           const core::Vec3& lightDirection, bool drawShadows,
                                           uint64_t& outShadowFrameAddress, uint64_t& outFrameAddress)
     {
         // 1. 섀도우 패스용: viewProjection 자리에 빛 행렬을 넣는다. 그림자 비교는 하지 않는다
         FrameConstantData shadowFrameData;
         shadowFrameData.viewProjection = core::Mat4::Transpose(lightViewProjection);
+        shadowFrameData.view = core::Mat4::Transpose(view);
         shadowFrameData.lightViewProjection = core::Mat4::Transpose(lightViewProjection);
         shadowFrameData.lightDirection = lightDirection;
         shadowFrameData.ambient = kAmbient;
@@ -370,29 +398,45 @@ namespace le::renderer
         return true;
     }
 
+    bool DX12Renderer::NeedsPrepass() const
+    {
+        if (m_settings.debugView == DebugView::Depth || m_settings.debugView == DebugView::Normal)
+        {
+            return true;
+        }
+        return false;
+    }
+
     void DX12Renderer::DrawDebugView(ID3D12GraphicsCommandList* commandList, const Camera& camera)
     {
-        // 1. 깊이맵 보기: 방금 그린 깊이를 읽어서 컬러를 흑백 깊이 화면으로 덮어쓴다
+        // 프리패스 텍스처를 읽는 화면인데 아직 텍스처가 없으면(첫 프레임) 건너뛴다
+        if (NeedsPrepass() && !m_normalDepthPass->IsReady())
+        {
+            return;
+        }
+
         if (m_settings.debugView == DebugView::Depth)
         {
-            // far가 흰색 거리보다 짧으면 far까지를 0 ~ 1로 쓴다 (안 그러면 화면 전체가 어둡게만 보인다)
+            // 1. 깊이: 프리패스 깊이를 읽는다 (MSAA를 켜도 프리패스는 1x라서 바로 읽을 수 있다)
+            //    far가 흰색 거리보다 짧으면 far까지를 0 ~ 1로 쓴다 (안 그러면 화면 전체가 어둡게만 보인다)
             float maxDistance = kDepthViewMaxDistance;
             if (camera.farPlane < maxDistance)
             {
                 maxDistance = camera.farPlane;
             }
-            m_sceneView->BeginDepthRead(commandList);
-            m_depthViewPass->Draw(commandList, m_sceneView->GetDepthSrv(), camera.nearPlane, camera.farPlane,
-                                  maxDistance);
-            m_sceneView->EndDepthRead(commandList);
+            m_debugViewPass->DrawSceneDepth(commandList, m_normalDepthPass->GetDepthSrv(), camera.nearPlane,
+                                            camera.farPlane, maxDistance);
         }
         else if (m_settings.debugView == DebugView::ShadowMap)
         {
-            // 2. 섀도우맵 보기: 씬 깊이는 읽지 않지만 깊이 보기 PSO가 DSV 없이 만들어져서 같은 방식으로 DSV를 푼다
-            m_sceneView->BeginDepthRead(commandList);
-            m_depthViewPass->DrawShadowMap(commandList, m_shadowMapPass->GetSrv(), m_sceneView->GetWidth(),
+            // 2. 섀도우맵
+            m_debugViewPass->DrawShadowMap(commandList, m_shadowMapPass->GetSrv(), m_sceneView->GetWidth(),
                                            m_sceneView->GetHeight());
-            m_sceneView->EndDepthRead(commandList);
+        }
+        else if (m_settings.debugView == DebugView::Normal)
+        {
+            // 3. 뷰 공간 노멀
+            m_debugViewPass->DrawNormal(commandList, m_normalDepthPass->GetNormalSrv());
         }
     }
 
@@ -408,7 +452,11 @@ namespace le::renderer
 
     void DX12Renderer::ResizeSceneView(uint32_t width, uint32_t height)
     {
-        m_sceneView->Resize(width, height);
+        // 프리패스 텍스처도 씬 뷰와 같은 크기여야 픽셀 좌표로 바로 읽을 수 있다
+        if (m_sceneView->Resize(width, height))
+        {
+            m_normalDepthPass->Resize(m_sceneView->GetWidth(), m_sceneView->GetHeight());
+        }
     }
 
     uint64_t DX12Renderer::GetSceneViewTextureId() const

@@ -34,12 +34,6 @@ namespace le::renderer
         // 컬러: RT → SRV 전환
         void EndRender(ID3D12GraphicsCommandList* commandList);
 
-        // 깊이를 셰이더에서 읽는 동안: 깊이 → PIXEL_SHADER_RESOURCE, 렌더 타깃은 컬러만 (깊이 버퍼를 묶지 않는다)
-        void BeginDepthRead(ID3D12GraphicsCommandList* commandList);
-        // 깊이 → DEPTH_WRITE로 돌리고 컬러 + 깊이를 다시 렌더 타깃으로
-        void EndDepthRead(ID3D12GraphicsCommandList* commandList);
-        D3D12_GPU_DESCRIPTOR_HANDLE GetDepthSrv() const;
-
         uint64_t GetTextureId() const;
         uint32_t GetWidth() const;
         uint32_t GetHeight() const;
@@ -60,8 +54,6 @@ namespace le::renderer
         uint32_t m_dsvIndex;
         uint32_t m_srvIndex;
         bool m_hasSrv;
-        uint32_t m_depthSrvIndex;   // 깊이를 읽는 SRV. 컬러 SRV처럼 리사이즈마다 새로 받는다
-        bool m_hasDepthSrv;
         uint32_t m_width;
         uint32_t m_height;
     };

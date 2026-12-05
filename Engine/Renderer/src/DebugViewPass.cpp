@@ -1,4 +1,4 @@
-#include "DepthViewPass.h"
+#include "DebugViewPass.h"
 
 #include "DX12Device.h"
 #include "ShaderCompiler.h"
@@ -9,22 +9,23 @@
 
 namespace le::renderer
 {
-    const wchar_t* kDepthViewShaderFileName = L"DepthView.hlsl";
+    const wchar_t* kDebugViewShaderFileName = L"DebugView.hlsl";
 
-    // 루트 시그니처 파라미터 번호. DepthView.hlsl의 register와 맞춘다
-    const UINT kDepthRootParamConstants = 0; // b0: near, far, maxDistance, mode, targetWidth, targetHeight (루트 상수 6개)
-    const UINT kDepthRootParamTexture = 1;   // t0: 깊이 텍스처 (디스크립터 테이블)
-    const UINT kDepthConstantCount = 6;
-    // DepthView.hlsl의 mode 값
+    // 루트 시그니처 파라미터 번호. DebugView.hlsl의 register와 맞춘다
+    const UINT kDebugRootParamConstants = 0; // b0: near, far, maxDistance, mode, targetWidth, targetHeight (루트 상수 6개)
+    const UINT kDebugRootParamTexture = 1;   // t0: 깊이 텍스처 (디스크립터 테이블)
+    const UINT kDebugConstantCount = 6;
+    // DebugView.hlsl의 mode 값
     const float kModeSceneDepth = 0.0f;
     const float kModeShadowMap = 1.0f;
+    const float kModeNormal = 2.0f;
 
-    DepthViewPass::DepthViewPass(DX12Device& device)
+    DebugViewPass::DebugViewPass(DX12Device& device)
         : m_device(device)
     {
     }
 
-    bool DepthViewPass::Init(const std::wstring& shaderDirectory)
+    bool DebugViewPass::Init(const std::wstring& shaderDirectory)
     {
         // 1. 루트 시그니처
         if (!CreateRootSignature())
@@ -33,19 +34,20 @@ namespace le::renderer
         }
 
         // 2. 셰이더
-        std::wstring shaderPath = shaderDirectory + kDepthViewShaderFileName;
+        std::wstring shaderPath = shaderDirectory + kDebugViewShaderFileName;
         ComPtr<ID3DBlob> vertexShader;
         ComPtr<ID3DBlob> pixelShader;
         if (!CompileShaderFromFile(shaderPath, "VSFullscreen", "vs_5_1", vertexShader))
         {
             return false;
         }
-        if (!CompileShaderFromFile(shaderPath, "PSDepthView", "ps_5_1", pixelShader))
+        if (!CompileShaderFromFile(shaderPath, "PSDebugView", "ps_5_1", pixelShader))
         {
             return false;
         }
 
         // 3. PSO: 정점 입력 없음, 깊이 검사 / 쓰기 없음, 컬링 없음 (삼각형 하나라 감기 순서를 신경 쓰지 않으려고)
+        //    DSV 포맷은 씬 깊이와 같게 둔다. 씬 깊이가 묶인 채로 그려도 되게 (검사는 꺼서 깊이에 영향이 없다)
         CD3DX12_RASTERIZER_DESC rasterizer(D3D12_DEFAULT);
         rasterizer.CullMode = D3D12_CULL_MODE_NONE;
         CD3DX12_DEPTH_STENCIL_DESC depthStencil(D3D12_DEFAULT);
@@ -65,56 +67,62 @@ namespace le::renderer
         desc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
         desc.NumRenderTargets = 1;
         desc.RTVFormats[0] = kSceneColorFormat;
-        desc.DSVFormat = DXGI_FORMAT_UNKNOWN; // 깊이 버퍼를 묶지 않는다
+        desc.DSVFormat = kSceneDepthFormat;
         desc.SampleDesc.Count = 1;
 
         HRESULT hr = m_device.GetDevice()->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(&m_pipelineState));
         if (FAILED(hr))
         {
-            core::Log::Error("깊이 보기 PSO 생성 실패 (hr = 0x%08X)", static_cast<unsigned int>(hr));
+            core::Log::Error("디버그 화면 PSO 생성 실패 (hr = 0x%08X)", static_cast<unsigned int>(hr));
             return false;
         }
-        m_pipelineState->SetName(L"DepthViewPSO");
+        m_pipelineState->SetName(L"DebugViewPSO");
 
-        core::Log::Info("깊이 보기 패스 생성 완료");
+        core::Log::Info("디버그 화면 패스 생성 완료");
         return true;
     }
 
-    void DepthViewPass::Shutdown()
+    void DebugViewPass::Shutdown()
     {
         m_pipelineState.Reset();
         m_rootSignature.Reset();
     }
 
-    void DepthViewPass::Draw(ID3D12GraphicsCommandList* commandList, D3D12_GPU_DESCRIPTOR_HANDLE depthSrv,
-                             float nearPlane, float farPlane, float maxDistance)
+    void DebugViewPass::DrawSceneDepth(ID3D12GraphicsCommandList* commandList, D3D12_GPU_DESCRIPTOR_HANDLE depthSrv,
+                                       float nearPlane, float farPlane, float maxDistance)
     {
-        float constants[kDepthConstantCount] = { nearPlane, farPlane, maxDistance, kModeSceneDepth, 0.0f, 0.0f };
+        float constants[kDebugConstantCount] = { nearPlane, farPlane, maxDistance, kModeSceneDepth, 0.0f, 0.0f };
         DrawWithConstants(commandList, depthSrv, constants);
     }
 
-    void DepthViewPass::DrawShadowMap(ID3D12GraphicsCommandList* commandList, D3D12_GPU_DESCRIPTOR_HANDLE shadowMapSrv,
+    void DebugViewPass::DrawShadowMap(ID3D12GraphicsCommandList* commandList, D3D12_GPU_DESCRIPTOR_HANDLE shadowMapSrv,
                                       uint32_t targetWidth, uint32_t targetHeight)
     {
-        float constants[kDepthConstantCount] = { 0.0f, 0.0f, 0.0f, kModeShadowMap,
+        float constants[kDebugConstantCount] = { 0.0f, 0.0f, 0.0f, kModeShadowMap,
                                                  static_cast<float>(targetWidth), static_cast<float>(targetHeight) };
         DrawWithConstants(commandList, shadowMapSrv, constants);
     }
 
-    void DepthViewPass::DrawWithConstants(ID3D12GraphicsCommandList* commandList, D3D12_GPU_DESCRIPTOR_HANDLE textureSrv,
+    void DebugViewPass::DrawNormal(ID3D12GraphicsCommandList* commandList, D3D12_GPU_DESCRIPTOR_HANDLE normalSrv)
+    {
+        float constants[kDebugConstantCount] = { 0.0f, 0.0f, 0.0f, kModeNormal, 0.0f, 0.0f };
+        DrawWithConstants(commandList, normalSrv, constants);
+    }
+
+    void DebugViewPass::DrawWithConstants(ID3D12GraphicsCommandList* commandList, D3D12_GPU_DESCRIPTOR_HANDLE textureSrv,
                                           const float* constants)
     {
         commandList->SetGraphicsRootSignature(m_rootSignature.Get());
         commandList->SetPipelineState(m_pipelineState.Get());
-        commandList->SetGraphicsRoot32BitConstants(kDepthRootParamConstants, kDepthConstantCount, constants, 0);
-        commandList->SetGraphicsRootDescriptorTable(kDepthRootParamTexture, textureSrv);
+        commandList->SetGraphicsRoot32BitConstants(kDebugRootParamConstants, kDebugConstantCount, constants, 0);
+        commandList->SetGraphicsRootDescriptorTable(kDebugRootParamTexture, textureSrv);
         commandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 
         // 정점 버퍼 없이 정점 3개 (셰이더가 SV_VertexID로 위치를 만든다)
         commandList->DrawInstanced(3, 1, 0, 0);
     }
 
-    bool DepthViewPass::CreateRootSignature()
+    bool DebugViewPass::CreateRootSignature()
     {
         // b0은 값이 4개뿐이라 상수 버퍼 대신 루트 상수로 바로 넣는다
         // t0은 텍스처라서 루트 SRV로 넘길 수 없고(버퍼만 가능) 디스크립터 테이블을 쓴다
@@ -122,8 +130,8 @@ namespace le::renderer
         textureRange.Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 0);
 
         CD3DX12_ROOT_PARAMETER parameters[2];
-        parameters[kDepthRootParamConstants].InitAsConstants(kDepthConstantCount, 0, 0, D3D12_SHADER_VISIBILITY_PIXEL);
-        parameters[kDepthRootParamTexture].InitAsDescriptorTable(1, &textureRange, D3D12_SHADER_VISIBILITY_PIXEL);
+        parameters[kDebugRootParamConstants].InitAsConstants(kDebugConstantCount, 0, 0, D3D12_SHADER_VISIBILITY_PIXEL);
+        parameters[kDebugRootParamTexture].InitAsDescriptorTable(1, &textureRange, D3D12_SHADER_VISIBILITY_PIXEL);
 
         CD3DX12_ROOT_SIGNATURE_DESC desc;
         desc.Init(2, parameters, 0, nullptr, D3D12_ROOT_SIGNATURE_FLAG_NONE);
@@ -135,7 +143,7 @@ namespace le::renderer
         {
             if (errors != nullptr)
             {
-                core::Log::Error("깊이 보기 루트 시그니처 직렬화 실패: %s",
+                core::Log::Error("디버그 화면 루트 시그니처 직렬화 실패: %s",
                                  static_cast<const char*>(errors->GetBufferPointer()));
             }
             return false;
@@ -143,7 +151,7 @@ namespace le::renderer
 
         LE_HR(m_device.GetDevice()->CreateRootSignature(0, serialized->GetBufferPointer(), serialized->GetBufferSize(),
                                                        IID_PPV_ARGS(&m_rootSignature)));
-        m_rootSignature->SetName(L"DepthViewRootSignature");
+        m_rootSignature->SetName(L"DebugViewRootSignature");
         return true;
     }
 }
