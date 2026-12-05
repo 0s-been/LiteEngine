@@ -3,7 +3,9 @@
 #
 # 버전
 #   imgui   : v1.93.1-docking (https://github.com/ocornut/imgui)
-#   d3dx12  : DirectX-Headers v1.721.2 의 include/directx/d3dx12*.h (https://github.com/microsoft/DirectX-Headers)
+#   d3dx12  : DirectX-Headers v1.614.1 의 include/directx/d3dx12*.h (https://github.com/microsoft/DirectX-Headers)
+#             [주의] 최신(v1.721)은 Windows SDK 10.0.26100의 d3d12.h에 없는 타입을 써서 컴파일되지 않는다.
+#                    SDK의 d3d12.h에 맞는 버전을 골랐다.
 
 # 1. imgui 코어
 #    [설계] Editor(Views)와 App이 쓴다. 백엔드는 따로 나눠서 Editor가 Win32 / DX12 백엔드를 보지 못하게 한다.
