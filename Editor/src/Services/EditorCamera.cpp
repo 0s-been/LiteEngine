@@ -100,6 +100,29 @@ namespace le::editor
         return camera;
     }
 
+    core::Ray EditorCamera::ScreenPointToRay(float x, float y, float viewportWidth, float viewportHeight) const
+    {
+        // 1. 픽셀 → -1 ~ 1 (NDC). 화면 y는 아래로 커지고 NDC y는 위로 커져서 뒤집는다
+        float ndcX = (x / viewportWidth) * 2.0f - 1.0f;
+        float ndcY = 1.0f - (y / viewportHeight) * 2.0f;
+
+        // 2. 카메라 앞 거리 1인 평면에서 그 점의 위치. 화각 절반의 tan이 평면의 반 높이다
+        //    투영 행렬의 역행렬을 쓰지 않고, 카메라 축(앞 / 오른쪽 / 위)으로 직접 만든다
+        //    (렌더러의 LookAtLH와 같은 축이라서 화면과 정확히 맞는다)
+        float halfHeight = std::tan(core::ToRadians(m_lens.verticalFovDegrees) * 0.5f);
+        float aspectRatio = viewportWidth / viewportHeight;
+        float halfWidth = halfHeight * aspectRatio;
+
+        core::Vec3 direction = GetForward();
+        direction = direction + GetRight() * (ndcX * halfWidth);
+        direction = direction + GetUp() * (ndcY * halfHeight);
+
+        core::Ray ray;
+        ray.origin = GetPosition();
+        ray.direction = core::Normalize(direction);
+        return ray;
+    }
+
     void EditorCamera::StartDragIfNeeded(const platform::Input& input, bool viewportHovered)
     {
         if (m_dragMode != DragMode::None || !viewportHovered)

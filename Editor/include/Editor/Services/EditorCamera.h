@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Core/Geometry.h"
 #include "Core/Math.h"
 #include "Renderer/Camera.h"
 
@@ -33,6 +34,9 @@ namespace le::editor
 
         // 지금 마우스로 조작하는 중인가
         bool IsDragging() const;
+
+        // 씬 뷰 이미지 위의 점(왼쪽 위 기준 픽셀)을 지나는 월드 레이. 방향은 정규화되어 있다
+        core::Ray ScreenPointToRay(float x, float y, float viewportWidth, float viewportHeight) const;
 
         core::Vec3 GetPosition() const;
         renderer::Camera GetCamera() const;

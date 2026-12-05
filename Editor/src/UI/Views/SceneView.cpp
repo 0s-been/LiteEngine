@@ -39,7 +39,25 @@ namespace le::editor
                 ImGui::Image(ImTextureRef(static_cast<ImTextureID>(textureId)), size);
 
                 // 3. 마우스가 이미지 위에 있으면 알린다 (다른 창이 위에 겹쳐 있으면 false가 나온다)
-                m_presenter.OnViewportHovered(ImGui::IsItemHovered());
+                bool hovered = ImGui::IsItemHovered();
+                m_presenter.OnViewportHovered(hovered);
+
+                // 4. 픽킹용 클릭. 좌표는 창이 아니라 "이미지 왼쪽 위" 기준이다 (패널을 어디에 도킹해도 맞게)
+                ImVec2 imageTopLeft = ImGui::GetItemRectMin();
+                ImVec2 mouse = ImGui::GetMousePos();
+                float localX = mouse.x - imageTopLeft.x;
+                float localY = mouse.y - imageTopLeft.y;
+                const ImGuiIO& io = ImGui::GetIO();
+
+                if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+                {
+                    m_presenter.OnPointerPressed(localX, localY, io.KeyAlt);
+                }
+                // 뗄 때는 이미지 밖일 수도 있어서 hover를 보지 않는다 (Presenter가 누른 적이 없으면 무시한다)
+                if (ImGui::IsMouseReleased(ImGuiMouseButton_Left))
+                {
+                    m_presenter.OnPointerReleased(localX, localY, io.KeyCtrl);
+                }
             }
         }
         ImGui::End();

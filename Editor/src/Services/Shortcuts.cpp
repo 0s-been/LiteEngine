@@ -5,12 +5,15 @@
 #include "Editor/Services/Selection.h"
 
 #include "Platform/Input.h"
+#include "Scene/MeshLibrary.h"
 #include "Scene/Scene.h"
 
 namespace le::editor
 {
-    Shortcuts::Shortcuts(scene::Scene& scene, Selection& selection, ObjectActions& actions, EditorCamera& camera)
+    Shortcuts::Shortcuts(scene::Scene& scene, const scene::MeshLibrary& meshes, Selection& selection,
+                         ObjectActions& actions, EditorCamera& camera)
         : m_scene(scene)
+        , m_meshes(meshes)
         , m_selection(selection)
         , m_actions(actions)
         , m_camera(camera)
@@ -136,19 +139,9 @@ namespace le::editor
             return;
         }
 
-        // 크기는 스케일 중 가장 큰 값으로 어림한다 (기본 도형은 크기 1 정도)
-        // TODO(M5): AABB가 생기면 실제 메시 크기로 계산한다 (지금은 크기 10인 Plane이 너무 가깝게 잡힌다)
-        const core::Vec3& scale = object->transform.GetScale();
-        float size = scale.x;
-        if (scale.y > size)
-        {
-            size = scale.y;
-        }
-        if (scale.z > size)
-        {
-            size = scale.z;
-        }
-
-        m_camera.Focus(object->transform.GetPosition(), size);
+        // 월드 AABB의 가운데를 보고, 대각선 절반(상자를 감싸는 구의 반지름)을 크기로 쓴다
+        core::AABB bounds = m_scene.GetWorldBounds(m_selection.GetSelected()[0], m_meshes);
+        float radius = core::Length(bounds.GetSize()) * 0.5f;
+        m_camera.Focus(bounds.GetCenter(), radius);
     }
 }

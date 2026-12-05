@@ -12,6 +12,7 @@ namespace le::platform
 
 namespace le::scene
 {
+    class MeshLibrary;
     class Scene;
 }
 
@@ -42,7 +43,8 @@ namespace le::editor
     class Shortcuts
     {
     public:
-        Shortcuts(scene::Scene& scene, Selection& selection, ObjectActions& actions, EditorCamera& camera);
+        Shortcuts(scene::Scene& scene, const scene::MeshLibrary& meshes, Selection& selection, ObjectActions& actions,
+                  EditorCamera& camera);
 
         Shortcuts(const Shortcuts&) = delete;
         Shortcuts& operator=(const Shortcuts&) = delete;
@@ -71,6 +73,7 @@ namespace le::editor
         void FocusSelected();
 
         scene::Scene& m_scene;
+        const scene::MeshLibrary& m_meshes;
         Selection& m_selection;
         ObjectActions& m_actions;
         EditorCamera& m_camera;

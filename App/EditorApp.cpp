@@ -102,11 +102,12 @@ namespace le::app
         m_selection = std::make_unique<editor::Selection>(*m_events);
         m_objectActions = std::make_unique<editor::ObjectActions>(*m_scene, *m_meshLibrary, *m_selection);
         m_editorCamera = std::make_unique<editor::EditorCamera>();
-        m_shortcuts = std::make_unique<editor::Shortcuts>(*m_scene, *m_selection, *m_objectActions, *m_editorCamera);
+        m_shortcuts = std::make_unique<editor::Shortcuts>(*m_scene, *m_meshLibrary, *m_selection, *m_objectActions, *m_editorCamera);
 
         // 7. Editor UI: Presenter를 만들고 View에 넘겨 패널로 등록한다
         //    [설계] 패널을 추가할 때는 여기에 Presenter 생성 한 줄 + AddPanel 한 줄만 늘어난다
-        m_scenePresenter = std::make_unique<editor::ScenePresenter>();
+        m_scenePresenter = std::make_unique<editor::ScenePresenter>(*m_scene, *m_meshLibrary, *m_selection,
+                                                                    *m_editorCamera);
         m_objectListPresenter = std::make_unique<editor::ObjectListPresenter>(*m_scene, *m_selection,
                                                                               *m_objectActions, *m_shortcuts, *m_events);
         m_inspectorPresenter = std::make_unique<editor::InspectorPresenter>(*m_scene, *m_meshLibrary,
