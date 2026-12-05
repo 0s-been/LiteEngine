@@ -48,3 +48,9 @@ float4 PSMain(PSInput input) : SV_TARGET
 
     return float4(color.rgb * brightness, color.a);
 }
+
+// 조명 없이 색 그대로. 선택 하이라이트(와이어프레임)에 쓴다
+float4 PSUnlit(PSInput input) : SV_TARGET
+{
+    return color;
+}

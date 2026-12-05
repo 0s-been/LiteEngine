@@ -28,6 +28,8 @@ namespace le::renderer
     // 조명: 빛이 나아가는 방향(위 앞쪽에서 비스듬히 내려옴)과 ambient 밝기
     const le::core::Vec3 kLightDirection(0.4f, -1.0f, 0.6f);
     const float kAmbient = 0.2f;
+    // 선택 하이라이트 색 (주황)
+    const scene::Color kHighlightColor = { 1.0f, 0.6f, 0.1f, 1.0f };
 
     // 메시 하나를 그린다: 오브젝트 상수 올리기 → 루트 CBV 지정 → 버퍼 지정 → DrawIndexed
     static void DrawMesh(ID3D12GraphicsCommandList* commandList, MeshBufferCache& meshCache,
@@ -248,7 +250,7 @@ namespace le::renderer
 
         // 2. 씬 뷰 텍스처에 그리기 시작
         m_sceneView->BeginRender(commandList);
-        m_pipeline->Bind(commandList);
+        m_pipeline->Bind(commandList, ScenePipelineKind::Lit);
         commandList->SetGraphicsRootConstantBufferView(kRootParamFrameConstants, frameAddress);
 
         // 3. 씬의 오브젝트를 만든 순서대로 그린다
@@ -271,12 +273,33 @@ namespace le::renderer
                      object->transform.GetWorldMatrix(), object->meshRenderer.color);
         }
 
-        // TODO(M5): selected 오브젝트 위에 와이어프레임 하이라이트
-        (void)selected;
+        // 4. 선택 하이라이트: 선택된 오브젝트를 와이어프레임으로 한 번 더 그린다
+        if (!selected.empty())
+        {
+            m_pipeline->Bind(commandList, ScenePipelineKind::Highlight);
+            // 루트 시그니처를 다시 지정해서 프레임 상수도 다시 넣어야 한다
+            commandList->SetGraphicsRootConstantBufferView(kRootParamFrameConstants, frameAddress);
+
+            for (size_t i = 0; i < selected.size(); ++i)
+            {
+                const scene::SceneObject* object = scene.FindObject(selected[i]);
+                if (object == nullptr || scene.IsPendingDestroy(selected[i]))
+                {
+                    continue;
+                }
+                if (!object->active || !object->hasMeshRenderer || !object->meshRenderer.visible)
+                {
+                    continue;
+                }
+
+                DrawMesh(commandList, *m_meshCache, *m_frameConstants, meshes, object->meshRenderer.mesh,
+                         object->transform.GetWorldMatrix(), kHighlightColor);
+            }
+        }
 
         m_sceneView->EndRender(commandList);
 
-        // 4. 이 다음에 ImGui가 백버퍼에 그리기 때문에 렌더 타깃을 백버퍼로 되돌려 둔다
+        // 5. 이 다음에 ImGui가 백버퍼에 그리기 때문에 렌더 타깃을 백버퍼로 되돌려 둔다
         D3D12_CPU_DESCRIPTOR_HANDLE rtv = m_swapChain->GetRtv(m_frameIndex);
         commandList->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
     }

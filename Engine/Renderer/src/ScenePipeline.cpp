@@ -12,6 +12,9 @@ namespace le::renderer
     const wchar_t* kMeshShaderFileName = L"Mesh.hlsl";
     const DXGI_FORMAT kSceneColorTargetFormat = DXGI_FORMAT_R8G8B8A8_UNORM; // SceneViewTarget과 같아야 한다
     const DXGI_FORMAT kSceneDepthTargetFormat = DXGI_FORMAT_D32_FLOAT;      // SceneViewTarget과 같아야 한다
+    // 하이라이트 선을 면보다 앞으로 당기는 양. 직접 보면서 선이 끊기지 않는 값으로 정했다
+    const INT kHighlightDepthBias = -1000;
+    const FLOAT kHighlightSlopeDepthBias = -1.0f;
 
     // 로그에 쓰려고 wstring 경로를 UTF-8 문자열로 바꾼다
     static std::string ToUtf8(const std::wstring& text)
@@ -42,37 +45,73 @@ namespace le::renderer
             return false;
         }
 
-        // 2. 셰이더 컴파일 (SM 5.1)
+        // 2. 셰이더 컴파일 (SM 5.1). 정점 셰이더 하나에 픽셀 셰이더 둘
         std::wstring shaderPath = shaderDirectory + kMeshShaderFileName;
         ComPtr<ID3DBlob> vertexShader;
-        ComPtr<ID3DBlob> pixelShader;
+        ComPtr<ID3DBlob> litPixelShader;
+        ComPtr<ID3DBlob> unlitPixelShader;
         if (!CompileShader(shaderPath, "VSMain", "vs_5_1", vertexShader))
         {
             return false;
         }
-        if (!CompileShader(shaderPath, "PSMain", "ps_5_1", pixelShader))
+        if (!CompileShader(shaderPath, "PSMain", "ps_5_1", litPixelShader))
+        {
+            return false;
+        }
+        if (!CompileShader(shaderPath, "PSUnlit", "ps_5_1", unlitPixelShader))
         {
             return false;
         }
 
-        // 3. 입력 레이아웃: core::Vertex { Vec3 position; Vec3 normal; } 와 같은 배치
+        // 3. PSO 두 개
+        if (!CreatePipelineState(vertexShader.Get(), litPixelShader.Get(), false, L"MeshLitPSO", m_litPipelineState))
+        {
+            return false;
+        }
+        if (!CreatePipelineState(vertexShader.Get(), unlitPixelShader.Get(), true, L"MeshHighlightPSO",
+                                 m_highlightPipelineState))
+        {
+            return false;
+        }
+
+        core::Log::Info("메시 파이프라인 생성 완료");
+        return true;
+    }
+
+    bool ScenePipeline::CreatePipelineState(ID3DBlob* vertexShader, ID3DBlob* pixelShader, bool wireframe,
+                                            const wchar_t* name, ComPtr<ID3D12PipelineState>& outPipelineState)
+    {
+        // 1. 입력 레이아웃: core::Vertex { Vec3 position; Vec3 normal; } 와 같은 배치
         D3D12_INPUT_ELEMENT_DESC inputLayout[2] =
         {
             { "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
             { "NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 12, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
         };
 
-        // 4. PSO
-        //    래스터라이저 기본값: 뒷면 컬링, FrontCounterClockwise = FALSE (시계 방향이 앞면). 프로젝트 규칙과 같다
+        // 2. 래스터라이저 기본값: 뒷면 컬링, FrontCounterClockwise = FALSE (시계 방향이 앞면). 프로젝트 규칙과 같다
+        CD3DX12_RASTERIZER_DESC rasterizer(D3D12_DEFAULT);
+        CD3DX12_DEPTH_STENCIL_DESC depthStencil(D3D12_DEFAULT);
+        if (wireframe)
+        {
+            // 하이라이트: 선으로 그리고, 이미 그려진 같은 면보다 살짝 앞으로 당겨서 면에 묻히지 않게 한다
+            // (depth bias는 음수면 카메라 쪽으로 당긴다. 깊이는 쓰지 않아서 다른 것을 가리지 않는다)
+            rasterizer.FillMode = D3D12_FILL_MODE_WIREFRAME;
+            rasterizer.DepthBias = kHighlightDepthBias;
+            rasterizer.SlopeScaledDepthBias = kHighlightSlopeDepthBias;
+            depthStencil.DepthFunc = D3D12_COMPARISON_FUNC_LESS_EQUAL;
+            depthStencil.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
+        }
+
+        // 3. PSO
         D3D12_GRAPHICS_PIPELINE_STATE_DESC desc = {};
         desc.pRootSignature = m_rootSignature.Get();
-        desc.VS = CD3DX12_SHADER_BYTECODE(vertexShader.Get());
-        desc.PS = CD3DX12_SHADER_BYTECODE(pixelShader.Get());
+        desc.VS = CD3DX12_SHADER_BYTECODE(vertexShader);
+        desc.PS = CD3DX12_SHADER_BYTECODE(pixelShader);
         desc.InputLayout.pInputElementDescs = inputLayout;
         desc.InputLayout.NumElements = 2;
-        desc.RasterizerState = CD3DX12_RASTERIZER_DESC(D3D12_DEFAULT);
+        desc.RasterizerState = rasterizer;
         desc.BlendState = CD3DX12_BLEND_DESC(D3D12_DEFAULT);
-        desc.DepthStencilState = CD3DX12_DEPTH_STENCIL_DESC(D3D12_DEFAULT);
+        desc.DepthStencilState = depthStencil;
         desc.SampleMask = UINT_MAX;
         desc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
         desc.NumRenderTargets = 1;
@@ -80,28 +119,34 @@ namespace le::renderer
         desc.DSVFormat = kSceneDepthTargetFormat;
         desc.SampleDesc.Count = 1;
 
-        HRESULT hr = m_device.GetDevice()->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(&m_pipelineState));
+        HRESULT hr = m_device.GetDevice()->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(&outPipelineState));
         if (FAILED(hr))
         {
             core::Log::Error("PSO 생성 실패 (hr = 0x%08X)", static_cast<unsigned int>(hr));
             return false;
         }
-        m_pipelineState->SetName(L"MeshPSO");
-
-        core::Log::Info("메시 파이프라인 생성 완료");
+        outPipelineState->SetName(name);
         return true;
     }
 
     void ScenePipeline::Shutdown()
     {
-        m_pipelineState.Reset();
+        m_highlightPipelineState.Reset();
+        m_litPipelineState.Reset();
         m_rootSignature.Reset();
     }
 
-    void ScenePipeline::Bind(ID3D12GraphicsCommandList* commandList)
+    void ScenePipeline::Bind(ID3D12GraphicsCommandList* commandList, ScenePipelineKind kind)
     {
         commandList->SetGraphicsRootSignature(m_rootSignature.Get());
-        commandList->SetPipelineState(m_pipelineState.Get());
+        if (kind == ScenePipelineKind::Highlight)
+        {
+            commandList->SetPipelineState(m_highlightPipelineState.Get());
+        }
+        else
+        {
+            commandList->SetPipelineState(m_litPipelineState.Get());
+        }
         commandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     }
 

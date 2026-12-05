@@ -182,7 +182,8 @@ namespace le::core
             roll = 0.0f;
         }
 
-        return Vec3(ToDegrees(pitch), ToDegrees(yaw), ToDegrees(roll));
+        // 4. -0.0이 UI에 "-0.0"으로 보이지 않게 0을 더한다 (-0.0 + 0.0 = +0.0)
+        return Vec3(ToDegrees(pitch) + 0.0f, ToDegrees(yaw) + 0.0f, ToDegrees(roll) + 0.0f);
     }
 
     bool IsSameRotation(const Quat& a, const Quat& b)
