@@ -70,6 +70,8 @@ namespace le::core
         // 왼손 좌표계 카메라 행렬
         static Mat4 LookAtLH(const Vec3& eye, const Vec3& target, const Vec3& up);
         static Mat4 PerspectiveFovLH(float verticalFovRadians, float aspectRatio, float nearPlane, float farPlane);
+        // 직교 투영 (방향광 섀도우맵용). 뷰 공간의 상자 [left, right] x [bottom, top] x [near, far]를 clip 공간으로
+        static Mat4 OrthographicOffCenterLH(float left, float right, float bottom, float top, float nearPlane, float farPlane);
 
         static Mat4 Transpose(const Mat4& matrix);
         static Mat4 Inverse(const Mat4& matrix);

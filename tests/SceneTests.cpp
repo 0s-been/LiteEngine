@@ -235,6 +235,19 @@ static void TestFrustum(tests::TestCounter& counter)
     LE_CHECK(counter, core::IsAABBInFrustum(frustum, MakeBox(core::Vec3(0.0f, 0.0f, 0.0f), 5.0f)));
 }
 
+static void TestOrthographic(tests::TestCounter& counter)
+{
+    counter.BeginSection("OrthographicOffCenterLH: 상자 모서리가 clip 공간 끝(-1 ~ 1, 0 ~ 1)으로 간다");
+
+    core::Mat4 ortho = core::Mat4::OrthographicOffCenterLH(-2.0f, 4.0f, -1.0f, 3.0f, 1.0f, 11.0f);
+    core::Vec3 minCorner = core::TransformPoint(core::Vec3(-2.0f, -1.0f, 1.0f), ortho);
+    core::Vec3 maxCorner = core::TransformPoint(core::Vec3(4.0f, 3.0f, 11.0f), ortho);
+    LE_CHECK(counter, std::fabs(minCorner.x + 1.0f) < 0.0001f && std::fabs(minCorner.y + 1.0f) < 0.0001f);
+    LE_CHECK(counter, std::fabs(minCorner.z) < 0.0001f);
+    LE_CHECK(counter, std::fabs(maxCorner.x - 1.0f) < 0.0001f && std::fabs(maxCorner.y - 1.0f) < 0.0001f);
+    LE_CHECK(counter, std::fabs(maxCorner.z - 1.0f) < 0.0001f);
+}
+
 static void TestTransformCache(tests::TestCounter& counter)
 {
     counter.BeginSection("Transform: 값을 바꾸면 월드 행렬도 다시 계산된다");
@@ -254,6 +267,7 @@ int main()
     TestRaycast(counter);
     TestPrimitiveWinding(counter);
     TestFrustum(counter);
+    TestOrthographic(counter);
     TestTransformCache(counter);
     return counter.Report();
 }

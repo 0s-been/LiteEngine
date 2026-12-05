@@ -230,6 +230,11 @@ namespace le::core
         return StoreMatrix(DirectX::XMMatrixPerspectiveFovLH(verticalFovRadians, aspectRatio, nearPlane, farPlane));
     }
 
+    Mat4 Mat4::OrthographicOffCenterLH(float left, float right, float bottom, float top, float nearPlane, float farPlane)
+    {
+        return StoreMatrix(DirectX::XMMatrixOrthographicOffCenterLH(left, right, bottom, top, nearPlane, farPlane));
+    }
+
     Mat4 Mat4::Transpose(const Mat4& matrix)
     {
         return StoreMatrix(DirectX::XMMatrixTranspose(LoadMatrix(matrix)));
