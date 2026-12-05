@@ -19,7 +19,7 @@ SOLID, Onion Architecture, MVP를 필요한 만큼만 적용해서 **결합도�
 5. **입력 처리**: 입력 상태 관리, 에디터 카메라, 단축키, UI와 씬 뷰 사이 입력 분배
 
 ### 기술 스택
-- C++20, Visual Studio 2022, x64, Windows 10/11
+- C++20, Visual Studio 2026 (v145 툴셋), x64, Windows 10/11
 - CMake 3.25+ (모듈마다 static library 타깃 → 의존성 규칙을 빌드가 강제)
 - DirectX 12, DirectXMath, `d3dx12.h`, HLSL(`D3DCompileFromFile`, SM 5.1)
 - Dear ImGui **docking 브랜치** (Win32 + DX12 백엔드)
@@ -94,7 +94,7 @@ SOLID, Onion Architecture, MVP를 필요한 만큼만 적용해서 **결합도�
 ## 5. 빌드와 실행
 
 ```bat
-cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+cmake -S . -B build -G "Visual Studio 18 2026" -A x64
 cmake --build build --config Debug
 build\bin\Debug\LiteEditor.exe
 ```
