@@ -27,9 +27,10 @@ namespace le::renderer
         void Shutdown();
 
         // exposure: EV (색에 2^exposure를 곱한다). toneMapping: ACES를 쓸지 (아니면 1에서 자른다)
-        // passthrough: 디버그 화면일 때 true. 노출과 톤 매핑을 건너뛰고 값을 그대로 쓴다 (깊이 같은 값을 그대로 보여 주려고)
+        // gammaCorrection: 마지막에 선형 → sRGB로 바꿀지
+        // passthrough: 디버그 화면일 때 true. 노출, 톤 매핑, 감마를 건너뛰고 값을 그대로 쓴다 (깊이 같은 값을 그대로 보여 주려고)
         void Draw(ID3D12GraphicsCommandList* commandList, D3D12_GPU_DESCRIPTOR_HANDLE hdrColorSrv, float exposure,
-                  bool toneMapping, bool passthrough);
+                  bool toneMapping, bool gammaCorrection, bool passthrough);
 
     private:
         bool CreateRootSignature();

@@ -49,6 +49,11 @@ namespace le::editor
         {
             m_presenter.OnToneMappingChanged(toneMapping);
         }
+        bool gammaCorrection = settings.gammaCorrection;
+        if (ImGui::Checkbox("Gamma Correction (sRGB)", &gammaCorrection))
+        {
+            m_presenter.OnGammaCorrectionChanged(gammaCorrection);
+        }
         float exposure = settings.exposure;
         if (ImGui::SliderFloat("Exposure", &exposure, m_presenter.GetMinExposure(), m_presenter.GetMaxExposure(),
                                "%+.1f EV"))

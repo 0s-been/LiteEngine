@@ -11,7 +11,9 @@
 namespace le::renderer
 {
     // [주의] 텍스처를 만들 때 준 값과 Clear 할 때 쓰는 값이 다르면 Debug Layer 경고가 나온다. 한 곳에서만 정한다
-    const float kSceneClearColor[4] = { 0.18f, 0.20f, 0.24f, 1.0f };
+    // M11부터 씬 텍스처에는 선형 값이 들어간다. 예전 배경색 sRGB (0.18, 0.20, 0.24)를 2.2 제곱한 값이다
+    //   (감마 보정을 끄면 이 값이 그대로 보여서 배경이 거의 검게 보인다. 하늘을 끄면 보이는 색이라 그대로 둔다)
+    const float kSceneClearColor[4] = { 0.023f, 0.029f, 0.043f, 1.0f };
     const float kSceneClearDepth = 1.0f;
 
     SceneViewTarget::SceneViewTarget(DX12Device& device, DescriptorAllocator& rtvAllocator,

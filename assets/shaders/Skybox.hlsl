@@ -4,6 +4,7 @@
 cbuffer SkyboxConstants : register(b0)
 {
     float4x4 skyViewProjection;   // 이동을 뺀 view * projection
+    float gammaCorrection;        // 1이면 큐브맵 색(sRGB)을 선형으로 바꾼다
 };
 
 TextureCube skyCubemap : register(t0);
@@ -47,5 +48,11 @@ VSOutput VSSkybox(uint vertexId : SV_VertexID)
 
 float4 PSSkybox(VSOutput input) : SV_TARGET
 {
-    return skyCubemap.Sample(linearSampler, input.direction);
+    float3 color = skyCubemap.Sample(linearSampler, input.direction).rgb;
+    // 큐브맵 그림은 "보이는 색"(sRGB)으로 만들었다. 톤 매핑 패스가 마지막에 sRGB로 바꾸니 여기서는 선형으로
+    if (gammaCorrection > 0.5f)
+    {
+        color = pow(abs(color), 2.2f);
+    }
+    return float4(color, 1.0f);
 }

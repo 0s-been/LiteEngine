@@ -18,7 +18,7 @@ cbuffer FrameConstants : register(b0)
     float normalMapping;          // 1이면 노멀맵을 읽는다
     float shadowNormalOffset;     // 그림자 비교 위치를 노멀 쪽으로 미는 최대 거리 (월드 단위)
     float3 cameraPosition;        // 카메라 월드 위치 (반사광 계산)
-    float framePadding1;
+    float gammaCorrection;        // 1이면 색을 sRGB → 선형으로 바꿔서 계산한다 (출력 쪽 변환은 톤 매핑 패스가 한다)
 };
 
 cbuffer ObjectConstants : register(b1)
@@ -153,6 +153,13 @@ float ComputeShadow(float3 worldPosition, float3 geometryNormal)
 
 static const float kPi = 3.14159265f;
 
+// 감마 보정: sRGB(화면에 보이는 값, 어두운 쪽에 값을 많이 쓴다) → 선형(빛의 양에 비례하는 값)
+// 정확한 sRGB 식은 구간이 둘로 나뉘는데, 여기서는 많이 쓰는 근사인 2.2 제곱을 쓴다
+float3 SrgbToLinear(float3 color)
+{
+    return pow(abs(color), 2.2f);
+}
+
 float DistributionGGX(float NdotH, float roughness)
 {
     float a = roughness * roughness;
@@ -246,7 +253,12 @@ float4 PSMain(PSInput input) : SV_TARGET
     }
 
     // 3. 조명. 환경맵이 없어서 간접광은 "ambient * 색" 하나로 대신한다
+    //    색 선택기에서 고른 색은 "화면에 보이는 색"(sRGB)이라서, 빛 계산 전에 선형 값으로 바꾼다
     float3 albedo = input.color.rgb;
+    if (gammaCorrection > 0.5f)
+    {
+        albedo = SrgbToLinear(albedo);
+    }
     float3 litColor = float3(0.0f, 0.0f, 0.0f);
     if (pbrEnabled > 0.5f)
     {
@@ -268,7 +280,13 @@ float4 PSMain(PSInput input) : SV_TARGET
 // 조명 없이 색 그대로. 선택 하이라이트(와이어프레임)에 쓴다
 float4 PSUnlit(PSInput input) : SV_TARGET
 {
-    return input.color;
+    // 톤 매핑 패스가 마지막에 선형 → sRGB로 바꾸기 때문에, 여기서 선형으로 바꿔 둬야 고른 색 그대로 보인다
+    float3 color = input.color.rgb;
+    if (gammaCorrection > 0.5f)
+    {
+        color = SrgbToLinear(color);
+    }
+    return float4(color, input.color.a);
 }
 
 // 노멀 + 깊이 프리패스: 뷰 공간 노멀을 노멀 텍스처에 쓴다 (깊이는 깊이 버퍼에 자동으로 써진다)

@@ -134,6 +134,12 @@ namespace le::editor
         SaveSettings();
     }
 
+    void RenderSettingsPresenter::OnGammaCorrectionChanged(bool enabled)
+    {
+        m_settings.gammaCorrection = enabled;
+        SaveSettings();
+    }
+
     void RenderSettingsPresenter::OnExposureChanged(float exposure)
     {
         m_settings.exposure = exposure;

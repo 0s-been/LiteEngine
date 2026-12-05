@@ -367,7 +367,7 @@ namespace le::renderer
         // 카메라 위치 = 뷰 행렬의 역행렬(카메라 → 월드)의 이동 부분 (4번째 행)
         core::Mat4 cameraToWorld = core::Mat4::Inverse(view);
         shadowFrameData.cameraPosition = core::Vec3(cameraToWorld.m[3][0], cameraToWorld.m[3][1], cameraToWorld.m[3][2]);
-        shadowFrameData.padding1 = 0.0f;
+        shadowFrameData.gammaCorrection = 0.0f;
 
         // 2. 메인 패스용: 카메라 행렬과 그림자 설정
         FrameConstantData frameData = shadowFrameData;
@@ -383,6 +383,7 @@ namespace le::renderer
         frameData.ssaoEnabled = useSsao ? 1.0f : 0.0f;
         frameData.pbrEnabled = m_settings.pbr ? 1.0f : 0.0f;
         frameData.normalMapping = m_settings.normalMapping ? 1.0f : 0.0f;
+        frameData.gammaCorrection = m_settings.gammaCorrection ? 1.0f : 0.0f;
 
         frame.shadowFrameAddress = m_frameConstants->Push(&shadowFrameData, sizeof(shadowFrameData));
         frame.frameAddress = m_frameConstants->Push(&frameData, sizeof(frameData));
@@ -471,7 +472,8 @@ namespace le::renderer
         // 2. 스카이박스: 오브젝트 뒤(깊이가 1로 남은 곳)에만 하늘을 그린다
         if (m_settings.skybox)
         {
-            m_skyboxPass->Draw(commandList, frame.camera->view, frame.projection, m_settings.msaa);
+            m_skyboxPass->Draw(commandList, frame.camera->view, frame.projection, m_settings.msaa,
+                               m_settings.gammaCorrection);
         }
 
         // 3. 디버그 화면: 하이라이트는 그다음에 그려서 디버그 화면에서도 무엇을 골랐는지 보이게 한다
@@ -492,7 +494,7 @@ namespace le::renderer
         // 디버그 화면은 깊이 같은 값을 그대로 보여 줘야 해서 노출 / 톤 매핑을 건너뛴다
         bool passthrough = m_settings.debugView != DebugView::Final;
         m_toneMapPass->Draw(frame.commandList, m_sceneView->GetColorSrv(), m_settings.exposure, m_settings.toneMapping,
-                            passthrough);
+                            m_settings.gammaCorrection, passthrough);
         m_sceneView->EndDisplay(frame.commandList);
     }
 

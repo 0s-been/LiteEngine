@@ -39,6 +39,7 @@ namespace le::editor
         void OnSkyboxChanged(bool enabled);
         void OnMsaaChanged(bool enabled);
         void OnToneMappingChanged(bool enabled);
+        void OnGammaCorrectionChanged(bool enabled);
         // 노출 슬라이더. 드래그 중에는 값만 바꾸고 놓을 때 저장한다
         void OnExposureChanged(float exposure);
         void OnExposureEditFinished();

@@ -32,8 +32,9 @@ namespace le::renderer
         // [주의] 씬 뷰의 컬러 + 깊이가 묶인 상태에서, 오브젝트를 다 그린 다음에 부른다
         //        첫 호출에서 큐브맵을 올리는 복사 명령도 같이 기록한다
         // msaa: 씬 뷰를 4x MSAA로 그리는 중이면 true (PSO의 샘플 수를 맞춘다)
+        // gammaCorrection: 큐브맵 색(sRGB)을 선형으로 바꿔서 쓸지 (톤 매핑 패스가 마지막에 다시 sRGB로 바꾼다)
         void Draw(ID3D12GraphicsCommandList* commandList, const core::Mat4& view, const core::Mat4& projection,
-                  bool msaa);
+                  bool msaa, bool gammaCorrection);
 
     private:
         bool CreateRootSignature();

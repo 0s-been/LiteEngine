@@ -13,9 +13,9 @@ namespace le::renderer
     const wchar_t* kToneMapShaderFileName = L"ToneMap.hlsl";
 
     // 루트 시그니처 파라미터 번호. ToneMap.hlsl의 register와 맞춘다
-    const UINT kToneMapRootParamConstants = 0; // b0: exposureScale, toneMapping, passthrough (루트 상수 3개)
+    const UINT kToneMapRootParamConstants = 0; // b0: exposureScale, toneMapping, passthrough, gammaCorrection (루트 상수 4개)
     const UINT kToneMapRootParamTexture = 1;   // t0: HDR 씬 컬러 (디스크립터 테이블)
-    const UINT kToneMapConstantCount = 3;
+    const UINT kToneMapConstantCount = 4;
 
     ToneMapPass::ToneMapPass(DX12Device& device)
         : m_device(device)
@@ -85,13 +85,14 @@ namespace le::renderer
     }
 
     void ToneMapPass::Draw(ID3D12GraphicsCommandList* commandList, D3D12_GPU_DESCRIPTOR_HANDLE hdrColorSrv,
-                           float exposure, bool toneMapping, bool passthrough)
+                           float exposure, bool toneMapping, bool gammaCorrection, bool passthrough)
     {
         // 1. 노출 EV → 곱할 배율 (EV +1 = 두 배). 셰이더에서 매 픽셀 pow를 하지 않으려고 여기서 한 번 계산한다
         float constants[kToneMapConstantCount];
         constants[0] = std::pow(2.0f, exposure);
         constants[1] = toneMapping ? 1.0f : 0.0f;
         constants[2] = passthrough ? 1.0f : 0.0f;
+        constants[3] = gammaCorrection ? 1.0f : 0.0f;
 
         // 2. 그리기
         commandList->SetGraphicsRootSignature(m_rootSignature.Get());

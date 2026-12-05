@@ -17,9 +17,10 @@ namespace le::renderer
     const wchar_t* kSkyboxShaderFileName = L"Skybox.hlsl";
 
     // 루트 시그니처 파라미터 번호. Skybox.hlsl의 register와 맞춘다
-    const UINT kSkyRootParamConstants = 0; // b0: 이동을 뺀 view * projection (루트 상수 16개)
+    const UINT kSkyRootParamConstants = 0; // b0: 이동을 뺀 view * projection 16개 + gammaCorrection 1개 (루트 상수)
     const UINT kSkyRootParamCubemap = 1;   // t0: 큐브맵 (디스크립터 테이블)
     const UINT kSkyMatrixConstantCount = 16;
+    const UINT kSkyConstantCount = kSkyMatrixConstantCount + 1;
 
     // 큐브맵 한 면의 크기(픽셀). 색이 부드럽게 바뀌기만 해서 작아도 된다
     const uint32_t kCubemapFaceSize = 128;
@@ -139,7 +140,7 @@ namespace le::renderer
     }
 
     void SkyboxPass::Draw(ID3D12GraphicsCommandList* commandList, const core::Mat4& view, const core::Mat4& projection,
-                          bool msaa)
+                          bool msaa, bool gammaCorrection)
     {
         // 1. 큐브맵이 아직 없으면 만든다 (복사 명령이 이 커맨드 리스트에 같이 들어간다)
         if (!m_cubemap.IsValid())
@@ -172,8 +173,11 @@ namespace le::renderer
         {
             commandList->SetPipelineState(m_pipelineState[0].Get());
         }
+        float gammaFlag = gammaCorrection ? 1.0f : 0.0f;
         commandList->SetGraphicsRoot32BitConstants(kSkyRootParamConstants, kSkyMatrixConstantCount,
                                                    &skyViewProjection.m[0][0], 0);
+        // 행렬 다음 자리(17번째 값)에 감마 플래그
+        commandList->SetGraphicsRoot32BitConstants(kSkyRootParamConstants, 1, &gammaFlag, kSkyMatrixConstantCount);
         commandList->SetGraphicsRootDescriptorTable(kSkyRootParamCubemap, m_srvAllocator.GetGpuHandle(m_srvIndex));
         commandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         commandList->DrawInstanced(36, 1, 0, 0);
@@ -186,7 +190,8 @@ namespace le::renderer
         cubemapRange.Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 0);
 
         CD3DX12_ROOT_PARAMETER parameters[2];
-        parameters[kSkyRootParamConstants].InitAsConstants(kSkyMatrixConstantCount, 0, 0, D3D12_SHADER_VISIBILITY_VERTEX);
+        // 행렬은 VS가, 감마 플래그는 PS가 읽어서 양쪽에서 보이게 한다
+        parameters[kSkyRootParamConstants].InitAsConstants(kSkyConstantCount, 0, 0, D3D12_SHADER_VISIBILITY_ALL);
         parameters[kSkyRootParamCubemap].InitAsDescriptorTable(1, &cubemapRange, D3D12_SHADER_VISIBILITY_PIXEL);
 
         CD3DX12_STATIC_SAMPLER_DESC sampler(0, D3D12_FILTER_MIN_MAG_MIP_LINEAR,

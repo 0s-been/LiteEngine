@@ -25,7 +25,7 @@ namespace le::renderer
         float normalMapping;            // 1이면 노멀맵을 읽는다
         float shadowNormalOffset;       // 그림자 비교 전에 위치를 노멀 쪽으로 미는 최대 거리 (월드 단위, acne 방지)
         core::Vec3 cameraPosition;      // 반사광(specular) 계산에 쓰는 카메라 월드 위치
-        float padding1;
+        float gammaCorrection;          // 1이면 색(머티리얼 색)을 sRGB → 선형으로 바꿔서 계산한다 (M11, 예전 padding 자리)
     };
 
     // b1: 오브젝트마다 한 번

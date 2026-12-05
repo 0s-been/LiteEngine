@@ -82,6 +82,10 @@ namespace le::editor
             {
                 outSettings.toneMapping = ParseBool(value, outSettings.toneMapping);
             }
+            else if (key == "gammaCorrection")
+            {
+                outSettings.gammaCorrection = ParseBool(value, outSettings.gammaCorrection);
+            }
             else if (key == "exposure")
             {
                 // 숫자가 아니면 0(기본값)이 된다. 범위는 Presenter가 자른다
@@ -163,6 +167,7 @@ namespace le::editor
         file << "msaa=" << (settings.msaa ? 1 : 0) << "\n";
         file << "toneMapping=" << (settings.toneMapping ? 1 : 0) << "\n";
         file << "exposure=" << settings.exposure << "\n";
+        file << "gammaCorrection=" << (settings.gammaCorrection ? 1 : 0) << "\n";
         file << "normalMapping=" << (settings.normalMapping ? 1 : 0) << "\n";
         file << "pbr=" << (settings.pbr ? 1 : 0) << "\n";
         file << "ssao=" << (settings.ssao ? 1 : 0) << "\n";

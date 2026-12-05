@@ -2,6 +2,7 @@
 //   1. 노출: 색에 2^EV를 곱한다
 //   2. 톤 매핑: 0 ~ 무한대 밝기를 0 ~ 1로 부드럽게 줄인다 (ACES 근사 곡선)
 //      톤 매핑을 끄면 1에서 그냥 자른다. 그러면 1보다 밝은 곳은 전부 같은 흰색이 된다
+//   3. 감마: 선형 값 → sRGB(모니터가 기대하는 값). 셰이더들이 색을 선형으로 바꿔 계산했기 때문에 되돌린다
 // [주의] HDR 텍스처와 표시용 텍스처는 크기가 같아서 픽셀 좌표로 바로 읽는다
 
 cbuffer ToneMapConstants : register(b0)
@@ -9,6 +10,7 @@ cbuffer ToneMapConstants : register(b0)
     float exposureScale; // 2^EV (CPU에서 계산)
     float toneMapping;   // 1이면 ACES, 0이면 자르기
     float passthrough;   // 1이면 디버그 화면: 아무것도 하지 않고 그대로 쓴다
+    float gammaCorrection; // 1이면 마지막에 선형 → sRGB
 };
 
 Texture2D<float4> hdrTexture : register(t0);
@@ -64,6 +66,12 @@ float4 PSToneMap(VSOutput input) : SV_TARGET
     else
     {
         color = saturate(color);
+    }
+
+    // 3. 감마: 2.2 제곱의 역 (Mesh.hlsl의 SrgbToLinear와 짝)
+    if (gammaCorrection > 0.5f)
+    {
+        color = pow(color, 1.0f / 2.2f);
     }
 
     return float4(color, 1.0f);
