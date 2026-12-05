@@ -219,6 +219,16 @@ namespace le::editor
         return scene::GetNormalMapName(static_cast<scene::NormalMap>(index));
     }
 
+    int InspectorPresenter::GetAlbedoMapCount() const
+    {
+        return static_cast<int>(scene::AlbedoMap::Count);
+    }
+
+    const char* InspectorPresenter::GetAlbedoMapName(int index) const
+    {
+        return scene::GetAlbedoMapName(static_cast<scene::AlbedoMap>(index));
+    }
+
     scene::SceneObject* InspectorPresenter::FindEditedObject()
     {
         if (m_selection.GetCount() != 1)

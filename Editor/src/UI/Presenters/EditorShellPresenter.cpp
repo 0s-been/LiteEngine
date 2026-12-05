@@ -123,6 +123,11 @@ namespace le::editor
         m_actions.CreateMaterialTest();
     }
 
+    void EditorShellPresenter::OnCreateTextureTestClicked()
+    {
+        m_actions.CreateTextureTest();
+    }
+
     void EditorShellPresenter::OnCreateEmptyClicked()
     {
         m_actions.CreateEmpty();

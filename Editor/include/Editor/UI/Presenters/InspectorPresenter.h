@@ -70,6 +70,8 @@ namespace le::editor
         // 노멀맵 콤보에 보여 줄 목록
         int GetNormalMapCount() const;
         const char* GetNormalMapName(int index) const;
+        int GetAlbedoMapCount() const;
+        const char* GetAlbedoMapName(int index) const;
 
     private:
         // 선택된 오브젝트 1개. 없거나 여러 개면 nullptr

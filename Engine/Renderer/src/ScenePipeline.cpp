@@ -273,6 +273,8 @@ namespace le::renderer
         prefilteredRange.Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 5);
         CD3DX12_DESCRIPTOR_RANGE brdfLutRange;
         brdfLutRange.Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 6);
+        CD3DX12_DESCRIPTOR_RANGE albedoMapRange;
+        albedoMapRange.Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 7);
 
         CD3DX12_ROOT_PARAMETER parameters[kRootParamCount];
         parameters[kRootParamFrameConstants].InitAsConstantBufferView(0);
@@ -284,6 +286,7 @@ namespace le::renderer
         parameters[kRootParamIrradiance].InitAsDescriptorTable(1, &irradianceRange, D3D12_SHADER_VISIBILITY_PIXEL);
         parameters[kRootParamPrefiltered].InitAsDescriptorTable(1, &prefilteredRange, D3D12_SHADER_VISIBILITY_PIXEL);
         parameters[kRootParamBrdfLut].InitAsDescriptorTable(1, &brdfLutRange, D3D12_SHADER_VISIBILITY_PIXEL);
+        parameters[kRootParamAlbedoMap].InitAsDescriptorTable(1, &albedoMapRange, D3D12_SHADER_VISIBILITY_PIXEL);
 
         // s0: 그림자 비교 샘플러. 읽은 깊이와 넘긴 값을 하드웨어가 비교해서 0(그림자) / 1(빛)을 돌려준다
         //     섀도우맵 밖은 테두리 색(흰색 = 깊이 1)이 읽혀서 빛을 받는 것으로 나온다

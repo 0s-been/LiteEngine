@@ -19,7 +19,8 @@ namespace le::renderer
     const UINT kRootParamIrradiance = 6;      // t4 (IBL irradiance 큐브맵)
     const UINT kRootParamPrefiltered = 7;     // t5 (IBL prefiltered 큐브맵)
     const UINT kRootParamBrdfLut = 8;         // t6 (IBL BRDF LUT)
-    const UINT kRootParamCount = 9;
+    const UINT kRootParamAlbedoMap = 9;       // t7 (알베도, 디스크립터 테이블. 오브젝트마다 바뀐다, M14)
+    const UINT kRootParamCount = 10;
 
     // 어떤 방식으로 그릴지
     enum class ScenePipelineKind
@@ -40,8 +41,8 @@ namespace le::renderer
         D3D12_GPU_DESCRIPTOR_HANDLE shadowMap = {}; // t1. ptr이 0이면 넣지 않는다 (섀도우 패스는 자기 자신을 읽지 않는다)
         D3D12_GPU_DESCRIPTOR_HANDLE aoMap = {};  // t2. ptr이 0이면 넣지 않는다 (메인 패스만 읽는다)
         bool msaa = false;                       // 씬 뷰를 4x MSAA로 그리는 중인지 (Lit / LitInstanced / Highlight만 해당)
-        // 노멀맵(t3)을 오브젝트 / 묶음마다 넣을 때 쓴다. nullptr이면 넣지 않는다 (메인 패스만 노멀맵을 읽는다)
-        const TextureCache* normalMaps = nullptr;
+        // 노멀맵(t3), 알베도(t7)를 오브젝트 / 묶음마다 넣을 때 쓴다. nullptr이면 넣지 않는다 (메인 패스만 읽는다)
+        const TextureCache* surfaceTextures = nullptr;
         // t4 ~ t6 IBL 텍스처. ptr이 0이면 넣지 않는다 (메인 패스만 읽는다)
         D3D12_GPU_DESCRIPTOR_HANDLE irradianceMap = {};
         D3D12_GPU_DESCRIPTOR_HANDLE prefilteredMap = {};

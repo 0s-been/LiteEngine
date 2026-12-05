@@ -17,6 +17,9 @@ namespace le::renderer
     static const wchar_t* kNormalMapFiles[] = { nullptr, L"normal_tiles.png", L"normal_bricks.png", L"normal_bumps.png" };
     static_assert(sizeof(kNormalMapFiles) / sizeof(kNormalMapFiles[0]) == static_cast<size_t>(scene::NormalMap::Count),
                   "scene::NormalMap을 추가하면 kNormalMapFiles에도 파일 이름을 추가해야 한다");
+    static const wchar_t* kAlbedoMapFiles[] = { nullptr, L"albedo_tiles.png", L"albedo_bricks.png", L"albedo_bumps.png" };
+    static_assert(sizeof(kAlbedoMapFiles) / sizeof(kAlbedoMapFiles[0]) == static_cast<size_t>(scene::AlbedoMap::Count),
+                  "scene::AlbedoMap을 추가하면 kAlbedoMapFiles에도 파일 이름을 추가해야 한다");
 
     // 밉맵 단계 수의 최대값 (256 x 256이면 9단계면 충분하다)
     const uint32_t kMaxMipLevels = 12;
@@ -42,10 +45,8 @@ namespace le::renderer
         return static_cast<uint8_t>(scaled);
     }
 
-    // 노멀맵 밉맵 한 단계 줄이기: 2 x 2 픽셀의 노멀을 평균 내고 다시 길이 1로 만든다.
-    // [주의] 색을 그냥 평균 내면 노멀 길이가 1보다 짧아진다. 그래서 노멀로 바꿔서 평균 낸 뒤 정규화한다
-    static void MakeNextNormalMip(const std::vector<uint8_t>& source, uint32_t sourceWidth, uint32_t sourceHeight,
-                                  std::vector<uint8_t>& outPixels, uint32_t& outWidth, uint32_t& outHeight)
+    // 다음 밉 크기 (절반, 최소 1)
+    static void GetNextMipSize(uint32_t sourceWidth, uint32_t sourceHeight, uint32_t& outWidth, uint32_t& outHeight)
     {
         outWidth = sourceWidth / 2;
         outHeight = sourceHeight / 2;
@@ -57,32 +58,81 @@ namespace le::renderer
         {
             outHeight = 1;
         }
+    }
+
+    // 원본의 (x * 2 + dx, y * 2 + dy) 픽셀 시작 위치. 원본이 한 줄뿐이면 같은 픽셀을 다시 읽는다
+    static size_t GetSourceOffset(uint32_t x, uint32_t y, uint32_t dx, uint32_t dy, uint32_t sourceWidth,
+                                  uint32_t sourceHeight)
+    {
+        uint32_t sourceX = x * 2 + dx;
+        uint32_t sourceY = y * 2 + dy;
+        if (sourceX >= sourceWidth)
+        {
+            sourceX = sourceWidth - 1;
+        }
+        if (sourceY >= sourceHeight)
+        {
+            sourceY = sourceHeight - 1;
+        }
+        return (static_cast<size_t>(sourceY) * sourceWidth + sourceX) * 4;
+    }
+
+    // 색 텍스처 밉맵 한 단계 줄이기: 2 x 2 픽셀의 RGBA를 그냥 평균 낸다
+    // [주의] sRGB 값을 그대로 평균 내서 작은 밉이 조금 어둡게 나올 수 있다 (하늘 큐브맵 밉과 같은 방식)
+    static void MakeNextColorMip(const std::vector<uint8_t>& source, uint32_t sourceWidth, uint32_t sourceHeight,
+                                 std::vector<uint8_t>& outPixels, uint32_t& outWidth, uint32_t& outHeight)
+    {
+        GetNextMipSize(sourceWidth, sourceHeight, outWidth, outHeight);
+        outPixels.resize(static_cast<size_t>(outWidth) * outHeight * 4);
+        for (uint32_t y = 0; y < outHeight; ++y)
+        {
+            for (uint32_t x = 0; x < outWidth; ++x)
+            {
+                uint32_t sum[4] = { 0, 0, 0, 0 };
+                for (uint32_t dy = 0; dy < 2; ++dy)
+                {
+                    for (uint32_t dx = 0; dx < 2; ++dx)
+                    {
+                        size_t offset = GetSourceOffset(x, y, dx, dy, sourceWidth, sourceHeight);
+                        for (int c = 0; c < 4; ++c)
+                        {
+                            sum[c] = sum[c] + source[offset + c];
+                        }
+                    }
+                }
+                size_t outOffset = (static_cast<size_t>(y) * outWidth + x) * 4;
+                for (int c = 0; c < 4; ++c)
+                {
+                    outPixels[outOffset + c] = static_cast<uint8_t>((sum[c] + 2) / 4);
+                }
+            }
+        }
+    }
+
+    // 노멀맵 밉맵 한 단계 줄이기: 2 x 2 픽셀의 노멀을 평균 내고 다시 길이 1로 만든다. 알파(높이)는 그냥 평균
+    // [주의] 색을 그냥 평균 내면 노멀 길이가 1보다 짧아진다. 그래서 노멀로 바꿔서 평균 낸 뒤 정규화한다
+    static void MakeNextNormalMip(const std::vector<uint8_t>& source, uint32_t sourceWidth, uint32_t sourceHeight,
+                                  std::vector<uint8_t>& outPixels, uint32_t& outWidth, uint32_t& outHeight)
+    {
+        GetNextMipSize(sourceWidth, sourceHeight, outWidth, outHeight);
         outPixels.resize(static_cast<size_t>(outWidth) * outHeight * 4);
 
         for (uint32_t y = 0; y < outHeight; ++y)
         {
             for (uint32_t x = 0; x < outWidth; ++x)
             {
-                // 1. 원본의 2 x 2 (원본이 한 줄뿐이면 같은 픽셀을 다시 읽는다)
+                // 1. 원본의 2 x 2
                 float sum[3] = { 0.0f, 0.0f, 0.0f };
+                uint32_t heightSum = 0;
                 for (uint32_t dy = 0; dy < 2; ++dy)
                 {
                     for (uint32_t dx = 0; dx < 2; ++dx)
                     {
-                        uint32_t sourceX = x * 2 + dx;
-                        uint32_t sourceY = y * 2 + dy;
-                        if (sourceX >= sourceWidth)
-                        {
-                            sourceX = sourceWidth - 1;
-                        }
-                        if (sourceY >= sourceHeight)
-                        {
-                            sourceY = sourceHeight - 1;
-                        }
-                        size_t offset = (static_cast<size_t>(sourceY) * sourceWidth + sourceX) * 4;
+                        size_t offset = GetSourceOffset(x, y, dx, dy, sourceWidth, sourceHeight);
                         sum[0] = sum[0] + ToSigned(source[offset + 0]);
                         sum[1] = sum[1] + ToSigned(source[offset + 1]);
                         sum[2] = sum[2] + ToSigned(source[offset + 2]);
+                        heightSum = heightSum + source[offset + 3];
                     }
                 }
 
@@ -100,7 +150,7 @@ namespace le::renderer
                 outPixels[outOffset + 0] = ToUnsignedByte(normal[0]);
                 outPixels[outOffset + 1] = ToUnsignedByte(normal[1]);
                 outPixels[outOffset + 2] = ToUnsignedByte(normal[2]);
-                outPixels[outOffset + 3] = 255;
+                outPixels[outOffset + 3] = static_cast<uint8_t>((heightSum + 2) / 4);
             }
         }
     }
@@ -124,14 +174,23 @@ namespace le::renderer
         // 렌더러가 GPU를 기다린 뒤에 부르므로 바로 해제해도 된다
         for (int i = 0; i < static_cast<int>(scene::NormalMap::Count); ++i)
         {
-            if (m_normalMaps[i].hasSrv)
-            {
-                m_srvAllocator.Free(m_normalMaps[i].srvIndex);
-                m_normalMaps[i].hasSrv = false;
-            }
-            m_normalMaps[i].resource.Release();
+            ReleaseTexture(m_normalMaps[i]);
+        }
+        for (int i = 0; i < static_cast<int>(scene::AlbedoMap::Count); ++i)
+        {
+            ReleaseTexture(m_albedoMaps[i]);
         }
         m_uploaded = false;
+    }
+
+    void TextureCache::ReleaseTexture(Texture& texture)
+    {
+        if (texture.hasSrv)
+        {
+            m_srvAllocator.Free(texture.srvIndex);
+            texture.hasSrv = false;
+        }
+        texture.resource.Release();
     }
 
     void TextureCache::UploadIfNeeded(ID3D12GraphicsCommandList* commandList)
@@ -143,18 +202,17 @@ namespace le::renderer
         // 실패해도 다시 시도하지 않는다 (매 프레임 에러 로그가 쌓이지 않게)
         m_uploaded = true;
 
-        // 1. 0번: 평평한 노멀 (0, 0, 1) = 색 (128, 128, 255) 1 x 1
-        std::vector<uint8_t> flatPixel(4);
-        flatPixel[0] = 128;
-        flatPixel[1] = 128;
-        flatPixel[2] = 255;
-        flatPixel[3] = 255;
-        if (!CreateTexture(commandList, 1, 1, flatPixel, L"NormalMap_Flat", m_normalMaps[0]))
+        // 1. 0번: 평평한 노멀 (0, 0, 1) = 색 (128, 128, 255), 높이 1(파인 곳 없음) / 흰색 알베도
+        if (!CreateSolidTexture(commandList, 128, 128, 255, 255, L"NormalMap_Flat", m_normalMaps[0]))
+        {
+            return;
+        }
+        if (!CreateSolidTexture(commandList, 255, 255, 255, 255, L"AlbedoMap_White", m_albedoMaps[0]))
         {
             return;
         }
 
-        // 2. 나머지: 파일에서 읽는다
+        // 2. 나머지 노멀맵: 파일에서 읽는다
         for (int i = 1; i < static_cast<int>(scene::NormalMap::Count); ++i)
         {
             std::wstring path = m_textureDirectory + kNormalMapFiles[i];
@@ -167,12 +225,57 @@ namespace le::renderer
                 core::Log::Warn("노멀맵 파일이 없어서 평평한 노멀맵을 씁니다: %s", name);
                 continue;
             }
-            if (!CreateTexture(commandList, width, height, pixels, kNormalMapFiles[i], m_normalMaps[i]))
+            if (!CreateTexture(commandList, width, height, pixels, kNormalMapFiles[i], true, m_normalMaps[i]))
             {
                 continue;
             }
             core::Log::Info("노멀맵 생성: %s (%u x %u)", name, width, height);
         }
+
+        // 3. 알베도: 파일에서 읽는다
+        for (int i = 1; i < static_cast<int>(scene::AlbedoMap::Count); ++i)
+        {
+            std::wstring path = m_textureDirectory + kAlbedoMapFiles[i];
+            uint32_t width = 0;
+            uint32_t height = 0;
+            std::vector<uint8_t> pixels;
+            const char* name = scene::GetAlbedoMapName(static_cast<scene::AlbedoMap>(i));
+            if (!LoadImageRgba8(path, width, height, pixels))
+            {
+                core::Log::Warn("알베도 파일이 없어서 흰색을 씁니다: %s", name);
+                continue;
+            }
+            if (!CreateTexture(commandList, width, height, pixels, kAlbedoMapFiles[i], false, m_albedoMaps[i]))
+            {
+                continue;
+            }
+            core::Log::Info("알베도 생성: %s (%u x %u)", name, width, height);
+        }
+    }
+
+    D3D12_GPU_DESCRIPTOR_HANDLE TextureCache::GetAlbedoMapSrv(scene::AlbedoMap albedoMap) const
+    {
+        int index = static_cast<int>(albedoMap);
+        if (index < 0 || index >= static_cast<int>(scene::AlbedoMap::Count) || !m_albedoMaps[index].hasSrv)
+        {
+            index = 0;
+        }
+        if (!m_albedoMaps[index].hasSrv)
+        {
+            return D3D12_GPU_DESCRIPTOR_HANDLE{};
+        }
+        return m_srvAllocator.GetGpuHandle(m_albedoMaps[index].srvIndex);
+    }
+
+    bool TextureCache::CreateSolidTexture(ID3D12GraphicsCommandList* commandList, uint8_t r, uint8_t g, uint8_t b,
+                                          uint8_t a, const wchar_t* name, Texture& outTexture)
+    {
+        std::vector<uint8_t> pixel(4);
+        pixel[0] = r;
+        pixel[1] = g;
+        pixel[2] = b;
+        pixel[3] = a;
+        return CreateTexture(commandList, 1, 1, pixel, name, false, outTexture);
     }
 
     D3D12_GPU_DESCRIPTOR_HANDLE TextureCache::GetNormalMapSrv(scene::NormalMap normalMap) const
@@ -191,12 +294,13 @@ namespace le::renderer
     }
 
     bool TextureCache::CreateTexture(ID3D12GraphicsCommandList* commandList, uint32_t width, uint32_t height,
-                                     const std::vector<uint8_t>& pixels, const wchar_t* name, Texture& outTexture)
+                                     const std::vector<uint8_t>& pixels, const wchar_t* name, bool isNormalMap,
+                                     Texture& outTexture)
     {
         ID3D12Device* device = m_device.GetDevice();
 
         // 1. 밉맵 체인: 0단계는 원본, 다음 단계는 앞 단계를 절반으로 (1 x 1이 될 때까지)
-        //    밉맵이 없으면 멀리 있는 바닥에서 노멀맵이 반짝거린다 (화면 픽셀 하나에 텍셀 여러 개가 들어가서)
+        //    밉맵이 없으면 멀리 있는 바닥에서 무늬가 반짝거린다 (화면 픽셀 하나에 텍셀 여러 개가 들어가서)
         std::vector<uint8_t> mipPixels[kMaxMipLevels];
         uint32_t mipWidths[kMaxMipLevels];
         uint32_t mipHeights[kMaxMipLevels];
@@ -206,8 +310,16 @@ namespace le::renderer
         uint32_t mipCount = 1;
         while (mipCount < kMaxMipLevels && (mipWidths[mipCount - 1] > 1 || mipHeights[mipCount - 1] > 1))
         {
-            MakeNextNormalMip(mipPixels[mipCount - 1], mipWidths[mipCount - 1], mipHeights[mipCount - 1],
-                              mipPixels[mipCount], mipWidths[mipCount], mipHeights[mipCount]);
+            if (isNormalMap)
+            {
+                MakeNextNormalMip(mipPixels[mipCount - 1], mipWidths[mipCount - 1], mipHeights[mipCount - 1],
+                                  mipPixels[mipCount], mipWidths[mipCount], mipHeights[mipCount]);
+            }
+            else
+            {
+                MakeNextColorMip(mipPixels[mipCount - 1], mipWidths[mipCount - 1], mipHeights[mipCount - 1],
+                                 mipPixels[mipCount], mipWidths[mipCount], mipHeights[mipCount]);
+            }
             mipCount = mipCount + 1;
         }
 
@@ -220,7 +332,7 @@ namespace le::renderer
                                                      D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&texture));
         if (FAILED(hr))
         {
-            core::Log::Error("노멀맵 텍스처 생성 실패 (hr = 0x%08X)", static_cast<unsigned int>(hr));
+            core::Log::Error("표면 텍스처 생성 실패 (hr = 0x%08X)", static_cast<unsigned int>(hr));
             return false;
         }
         texture->SetName(name);
@@ -234,10 +346,10 @@ namespace le::renderer
                                              D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&uploadBuffer));
         if (FAILED(hr))
         {
-            core::Log::Error("노멀맵 업로드 버퍼 생성 실패 (hr = 0x%08X)", static_cast<unsigned int>(hr));
+            core::Log::Error("표면 텍스처 업로드 버퍼 생성 실패 (hr = 0x%08X)", static_cast<unsigned int>(hr));
             return false;
         }
-        uploadBuffer->SetName(L"NormalMapUploadBuffer");
+        uploadBuffer->SetName(L"SurfaceTextureUploadBuffer");
 
         // 4. 밉맵 단계마다 데이터 위치를 알려 주고 복사 명령을 기록한다
         D3D12_SUBRESOURCE_DATA subresources[kMaxMipLevels];
@@ -258,7 +370,7 @@ namespace le::renderer
         // 6. SRV
         if (!m_srvAllocator.Allocate(outTexture.srvIndex))
         {
-            core::Log::Error("노멀맵 SRV 슬롯이 없습니다");
+            core::Log::Error("표면 텍스처 SRV 슬롯이 없습니다");
             return false;
         }
         outTexture.hasSrv = true;

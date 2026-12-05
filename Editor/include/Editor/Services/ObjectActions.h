@@ -38,6 +38,8 @@ namespace le::editor
         void CreateTestGrid();
         // 확인용: 구 5x5. 가로로 metallic, 세로로 roughness가 커진다
         void CreateMaterialTest();
+        // 확인용: 표면 텍스처 세 가지(타일, 벽돌, 돌기)를 큐브와 바닥 조각에 붙인다 (알베도 + 노멀맵, M14)
+        void CreateTextureTest();
         // 선택된 오브젝트를 복제하고 복제본을 선택한다. 이름 뒤에 " (1)"이 붙는다
         void DuplicateSelected();
         void DeleteSelected();

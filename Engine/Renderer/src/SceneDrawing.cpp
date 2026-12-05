@@ -148,7 +148,8 @@ namespace le::renderer
         return objects;
     }
 
-    // 같은 MeshId + 같은 노멀맵끼리 묶는다. 묶음 수는 (도형 종류 x 노멀맵 종류) 정도라서 목록을 직접 찾아도 충분하다
+    // 같은 MeshId + 같은 노멀맵 + 같은 알베도끼리 묶는다 (텍스처는 묶음마다 하나만 바인딩할 수 있어서).
+    // 묶음 수는 (도형 종류 x 텍스처 조합) 정도라서 목록을 직접 찾아도 충분하다
     std::vector<InstanceBatch> BuildInstanceBatches(const std::vector<const scene::SceneObject*>& objects)
     {
         std::vector<InstanceBatch> batches;
@@ -161,7 +162,8 @@ namespace le::renderer
             {
                 bool sameMesh = (batches[b].mesh.value == object->meshRenderer.mesh.value);
                 bool sameNormalMap = (batches[b].normalMap == object->meshRenderer.material.normalMap);
-                if (sameMesh && sameNormalMap)
+                bool sameAlbedoMap = (batches[b].albedoMap == object->meshRenderer.material.albedoMap);
+                if (sameMesh && sameNormalMap && sameAlbedoMap)
                 {
                     batchIndex = static_cast<int>(b);
                     break;
@@ -172,6 +174,7 @@ namespace le::renderer
                 InstanceBatch newBatch;
                 newBatch.mesh = object->meshRenderer.mesh;
                 newBatch.normalMap = object->meshRenderer.material.normalMap;
+                newBatch.albedoMap = object->meshRenderer.material.albedoMap;
                 batches.push_back(newBatch);
                 batchIndex = static_cast<int>(batches.size()) - 1;
             }
@@ -182,20 +185,25 @@ namespace le::renderer
         return batches;
     }
 
-    // 노멀맵 테이블(t3)을 바꾼다. 노멀맵을 읽지 않는 패스(섀도우, 프리패스)는 bindings.normalMaps가 nullptr이다
-    static void BindNormalMap(ID3D12GraphicsCommandList* commandList, const ScenePassBindings& bindings,
-                              scene::NormalMap normalMap)
+    // 노멀맵(t3), 알베도(t7) 테이블을 바꾼다. 표면 텍스처를 읽지 않는 패스(섀도우, 프리패스)는
+    // bindings.surfaceTextures가 nullptr이다
+    static void BindSurfaceTextures(ID3D12GraphicsCommandList* commandList, const ScenePassBindings& bindings,
+                                    scene::NormalMap normalMap, scene::AlbedoMap albedoMap)
     {
-        if (bindings.normalMaps == nullptr)
+        if (bindings.surfaceTextures == nullptr)
         {
             return;
         }
-        D3D12_GPU_DESCRIPTOR_HANDLE srv = bindings.normalMaps->GetNormalMapSrv(normalMap);
-        if (srv.ptr == 0)
+        D3D12_GPU_DESCRIPTOR_HANDLE normalSrv = bindings.surfaceTextures->GetNormalMapSrv(normalMap);
+        if (normalSrv.ptr != 0)
         {
-            return;
+            commandList->SetGraphicsRootDescriptorTable(kRootParamNormalMap, normalSrv);
         }
-        commandList->SetGraphicsRootDescriptorTable(kRootParamNormalMap, srv);
+        D3D12_GPU_DESCRIPTOR_HANDLE albedoSrv = bindings.surfaceTextures->GetAlbedoMapSrv(albedoMap);
+        if (albedoSrv.ptr != 0)
+        {
+            commandList->SetGraphicsRootDescriptorTable(kRootParamAlbedoMap, albedoSrv);
+        }
     }
 
     // 오브젝트 목록을 그린다. 인스턴싱이 켜져 있으면 MeshId별로 묶어서 instancedKind로, 꺼져 있으면 하나씩 singleKind로.
@@ -213,7 +221,7 @@ namespace le::renderer
             pipeline.Bind(commandList, instancedKind, bindings);
             for (size_t b = 0; b < batches.size(); ++b)
             {
-                BindNormalMap(commandList, bindings, batches[b].normalMap);
+                BindSurfaceTextures(commandList, bindings, batches[b].normalMap, batches[b].albedoMap);
                 if (DrawInstanceBatch(commandList, meshCache, frameConstants, meshes, batches[b]))
                 {
                     stats.drawnObjects = stats.drawnObjects + static_cast<uint32_t>(batches[b].instances.size());
@@ -228,7 +236,8 @@ namespace le::renderer
         for (size_t i = 0; i < objects.size(); ++i)
         {
             const scene::SceneObject* object = objects[i];
-            BindNormalMap(commandList, bindings, object->meshRenderer.material.normalMap);
+            BindSurfaceTextures(commandList, bindings, object->meshRenderer.material.normalMap,
+                                object->meshRenderer.material.albedoMap);
             if (DrawMesh(commandList, meshCache, frameConstants, meshes, object->meshRenderer.mesh,
                          object->transform.GetWorldMatrix(), object->meshRenderer.material))
             {

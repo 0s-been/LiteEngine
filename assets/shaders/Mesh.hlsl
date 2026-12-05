@@ -63,6 +63,9 @@ TextureCube prefilteredMap : register(t5);  // 반사 방향의 하늘. 밉이 �
 Texture2D<float2> brdfLut : register(t6);   // (N·V, roughness) → 반사 세기 (scale, bias)
 SamplerState clampSampler : register(s2);   // 선형 + CLAMP (LUT 가장자리에서 반대쪽을 읽지 않게)
 
+// M14 알베도(색) 텍스처. 값은 sRGB. 알베도가 없는 오브젝트는 흰색 1 x 1이 묶여 있다 (흰색 x 색 = 색)
+Texture2D<float4> albedoMapTexture : register(t7);
+
 struct VSInput
 {
     float3 position : POSITION;
@@ -340,8 +343,9 @@ float4 PSMain(PSInput input) : SV_TARGET
     float ambientLight = ambient * occlusion;
 
     // 3. 조명. 간접광은 IBL을 켜면 하늘에서 계산한 값, 끄면 예전처럼 "ambient * 색"
-    //    색 선택기에서 고른 색은 "화면에 보이는 색"(sRGB)이라서, 빛 계산 전에 선형 값으로 바꾼다
-    float3 albedo = input.color.rgb;
+    //    색 선택기에서 고른 색과 알베도 텍스처는 "화면에 보이는 색"(sRGB)이라서, 빛 계산 전에 선형 값으로 바꾼다
+    //    둘을 먼저 곱하고 바꿔도 결과가 같다 (pow(a * b) = pow(a) * pow(b))
+    float3 albedo = input.color.rgb * albedoMapTexture.Sample(textureSampler, input.uv).rgb;
     if (gammaCorrection > 0.5f)
     {
         albedo = SrgbToLinear(albedo);

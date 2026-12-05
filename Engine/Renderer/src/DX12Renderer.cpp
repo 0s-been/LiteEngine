@@ -568,7 +568,7 @@ namespace le::renderer
         bindings.shadowMap = m_shadowMapPass->GetSrv();
         bindings.msaa = m_settings.msaa;
         bindings.aoMap = m_ssaoPass->GetResultSrv(); // 셰이더가 읽는 테이블은 항상 채운다 (SSAO를 끄면 상수로 건너뛴다)
-        bindings.normalMaps = m_textureCache.get();   // 노멀맵은 메인 패스만 읽는다
+        bindings.surfaceTextures = m_textureCache.get(); // 노멀맵 / 알베도는 메인 패스만 읽는다
         // IBL 텍스처는 Init에서 만들어 두어서 테이블은 항상 채운다 (계산 전에는 iblEnabled = 0이라 읽지 않는다)
         bindings.irradianceMap = m_iblPass->GetIrradianceSrv();
         bindings.prefilteredMap = m_iblPass->GetPrefilteredSrv();

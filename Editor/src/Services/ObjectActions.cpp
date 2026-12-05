@@ -123,6 +123,47 @@ namespace le::editor
         m_history.Execute(std::make_unique<CreateObjectCommand>(m_scene, objects, "Create Material Test"));
     }
 
+    void ObjectActions::CreateTextureTest()
+    {
+        // 1. 무늬 세 가지를 x 방향으로 3칸 간격. 큐브는 뒤쪽(z = 3.5), 바닥 조각은 그 앞(z = 1.5)
+        //    알베도와 노멀맵을 같은 무늬로 붙여서 줄눈 위치가 맞게 한다. 색은 흰색(텍스처 색 그대로)
+        const float kSpacing = 3.0f;
+        const char* names[3] = { "Tiles", "Bricks", "Bumps" };
+        scene::AlbedoMap albedoMaps[3] = { scene::AlbedoMap::Tiles, scene::AlbedoMap::Bricks, scene::AlbedoMap::Bumps };
+        scene::NormalMap normalMaps[3] = { scene::NormalMap::Tiles, scene::NormalMap::Bricks, scene::NormalMap::Bumps };
+
+        std::vector<scene::SceneObject> objects;
+        for (int i = 0; i < 3; ++i)
+        {
+            float x = kSpacing * static_cast<float>(i - 1);
+
+            scene::SceneObject cube;
+            cube.name = std::string(names[i]) + " Cube";
+            cube.hasMeshRenderer = true;
+            cube.meshRenderer.mesh = m_meshes.GetPrimitiveMesh(core::PrimitiveType::Cube);
+            cube.transform.SetPosition(core::Vec3(x, 0.75f, 3.5f));
+            cube.transform.SetScale(core::Vec3(1.5f, 1.5f, 1.5f));
+            cube.meshRenderer.material.baseColor = scene::Color{ 1.0f, 1.0f, 1.0f, 1.0f };
+            cube.meshRenderer.material.roughness = 0.6f;
+            cube.meshRenderer.material.albedoMap = albedoMaps[i];
+            cube.meshRenderer.material.normalMap = normalMaps[i];
+            objects.push_back(cube);
+
+            // 평면은 10 x 10에 UV가 1 단위마다 반복된다. 0.25배면 2.5 x 2.5에 무늬 10번
+            // 바닥(y = 0)과 겹쳐서 깜빡이지 않게 조금 띄운다
+            scene::SceneObject floor;
+            floor.name = std::string(names[i]) + " Floor";
+            floor.hasMeshRenderer = true;
+            floor.meshRenderer.mesh = m_meshes.GetPrimitiveMesh(core::PrimitiveType::Plane);
+            floor.transform.SetPosition(core::Vec3(x, 0.02f, 1.5f));
+            floor.transform.SetScale(core::Vec3(0.25f, 1.0f, 0.25f));
+            floor.meshRenderer.material = cube.meshRenderer.material;
+            objects.push_back(floor);
+        }
+
+        m_history.Execute(std::make_unique<CreateObjectCommand>(m_scene, objects, "Create Texture Test"));
+    }
+
     void ObjectActions::CreateTestGrid()
     {
         // 격자 크기와 간격. 원점을 가운데로 두고 바닥(y = 0) 위에 놓는다

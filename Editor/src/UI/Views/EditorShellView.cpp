@@ -137,6 +137,10 @@ namespace le::editor
             {
                 m_presenter.OnCreateMaterialTestClicked();
             }
+            if (ImGui::MenuItem("Texture Test"))
+            {
+                m_presenter.OnCreateTextureTestClicked();
+            }
             ImGui::EndMenu();
         }
 

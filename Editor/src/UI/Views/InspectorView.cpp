@@ -185,6 +185,29 @@ namespace le::editor
                 m_presenter.OnMaterialChanged(newMaterial);
             }
 
+            // 알베도 콤보: 노멀맵 콤보와 같은 방식
+            int currentAlbedoMap = static_cast<int>(state.material.albedoMap);
+            if (ImGui::BeginCombo("Albedo Map", m_presenter.GetAlbedoMapName(currentAlbedoMap)))
+            {
+                for (int i = 0; i < m_presenter.GetAlbedoMapCount(); ++i)
+                {
+                    bool isSelected = (i == currentAlbedoMap);
+                    if (ImGui::Selectable(m_presenter.GetAlbedoMapName(i), isSelected) && !isSelected)
+                    {
+                        scene::Material newMaterial = state.material;
+                        newMaterial.albedoMap = static_cast<scene::AlbedoMap>(i);
+                        m_presenter.OnEditBegin();
+                        m_presenter.OnMaterialChanged(newMaterial);
+                        m_presenter.OnEditEnd();
+                    }
+                    if (isSelected)
+                    {
+                        ImGui::SetItemDefaultFocus();
+                    }
+                }
+                ImGui::EndCombo();
+            }
+
             // 노멀맵 콤보: 고르는 순간 끝나는 편집이라 시작 + 반영 + 끝을 한 번에 부른다
             int currentNormalMap = static_cast<int>(state.material.normalMap);
             if (ImGui::BeginCombo("Normal Map", m_presenter.GetNormalMapName(currentNormalMap)))

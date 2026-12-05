@@ -37,6 +37,7 @@ namespace le::renderer
     {
         scene::MeshId mesh;
         scene::NormalMap normalMap = scene::NormalMap::None;
+        scene::AlbedoMap albedoMap = scene::AlbedoMap::None;
         std::vector<ObjectConstantData> instances;
     };
 
