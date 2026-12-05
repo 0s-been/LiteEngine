@@ -4,6 +4,7 @@
 add_library(Renderer STATIC
     include/Renderer/Camera.h
     include/Renderer/IRenderer.h
+    include/Renderer/RenderSettings.h
     include/Renderer/DX12/DX12Renderer.h
 
     src/CommandContext.h

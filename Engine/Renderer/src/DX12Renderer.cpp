@@ -92,7 +92,8 @@ namespace le::renderer
 
     DX12Renderer::DX12Renderer()
         : m_frameIndex(0)
-        , m_drawCallCount(0)
+        , m_settings()
+        , m_stats()
         , m_initialized(false)
     {
     }
@@ -268,7 +269,7 @@ namespace le::renderer
         }
 
         // 2. 씬 뷰 텍스처에 그리기 시작
-        m_drawCallCount = 0;
+        m_stats = RenderStats();
         m_sceneView->BeginRender(commandList);
         m_pipeline->Bind(commandList, ScenePipelineKind::Lit);
         commandList->SetGraphicsRootConstantBufferView(kRootParamFrameConstants, frameAddress);
@@ -283,10 +284,12 @@ namespace le::renderer
                 continue;
             }
 
+            m_stats.totalObjects = m_stats.totalObjects + 1;
             if (DrawMesh(commandList, *m_meshCache, *m_frameConstants, meshes, object->meshRenderer.mesh,
                          object->transform.GetWorldMatrix(), object->meshRenderer.color))
             {
-                m_drawCallCount = m_drawCallCount + 1;
+                m_stats.drawnObjects = m_stats.drawnObjects + 1;
+                m_stats.drawCalls = m_stats.drawCalls + 1;
             }
         }
 
@@ -308,7 +311,7 @@ namespace le::renderer
                 if (DrawMesh(commandList, *m_meshCache, *m_frameConstants, meshes, object->meshRenderer.mesh,
                              object->transform.GetWorldMatrix(), kHighlightColor))
                 {
-                    m_drawCallCount = m_drawCallCount + 1;
+                    m_stats.drawCalls = m_stats.drawCalls + 1;
                 }
             }
         }
@@ -320,9 +323,14 @@ namespace le::renderer
         commandList->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
     }
 
-    uint32_t DX12Renderer::GetLastDrawCallCount() const
+    void DX12Renderer::SetSettings(const RenderSettings& settings)
     {
-        return m_drawCallCount;
+        m_settings = settings;
+    }
+
+    RenderStats DX12Renderer::GetLastStats() const
+    {
+        return m_stats;
     }
 
     void DX12Renderer::ResizeSceneView(uint32_t width, uint32_t height)

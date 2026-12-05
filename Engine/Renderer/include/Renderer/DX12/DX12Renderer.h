@@ -48,7 +48,8 @@ namespace le::renderer
                          const Camera& camera, const std::vector<core::ObjectId>& selected) override;
         void ResizeSceneView(uint32_t width, uint32_t height) override;
         uint64_t GetSceneViewTextureId() const override;
-        uint32_t GetLastDrawCallCount() const override;
+        void SetSettings(const RenderSettings& settings) override;
+        RenderStats GetLastStats() const override;
         void EndFrame() override;
 
         // 창 크기가 바뀌면 스왑체인 버퍼를 다시 만든다. 0 x 0(최소화)이면 아무것도 하지 않는다.
@@ -86,7 +87,8 @@ namespace le::renderer
         std::unique_ptr<MeshBufferCache> m_meshCache;
 
         uint32_t m_frameIndex;
-        uint32_t m_drawCallCount;
+        RenderSettings m_settings;
+        RenderStats m_stats;
         bool m_initialized;
     };
 }

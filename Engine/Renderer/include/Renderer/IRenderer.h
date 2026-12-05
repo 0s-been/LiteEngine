@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Renderer/Camera.h"
+#include "Renderer/RenderSettings.h"
 
 #include "Core/ObjectId.h"
 
@@ -35,8 +36,11 @@ namespace le::renderer
         // ImGui::Image에 그대로 넘길 값. 텍스처가 아직 없으면 0
         virtual uint64_t GetSceneViewTextureId() const = 0;
 
-        // 마지막 RenderScene에서 부른 DrawIndexed 횟수 (하이라이트 포함, UI 제외). Stats 패널용
-        virtual uint32_t GetLastDrawCallCount() const = 0;
+        // 그래픽스 기술 켜기 / 끄기. 다음 RenderScene부터 반영된다
+        virtual void SetSettings(const RenderSettings& settings) = 0;
+
+        // 마지막 RenderScene의 통계 (Stats, Render Settings 패널용)
+        virtual RenderStats GetLastStats() const = 0;
 
         // 프레임 끝: UI까지 그린 뒤 화면에 내보낸다(Present)
         virtual void EndFrame() = 0;

@@ -1,0 +1,34 @@
+#pragma once
+
+#include <cstdint>
+
+namespace le::renderer
+{
+    // 씬 뷰에 무엇을 보여 줄지 (디버그 화면)
+    enum class DebugView
+    {
+        Final,  // 보통 화면
+        Depth,  // 깊이 버퍼를 선형 깊이로 (가까우면 어둡고 멀면 밝다)
+        Count
+    };
+
+    // 그래픽스 기술 켜기 / 끄기. Render Settings 패널이 바꾸고 렌더러가 읽는다.
+    // [설계] Editor와 Renderer가 주고받는 값은 이 파일의 구조체뿐이다. DX12 타입이 없어서 Editor가 include 해도 된다.
+    //        기술을 추가하는 마일스톤에서 필드를 하나씩 늘린다. (아직 없는 기술의 필드는 미리 만들지 않는다)
+    struct RenderSettings
+    {
+        DebugView debugView = DebugView::Final;
+        bool frustumCulling = true;
+        bool instancing = true;
+    };
+
+    // 마지막 RenderScene의 통계
+    struct RenderStats
+    {
+        uint32_t totalObjects = 0;    // 그릴 수 있는 오브젝트 (비활성, Empty 제외)
+        uint32_t drawnObjects = 0;    // 실제로 그린 오브젝트
+        uint32_t culledObjects = 0;   // 절두체 밖이라 건너뛴 오브젝트
+        uint32_t drawCalls = 0;       // DrawIndexedInstanced 호출 수 (하이라이트 포함, UI 제외)
+        uint32_t instanceBatches = 0; // 인스턴싱으로 묶어서 그린 묶음 수
+    };
+}
