@@ -2,9 +2,14 @@
 # 의존: 없음 (외부: DirectXMath - Windows SDK에 포함)
 add_library(Core STATIC
     include/Core/Assert.h
+    include/Core/Geometry.h
     include/Core/ILogSink.h
     include/Core/Log.h
+    include/Core/Math.h
+    include/Core/Primitives.h
     src/Log.cpp
+    src/Math.cpp
+    src/Primitives.cpp
 )
 target_include_directories(Core
     PUBLIC include

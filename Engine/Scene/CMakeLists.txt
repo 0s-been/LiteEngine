@@ -1,8 +1,8 @@
 # Scene: 오브젝트, 트랜스폼, 메시 저장소, 레이캐스트
 # 의존: Core
 add_library(Scene STATIC
-    include/Scene/SceneModule.h
-    src/SceneModule.cpp
+    include/Scene/MeshLibrary.h
+    src/MeshLibrary.cpp
 )
 target_include_directories(Scene
     PUBLIC include
