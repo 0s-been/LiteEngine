@@ -31,6 +31,7 @@ namespace le::renderer
     class SceneViewTarget;
     class SwapChain;
     class ToneMapPass;
+    class FxaaPass;
     class IblPass;
     struct FrameContext;
     struct ScenePassBindings;
@@ -118,6 +119,7 @@ namespace le::renderer
         std::unique_ptr<ShadowMapPass> m_shadowMapPass;
         std::unique_ptr<SkyboxPass> m_skyboxPass;
         std::unique_ptr<ToneMapPass> m_toneMapPass;
+        std::unique_ptr<FxaaPass> m_fxaaPass;
         std::unique_ptr<IblPass> m_iblPass;
         std::unique_ptr<TextureCache> m_textureCache;
         std::unique_ptr<MeshBufferCache> m_meshCache;

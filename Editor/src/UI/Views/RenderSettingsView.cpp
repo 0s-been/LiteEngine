@@ -111,6 +111,11 @@ namespace le::editor
         {
             m_presenter.OnMsaaChanged(msaa);
         }
+        bool fxaa = settings.fxaa;
+        if (ImGui::Checkbox("FXAA", &fxaa))
+        {
+            m_presenter.OnFxaaChanged(fxaa);
+        }
 
         // 5. SSAO
         ImGui::SeparatorText("SSAO");

@@ -26,6 +26,7 @@ namespace le::renderer
         bool skybox = true;          // 큐브맵 하늘 (끄면 단색 배경)
         bool ibl = true;             // 간접광을 하늘 큐브맵에서 계산한 IBL 텍스처로 (끄면 예전 "ambient * 색")
         float iblIntensity = 0.5f;   // IBL 간접광 세기 배율. 하늘이 밝아서 1이면 그림자 대비가 거의 없어져 0.5로 했다
+        bool fxaa = false;           // 톤 매핑 뒤 화면에서 밝기 가장자리를 찾아 부드럽게 (MSAA가 못 잡는 하이라이트 / 그림자 계단도)
         bool msaa = true;            // 씬 뷰를 4x MSAA로 그리고 resolve (끄면 1x, 가장자리가 계단진다)
         bool toneMapping = true;     // HDR 색을 ACES 곡선으로 0 ~ 1에 맞춘다 (끄면 1에서 잘라서 밝은 곳이 하얗게 뭉친다)
         float exposure = 0.0f;       // 노출 (EV). 톤 매핑 전에 색에 2^exposure를 곱한다. +1이면 두 배 밝게

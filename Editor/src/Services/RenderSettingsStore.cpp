@@ -83,6 +83,10 @@ namespace le::editor
                 // 숫자가 아니면 0이 된다. 범위는 Presenter가 자른다
                 outSettings.iblIntensity = static_cast<float>(std::atof(value.c_str()));
             }
+            else if (key == "fxaa")
+            {
+                outSettings.fxaa = ParseBool(value, outSettings.fxaa);
+            }
             else if (key == "msaa")
             {
                 outSettings.msaa = ParseBool(value, outSettings.msaa);
@@ -175,6 +179,7 @@ namespace le::editor
         file << "skybox=" << (settings.skybox ? 1 : 0) << "\n";
         file << "ibl=" << (settings.ibl ? 1 : 0) << "\n";
         file << "iblIntensity=" << settings.iblIntensity << "\n";
+        file << "fxaa=" << (settings.fxaa ? 1 : 0) << "\n";
         file << "msaa=" << (settings.msaa ? 1 : 0) << "\n";
         file << "toneMapping=" << (settings.toneMapping ? 1 : 0) << "\n";
         file << "exposure=" << settings.exposure << "\n";

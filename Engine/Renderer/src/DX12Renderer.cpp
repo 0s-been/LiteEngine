@@ -20,6 +20,7 @@
 #include "ShaderConstants.h"
 #include "SwapChain.h"
 #include "ToneMapPass.h"
+#include "FxaaPass.h"
 
 #include "Core/Assert.h"
 #include "Core/Frustum.h"
@@ -152,6 +153,11 @@ namespace le::renderer
         {
             return false;
         }
+        m_fxaaPass = std::make_unique<FxaaPass>(*m_device, *m_rtvAllocator, *m_srvAllocator, *m_deferredRelease);
+        if (!m_fxaaPass->Init(shaderDirectory))
+        {
+            return false;
+        }
         m_iblPass = std::make_unique<IblPass>(*m_device, *m_srvAllocator);
         if (!m_iblPass->Init(shaderDirectory))
         {
@@ -193,6 +199,11 @@ namespace le::renderer
             m_iblPass->Shutdown();
         }
         m_iblPass.reset();
+        if (m_fxaaPass != nullptr)
+        {
+            m_fxaaPass->Shutdown();
+        }
+        m_fxaaPass.reset();
         if (m_toneMapPass != nullptr)
         {
             m_toneMapPass->Shutdown();
@@ -532,12 +543,31 @@ namespace le::renderer
     //   쓰기: 표시용 텍스처 (ImGui가 Scene 패널에 그린다)
     void DX12Renderer::RenderPostProcess(FrameContext& frame)
     {
-        m_sceneView->BeginDisplay(frame.commandList);
-        // 디버그 화면은 깊이 같은 값을 그대로 보여 줘야 해서 노출 / 톤 매핑을 건너뛴다
+        // 디버그 화면은 깊이 같은 값을 그대로 보여 줘야 해서 노출 / 톤 매핑 / FXAA를 건너뛴다
         bool passthrough = m_settings.debugView != DebugView::Final;
-        m_toneMapPass->Draw(frame.commandList, m_sceneView->GetColorSrv(), m_settings.exposure, m_settings.toneMapping,
-                            m_settings.gammaCorrection, passthrough);
-        m_sceneView->EndDisplay(frame.commandList);
+        bool useFxaa = m_settings.fxaa && !passthrough && m_fxaaPass->IsReady();
+
+        if (useFxaa)
+        {
+            // 1. 톤 매핑 → FXAA 입력 텍스처 (FXAA는 0 ~ 1 밝기 기준으로 가장자리를 찾아서 톤 매핑 뒤에 한다)
+            m_fxaaPass->BeginInput(frame.commandList);
+            m_toneMapPass->Draw(frame.commandList, m_sceneView->GetColorSrv(), m_settings.exposure,
+                                m_settings.toneMapping, m_settings.gammaCorrection, passthrough);
+            m_fxaaPass->EndInput(frame.commandList);
+
+            // 2. FXAA → 표시용 텍스처
+            m_sceneView->BeginDisplay(frame.commandList);
+            m_fxaaPass->Draw(frame.commandList);
+            m_sceneView->EndDisplay(frame.commandList);
+        }
+        else
+        {
+            // 톤 매핑 → 표시용 텍스처
+            m_sceneView->BeginDisplay(frame.commandList);
+            m_toneMapPass->Draw(frame.commandList, m_sceneView->GetColorSrv(), m_settings.exposure,
+                                m_settings.toneMapping, m_settings.gammaCorrection, passthrough);
+            m_sceneView->EndDisplay(frame.commandList);
+        }
     }
 
     void DX12Renderer::DrawHighlights(FrameContext& frame, const ScenePassBindings& bindings)
@@ -653,6 +683,7 @@ namespace le::renderer
         {
             m_normalDepthPass->Resize(m_sceneView->GetWidth(), m_sceneView->GetHeight());
             m_ssaoPass->Resize(m_sceneView->GetWidth(), m_sceneView->GetHeight());
+            m_fxaaPass->Resize(m_sceneView->GetWidth(), m_sceneView->GetHeight());
         }
     }
 

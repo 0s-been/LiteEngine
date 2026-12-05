@@ -171,6 +171,12 @@ namespace le::editor
         SaveSettings();
     }
 
+    void RenderSettingsPresenter::OnFxaaChanged(bool enabled)
+    {
+        m_settings.fxaa = enabled;
+        SaveSettings();
+    }
+
     void RenderSettingsPresenter::OnToneMappingChanged(bool enabled)
     {
         m_settings.toneMapping = enabled;
