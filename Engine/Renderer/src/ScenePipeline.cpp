@@ -139,7 +139,8 @@ namespace le::renderer
         desc.pRootSignature = m_rootSignature.Get();
         desc.VS = CD3DX12_SHADER_BYTECODE(vertexShader);
         desc.InputLayout.pInputElementDescs = inputLayout;
-        desc.InputLayout.NumElements = 2;
+        // [주의] 개수를 숫자로 적어 두면 레이아웃을 늘릴 때 같이 고치는 것을 잊는다 (M10에서 실제로 겪음). 배열 크기로 구한다
+        desc.InputLayout.NumElements = static_cast<UINT>(sizeof(inputLayout) / sizeof(inputLayout[0]));
         desc.RasterizerState = rasterizer;
         desc.BlendState = CD3DX12_BLEND_DESC(D3D12_DEFAULT);
         desc.DepthStencilState = depthStencil;
