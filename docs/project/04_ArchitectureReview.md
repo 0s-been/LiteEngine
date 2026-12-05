@@ -46,9 +46,9 @@ flowchart TB
 
 이 그림에서 볼 점은 화살표가 전부 바깥에서 안쪽(Core 방향)으로만 간다는 것입니다. Core와 Scene에서 나가는 화살표에는 외부 라이브러리가 없습니다. 그리고 DX12 라이브러리는 PRIVATE으로 연결해서, Renderer를 쓰는 Editor에는 d3dx12 include 경로가 넘어가지 않습니다.
 
-| 모듈 | 하는 일 | 현재 상태 (M4) |
+| 모듈 | 하는 일 | 현재 상태 (M5) |
 |---|---|---|
-| Core | 수학, 로그, 이벤트, ID, 기하 같은 순수 계산 | `Log`, `ILogSink`, `LE_ASSERT`, `Math`(Vec3, Quat, Mat4), `Geometry`, `Primitives`, `ObjectId`, `EventBus` |
+| Core | 수학, 로그, 이벤트, ID, 기하 같은 순수 계산 | `Log`, `ILogSink`, `LE_ASSERT`, `Math`(Vec3, Quat, Mat4), `Geometry`(Ray, AABB 포함), `Intersect`, `Primitives`, `ObjectId`, `EventBus` |
 | Scene | 오브젝트, 트랜스폼, 메시 저장소, 레이캐스트 | `MeshLibrary`, `Scene`, `SceneObject`, `Transform` |
 | Platform | Win32 창과 입력을 감쌈 | `Window`, `Input`(프레임 단위 상태), `KeyCode`, `Timer` |
 | Renderer | DX12를 `IRenderer` 뒤에 감춤 | `IRenderer`, `Camera`, `DX12Renderer`와 내부 클래스 10개 |
@@ -411,6 +411,29 @@ sequenceDiagram
 
 이 그림에서 볼 점은 `ObjectListPresenter`가 큐브를 누가 만들었는지 모른다는 것입니다. 메뉴에서 만들든 우클릭으로 만들든 이벤트만 받습니다. 이벤트를 받을 때 바로 목록을 만들지 않고 표시만 해 두기 때문에, 위처럼 이벤트가 두 번 와도 목록은 한 번만 만듭니다.
 ### 3.3 씬 뷰 클릭으로 선택하기 (픽킹)
+
+```mermaid
+sequenceDiagram
+    participant V as SceneView
+    participant P as ScenePresenter
+    participant C as EditorCamera
+    participant S as Scene
+    participant Sel as Selection
+
+    V->>P: OnPointerPressed(이미지 기준 x, y, alt)
+    V->>P: OnPointerReleased(x, y, ctrl)
+    Note over P: 4px 넘게 움직였으면 드래그라서 끝
+    P->>C: ScreenPointToRay(x, y, 이미지 크기)
+    C-->>P: 월드 레이 (방향 정규화)
+    P->>S: Raycast(레이, MeshLibrary)
+    Note over S: 1. 월드 AABB로 거르기<br/>2. 레이를 로컬로 (방향 정규화 안 함)<br/>3. 삼각형 검사, 가장 작은 t
+    S-->>P: RaycastHit(ObjectId, t)
+    P->>Sel: Select / Toggle / Clear
+```
+
+이 그림에서 볼 점은 View가 "이미지 왼쪽 위 기준 좌표"만 넘긴다는 것입니다. 창이나 패널 위치를 모르기 때문에 Scene 패널을 어디에 도킹해도 결과가 같습니다.
+
+`Scene::Raycast`에서 레이를 로컬 공간으로 바꿀 때 방향을 정규화하지 않습니다. 그래야 로컬 레이의 t가 월드 레이의 t와 같은 점을 가리켜서, 회전이나 스케일이 서로 다른 오브젝트의 t를 그대로 비교해 가장 가까운 것을 고를 수 있습니다. 처음에는 습관대로 정규화하려고 했는데, 그러면 오브젝트마다 t의 단위가 달라집니다.
 ### 3.4 삭제 후 Undo
 
 ## 4. 적용한 원칙과 패턴 자체 평가
@@ -454,7 +477,8 @@ M2에서 적은 `RenderScene`의 임시 도형 배치는 M3에서 씬 순회로 
 
 ### 6.2 이슈
 
-- F 포커스 거리를 오브젝트 스케일로만 어림해서, 크기 10인 Plane은 너무 가깝게 잡힙니다. M5에서 AABB가 생기면 고칩니다. (`Editor/src/Services/Shortcuts.cpp`)
+- 픽킹은 오브젝트의 삼각형을 전부 검사합니다. 지금 도형은 삼각형이 많아야 1000개 정도라 문제가 없지만, 큰 메시를 불러오면 느려질 것입니다. (모델 임포트는 범위 밖)
+- 레이-삼각형 검사가 앞면 / 뒷면을 구분하지 않아서, 렌더링에서는 안 보이는 Plane의 뒷면(아래쪽)을 클릭해도 Plane이 선택됩니다.
 - F2 이름 바꾸기는 Shortcuts가 UI를 그린 뒤에 돌기 때문에 한 프레임 늦게 처리됩니다. 눈으로는 차이가 없어서 그대로 두었습니다.
 
 - 고해상도(DPI 배율) 모니터 대응을 하지 않았습니다. 배율이 100%가 아닌 화면에서는 글자가 흐리게 보일 수 있는데, 아직 확인하지 못했습니다.
