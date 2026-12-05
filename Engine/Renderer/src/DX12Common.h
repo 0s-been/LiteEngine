@@ -1,0 +1,36 @@
+#pragma once
+
+// Renderer 비공개 구현에서 공통으로 쓰는 DX12 include와 매크로.
+// [주의] 이 파일은 Renderer/src 안에서만 include 한다. 공개 헤더에서 include 하면 DX12 타입이 밖으로 샌다.
+
+#include <windows.h>
+#include <d3d12.h>
+#include <dxgi1_6.h>
+#include <wrl/client.h>
+
+#include <cstdint>
+
+namespace le::renderer
+{
+    using Microsoft::WRL::ComPtr;
+
+    // 프레임 in flight 개수. 프레임마다 CommandAllocator와 펜스 값을 따로 둔다.
+    const uint32_t kFrameCount = 2;
+
+    // 백버퍼 포맷. ImGui DX12 백엔드에도 같은 값을 넘겨야 한다.
+    const DXGI_FORMAT kBackBufferFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
+
+    // HRESULT 실패를 로그로 남기고 멈춘다. LE_HR 매크로에서만 호출한다.
+    void ReportHResultFailure(HRESULT hr, const char* expression, const char* file, int line);
+}
+
+// DX12 함수 호출 결과를 검사한다. 실패하면 값, 식, 파일, 줄을 로그로 남기고 멈춘다.
+#define LE_HR(expression)                                                                   \
+    do                                                                                      \
+    {                                                                                       \
+        HRESULT hrResult = (expression);                                                    \
+        if (FAILED(hrResult))                                                               \
+        {                                                                                   \
+            ::le::renderer::ReportHResultFailure(hrResult, #expression, __FILE__, __LINE__); \
+        }                                                                                   \
+    } while (0)

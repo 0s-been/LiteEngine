@@ -2,16 +2,25 @@
 # 의존: Core, Scene (외부: d3d12, dxgi, d3dcompiler, d3dx12 - 모두 비공개)
 # [설계] DX12 라이브러리를 PRIVATE으로 연결해서, Renderer를 쓰는 쪽(Editor)에 d3dx12 include 경로가 퍼지지 않게 한다.
 add_library(Renderer STATIC
-    include/Renderer/RendererModule.h
-    src/RendererModule.cpp
+    include/Renderer/IRenderer.h
+    include/Renderer/DX12/DX12Renderer.h
+    src/DX12Common.h
+    src/DX12Common.cpp
+    src/DX12Objects.h
+    src/DX12Renderer.cpp
+    src/DeferredReleaseQueue.h
+    src/DeferredReleaseQueue.cpp
+    src/DescriptorAllocator.h
+    src/DescriptorAllocator.cpp
 )
 target_include_directories(Renderer
     PUBLIC include
     PRIVATE src
 )
+# dxguid: 누수 보고(ReportLiveObjects)에 쓰는 DXGI_DEBUG_ALL GUID가 들어 있다
 target_link_libraries(Renderer
     PUBLIC Core Scene
-    PRIVATE d3d12 dxgi d3dcompiler d3dx12
+    PRIVATE d3d12 dxgi dxguid d3dcompiler d3dx12
 )
 le_set_module_options(Renderer)
 set_target_properties(Renderer PROPERTIES FOLDER "Engine")
