@@ -231,8 +231,19 @@ classDiagram
     }
     class ShadowMapPass {
         +Begin()
+        +BeginCascade(i)
         +End()
         +GetSrv()
+    }
+    class ShadowCascades {
+        <<struct + 함수>>
+        count, lightViewProjections[3], splitDepths
+        +MakeShadowCascades(camera, distance, light, bounds)
+        +MakeSingleShadowCascade(light, bounds)
+    }
+    class FxaaPass {
+        +BeginInput() / EndInput()
+        +Draw()
     }
     class SkyboxPass {
         +Draw(view, projection, msaa, gamma)
@@ -274,6 +285,10 @@ classDiagram
     DX12Renderer ..> FrameContext : 프레임마다 만들어 단계에 넘김
     SkyboxPass --> DeferredReleaseQueue : 업로드 버퍼
     DX12Renderer *-- IblPass
+    DX12Renderer *-- FxaaPass
+    FxaaPass *-- RenderTexture
+    DX12Renderer ..> ShadowCascades : PrepareFrame에서 계산
+    FrameContext *-- ShadowCascades
     IblPass ..> SkyboxPass : 하늘 큐브맵 SRV를 받아 읽음 (DX12Renderer가 넘김)
     DX12Renderer *-- MeshBufferCache
     SceneViewTarget --> DeferredReleaseQueue : 리사이즈 시 이전 텍스처
@@ -294,6 +309,8 @@ M10에서는 패스를 늘리지 않고 메인 셰이더와 데이터를 바꿨�
 M11에서는 두 가지가 바뀌었습니다. 하나는 `RenderScene`을 단계 함수(`PrepareFrame`, `RenderShadowPass`, `RenderPrepass`, `RenderMainPass`, `RenderPostProcess`)로 나눈 것입니다. 처음에는 패스마다 공통 인터페이스(`IRenderPass` 같은)를 만들어 목록으로 돌리는 방법도 생각했습니다. 그런데 패스마다 받는 입력이 전부 달라서, 공통 함수로 만들려면 결국 "모든 값을 담은 컨텍스트"를 넘겨야 합니다. 그러면 인터페이스로 얻는 것이 없어서, 순서는 `RenderScene`에 그대로 두고 단계만 함수로 나눴습니다. 단계끼리 넘기는 값은 `FrameContext` 구조체에 담았습니다. 다른 하나는 `ToneMapPass`입니다. 화면 전체에 그리는 패스라서 M9에서 정한 규칙대로 자기 루트 시그니처와 PSO를 가집니다. `SceneViewTarget`은 HDR 텍스처(씬을 그리는 곳)와 표시용 텍스처(ImGui가 읽는 곳)를 둘 다 들고 있습니다. 둘 다 씬 뷰 크기를 따라가고 리사이즈 시점이 같아서 한 클래스에 두었습니다.
 
 M12에서는 `IblPass`가 생겼습니다. 처음으로 컴퓨트 셰이더를 쓰는 패스라서 그래픽스와 다른 루트 시그니처(컴퓨트용)와 PSO 3개를 가집니다. 결과 텍스처는 한 번 만들고 계속 읽어서 수명이 렌더러와 같습니다. 하늘을 그리는 `SkyboxPass` 안에 계산을 넣을 수도 있었지만, "하늘을 그리는 것"과 "하늘로 빛을 계산하는 것"은 바뀌는 이유가 달라서 나눴습니다. 두 클래스는 서로를 모르고, `DX12Renderer`의 `PrepareEnvironment` 단계가 하늘 큐브맵 SRV를 `IblPass`에 넘겨 줍니다. 메인 패스는 결과 SRV 세 개만 `ScenePassBindings`로 받습니다.
+
+M13에서는 `FxaaPass`와 `ShadowCascades`가 생겼습니다. `FxaaPass`는 톤 매핑 결과를 받을 입력 텍스처가 필요해서 SSAO처럼 `RenderTexture`를 들고 있습니다. 톤 매핑 패스는 바꾸지 않고, FXAA를 켜면 톤 매핑을 FXAA 입력 텍스처에 그리게 렌더 타깃만 바꿉니다. CSM에서는 "어디를 덮을지 계산하는 것"(카메라 절두체 나누기, 구, 빛 행렬, 텍셀 스냅)과 "깊이 텍스처를 들고 상태를 바꾸는 것"을 나눴습니다. 계산은 GPU를 몰라도 돼서 `ShadowCascades`라는 구조체와 함수로 두었고, `SceneDrawing`에 있던 빛 행렬 함수도 여기로 옮겼습니다. `ShadowMapPass`는 텍스처 한 장에서 3장짜리 배열로 바뀌었습니다. 장마다 텍스처를 따로 만들면 메인 셰이더가 SRV 3개를 받아야 하는데, 배열이면 SRV 하나로 받고 장 번호만 고르면 됩니다. 디버그 화면은 배열을 `Texture2D`로 읽을 수 없어서 섀도우맵 보기만 엔트리 함수와 PSO를 따로 두었습니다.
 
 이 그림에서 볼 점은 `DX12Renderer`가 직접 하는 일이 거의 없다는 것입니다. M1에서는 한 파일(462줄)에 다 있었는데, 바뀌는 이유별로 나눴습니다. 스왑체인은 창 크기 때문에, `SceneViewTarget`은 패널 크기 때문에, `ScenePipeline`은 셰이더 때문에 바뀝니다. `DX12Renderer`는 이것들을 프레임 순서대로 부르기만 합니다.
 
@@ -683,6 +700,12 @@ Editor는 의존성 표에서 Renderer의 `Camera`만 알 수 있어서, `StatsP
 | (M12) | 간접광 = ambient x 색 | IBL (irradiance + prefiltered x BRDF LUT) | 하늘 빛을 간접광으로. 끄면 예전 방식 | - |
 | (M12) | `FrameConstantData` 256바이트 | 272바이트 (IBL 값 4개) | 빈 칸이 없어서 늘림. 한 번 올릴 때 512바이트를 쓴다 (프레임마다 두 번이라 문제없다고 봄) | - |
 | (M12) | 메시 루트 파라미터 6개, 샘플러 2개 | 9개(t4 ~ t6 IBL), 샘플러 3개(s2 선형 CLAMP) | 디스크립터를 슬롯 하나씩 받아서 연속 테이블 대신 테이블 3개 | - |
+| (M13) | 섀도우맵 텍스처 한 장, `Begin`에서 지우기 | 3장 배열, 장마다 DSV, `BeginCascade(i)`에서 지우기 | CSM. 셰이더가 SRV 하나로 장을 고르게 | - |
+| (M13) | 빛 행렬 함수가 `SceneDrawing`에 있음 | `ShadowCascades`로 옮김 | CSM 계산과 같이 두려고. CSM을 끄면 예전 방식(씬 전체 구) | - |
+| (M13) | `FrameConstantData` 272바이트, 빛 행렬 1개 | 432바이트, 빛 행렬 3개 + 구간 경계 + 구간별 normal offset | `shadowNormalOffset`, padding 자리는 `cascadeCount`, `showCascades`로 씀 | - |
+| (M13) | 섀도우 패스용 프레임 상수 1벌 | 구간마다 1벌 (최대 3벌) | 셰이더의 viewProjection 자리에 구간 빛 행렬을 넣으려고 | - |
+| (M13) | 톤 매핑 → 표시용 텍스처 | FXAA를 켜면 톤 매핑 → FXAA 입력 → FXAA → 표시용 | 같은 텍스처를 읽으면서 쓸 수 없어서 | - |
+| (M13) | 디버그 화면 PSO 1x / 4x 두 벌 | 섀도우맵 보기용 두 벌 추가 | 섀도우맵이 배열이 되어 읽는 텍스처 종류가 달라짐 | - |
 
 ## 6. 프로젝트 리뷰
 
@@ -717,14 +740,17 @@ M5에서 적은 Inspector 문제(드래그마다 값을 바로 고쳐서 Command
 - 인스턴싱 묶음을 만들 때 MeshId를 목록에서 직접 찾습니다. 도형 종류가 4개뿐이라 문제없지만 메시 종류가 많아지면 느려집니다.
 - `render_settings.ini`는 작업 폴더에 저장됩니다. Visual Studio에서 실행하느냐, exe를 직접 실행하느냐에 따라 위치가 달라질 수 있습니다(imgui.ini도 같습니다).
 - 깊이맵 보기의 흰색 거리(30)는 기본 씬과 Test Grid를 보고 정한 고정값입니다. 큰 씬에서는 대부분 흰색으로 보일 수 있습니다.
-- 섀도우맵 범위를 씬 전체를 감싸는 구에 맞춰서, 오브젝트 하나를 멀리 떨어뜨려 놓으면 씬이 커지고 그림자가 흐려지거나 계단이 심해집니다. Shadow Map 화면을 보면 구가 상자보다 커서 가장자리가 비어 있는 것도 보입니다. 카메라 절두체에 맞추는 방식(cascaded shadow map 같은)이 화질은 좋지만, 단순함을 위해 이렇게 했습니다.
+- (M13에서 해결) 섀도우맵 범위를 씬 전체를 감싸는 구에 맞춰서 씬이 넓으면 그림자가 흐려지던 문제는 CSM으로 해결했습니다. CSM을 끄면 예전 방식이라 같은 문제가 있습니다.
+- CSM 구간 경계에서는 섀도우맵 선명도가 바뀌어서, 그림자 위에 경계가 지나가면 선명도가 갑자기 달라지는 줄이 보일 수 있습니다. 경계를 섞지는 않았습니다(확인할 때 거슬리지 않았음).
+- CSM 깊이 범위는 씬 전체를 감싸는 구까지 넓혀서, 씬이 아주 넓으면 깊이 정밀도가 떨어질 수 있습니다. 구간의 빛 범위 컬링도 이 넓은 깊이 범위를 써서, 빛 쪽 멀리 있는 오브젝트까지 그립니다.
+- 섀도우맵 3장(2048x2048, 32비트)은 CSM을 꺼도 만들어 둡니다. 약 48MB입니다.
 - Depth Bias 기본값(0.002)은 섀도우맵 깊이 단위라서, 씬이 커지면 같은 값이라도 월드 거리로는 커집니다. 큰 씬에서는 peter-panning이 생길 수 있습니다. 비스듬한 면은 M10에서 normal offset으로 보완했는데, 미는 거리(텍셀 1.5개)는 기본 씬을 보고 정한 값입니다.
 - 셰이더 컴파일 경고는 실행할 때 로그에만 나옵니다. 빌드 경고 0에 잡히지 않아서, M8에서 X4000 경고를 로그를 보다가 늦게 발견했습니다.
 - 스카이박스 큐브맵은 처음 그릴 때 만듭니다. Skybox를 꺼 둔 채로 시작하면 켤 때 만들어집니다. SSAO 노이즈 텍스처도 같습니다.
 - SSAO는 화면에 보이는 깊이만 써서, 화면 밖이나 다른 물체 뒤에 가려진 물체의 영향은 들어가지 않습니다. 카메라를 돌리면 화면 가장자리의 AO가 조금 달라질 수 있습니다.
 - SSAO 비교 bias(0.02 + 거리 x 0.005)는 기본 씬과 Test Grid를 보고 정한 값입니다. 아주 먼 곳에서는 bias가 커져서 AO가 약해집니다.
 - MSAA 4x 텍스처는 MSAA를 꺼도 만들어 둡니다. 씬 뷰가 크면 메모리를 조금 더 씁니다.
-- MSAA는 삼각형 가장자리만 부드럽게 합니다. 그림자 경계와 하이라이트 선의 계단은 그대로입니다.
+- MSAA는 삼각형 가장자리만 부드럽게 합니다. 그림자 경계와 하이라이트 선의 계단은 그대로입니다. M13의 FXAA는 이런 계단도 다듬지만, MSAA와 같이 켜면 체감 차이가 작습니다. FXAA 입력 텍스처는 FXAA를 꺼도 만들어 둡니다.
 - Inspector에서 드래그하는 도중에 Ctrl+Z를 누르면, 되돌린 뒤 놓을 때 "드래그 전 값 → 지금 값" Command가 또 기록됩니다. 드래그하면서 단축키를 누르는 경우는 거의 없을 것 같아서 막지 않았습니다. 이 동작은 직접 확인해 보지는 않았고, 코드를 보고 추정한 것입니다.
 - Redo를 Ctrl+X로 정해서, 나중에 잘라내기 / 붙여넣기를 넣게 되면 키가 겹칩니다.
 - `RestoreObject`는 세대 값을 예전 값으로 되돌립니다. Undo / Redo가 순서대로만 실행된다는 가정에 기대고 있어서, 나중에 "특정 Command만 골라서 되돌리기" 같은 기능이 생기면 이 가정이 깨집니다.

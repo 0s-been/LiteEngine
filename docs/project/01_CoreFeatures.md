@@ -345,7 +345,7 @@ sequenceDiagram
 
 ### 3.6 그래픽스 기술
 
-M6까지 만든 핵심 기능 위에 그래픽스 기술을 하나씩 얹고 있습니다. 기술마다 켜고 끄면서 차이를 볼 수 있게 하는 것이 목표입니다. M10까지 Render Settings 패널, 절두체 컬링, GPU 인스턴싱, 깊이맵 보기, 큐브맵 스카이박스, 섀도우맵, SSAO, MSAA, PBR, 노멀맵을 넣었습니다. M11에서는 HDR, 톤 매핑, 감마 보정을, M12에서는 IBL을 넣었습니다.
+M6까지 만든 핵심 기능 위에 그래픽스 기술을 하나씩 얹고 있습니다. 기술마다 켜고 끄면서 차이를 볼 수 있게 하는 것이 목표입니다. M10까지 Render Settings 패널, 절두체 컬링, GPU 인스턴싱, 깊이맵 보기, 큐브맵 스카이박스, 섀도우맵, SSAO, MSAA, PBR, 노멀맵을 넣었습니다. M11에서는 HDR, 톤 매핑, 감마 보정을, M12에서는 IBL을, M13에서는 FXAA와 CSM을 넣었습니다.
 
 #### 동작 방식
 
@@ -361,6 +361,8 @@ GPU 인스턴싱은 같은 메시를 쓰는 오브젝트들을 한 번에 그리
 
 섀도우맵은 두 번 그려서 만듭니다. 먼저 빛 위치에서 씬을 보고 깊이만 텍스처(2048x2048)에 그립니다. 그다음 보통 화면을 그릴 때 픽셀마다 "빛에서 이 점까지의 깊이"와 섀도우맵에 저장된 깊이를 비교합니다. 내 깊이가 더 크면 빛과 나 사이에 다른 물체가 있다는 뜻이라 그림자입니다. 방향광은 빛이 평행하게 오기 때문에 직교 투영을 쓰고, 범위는 씬 전체 상자를 감싸는 구에 맞췄습니다. 화면 밖 오브젝트도 화면 안에 그림자를 드리울 수 있어서 섀도우 패스는 카메라 컬링을 하지 않습니다. 그림자 안에서는 직접 빛(diffuse)만 줄이고 ambient는 남겨서 완전히 검게 되지 않게 했습니다.
 
+M13에서 CSM(Cascaded Shadow Maps)을 넣었습니다. 위 방식은 씬이 넓으면 섀도우맵 한 장이 넓은 곳을 덮어서 텍셀 하나가 커지고 그림자가 계단져 보입니다. CSM은 카메라 앞을 거리별로 3구간으로 나누고(기본 Shadow Distance 50이면 대략 0 ~ 4.8, ~ 13, ~ 50), 구간마다 섀도우맵 한 장(2048x2048, 텍스처 배열)을 그 구간에만 맞춥니다. 가까운 구간은 좁은 곳을 한 장으로 덮어서 선명하고, 먼 구간은 덜 선명하지만 멀어서 작게 보입니다. 구간 경계는 균등 분할과 로그 분할을 섞어서 정합니다. 픽셀은 카메라 깊이로 자기 구간을 골라 그 장과 비교합니다. 구간을 감싸는 구의 중심을 섀도우맵 텍셀 단위로 맞춰서 카메라가 움직여도 그림자 가장자리가 반짝이지 않습니다. Shadow Distance보다 먼 곳은 그림자가 없고, 마지막 구간의 끝 10%에서 서서히 사라집니다. 섀도우 패스는 구간마다 한 번씩 그리는데, 구간의 빛 범위 밖 오브젝트는 건너뜁니다. Cascaded Shadows를 끄면 예전처럼 씬 전체에 한 장을 씁니다.
+
 그림자에는 조절할 값이 두 개 있습니다. Depth Bias는 비교하기 전에 내 깊이에서 빼는 작은 값입니다. 0이면 면이 자기 자신에게 가려져서 줄무늬(shadow acne)가 생기고, 너무 크면 그림자가 물체에서 떨어져 보입니다(peter-panning). Soft Shadows(PCF 3x3)는 주변 텍셀 9개를 비교해서 평균을 내는 방법으로, 그림자 경계의 계단을 부드럽게 만듭니다. 빛이 비스듬히 닿는 면은 Depth Bias만으로는 acne가 남아서, 비교하기 전에 위치를 면 노멀 쪽으로 조금 밀어서 비교합니다(normal offset). 비스듬할수록 많이 밀고 빛을 정면으로 받는 면은 거의 밀지 않아서, 그림자가 물체에서 떨어지지 않습니다. 빛 방향은 Yaw(수평 방향)와 Pitch(높이)로 바꿀 수 있습니다. Debug View > Shadow Map을 고르면 빛에서 본 깊이를 씬 뷰 가운데 정사각형에 보여 줍니다.
 
 노멀 + 깊이 프리패스는 메인 패스 전에 화면에 보이는 오브젝트의 뷰 공간 노멀과 깊이를 텍스처 두 장에 따로 그리는 단계입니다. SSAO와 디버그 화면(Depth, Normal)이 이 텍스처를 읽습니다. MSAA를 켜도 이 텍스처는 항상 1x라서 셰이더가 바로 읽을 수 있습니다. SSAO가 꺼져 있고 이 텍스처를 보여 주는 디버그 화면도 아니면 그리지 않습니다.
@@ -368,6 +370,8 @@ GPU 인스턴싱은 같은 메시를 쓰는 오브젝트들을 한 번에 그리
 SSAO(Screen Space Ambient Occlusion)는 구석이나 물체가 바닥에 닿는 곳처럼 주변이 막힌 곳을 어둡게 만드는 기술입니다. 픽셀마다 노멀 쪽 반구 안에 점 16개를 찍고, 각 점을 화면에 투영해서 그 자리에 보이는 표면이 점보다 카메라에 가까우면 "가려졌다"고 셉니다. 가려진 비율이 높을수록 AO가 어두워집니다. 점 16개만 쓰면 줄무늬가 생겨서 4x4 노이즈로 픽셀마다 반구를 돌리고, 그 얼룩은 4x4 평균 블러로 지웁니다. 결과는 ambient(간접광 대신 쓰는 고정 밝기)에만 곱하고 직접광에는 곱하지 않습니다. Radius는 반구 크기, Intensity는 진하기입니다. 화면에 보이는 깊이만 쓰기 때문에 화면 밖이나 다른 물체 뒤에 있는 물체의 영향은 들어가지 않습니다.
 
 MSAA(Multi-Sample Anti-Aliasing)는 픽셀 하나에 샘플을 4개씩 두고 그린 뒤, 마지막에 평균을 내서(resolve) 가장자리의 계단을 부드럽게 만드는 방법입니다. 켜면 4x 컬러 / 깊이 텍스처에 그리고, 스카이박스, 디버그 화면, 하이라이트까지 그린 다음 Scene 패널이 보여 주는 1x 텍스처로 resolve 합니다. 삼각형 가장자리에만 효과가 있고, 그림자 경계처럼 셰이더에서 정해지는 계단에는 효과가 없습니다.
+
+FXAA(Fast Approximate Anti-Aliasing)는 M13에서 넣었습니다. 다 그린 화면(톤 매핑 뒤, 0 ~ 1)만 보고 픽셀과 주변의 밝기 차이가 큰 곳을 가장자리로 찾습니다. 가장자리가 가로인지 세로인지 정하고, 가장자리를 따라 양쪽으로 걸어가서 끝을 찾은 뒤, 끝에 가까운 픽셀일수록 옆 픽셀과 많이 섞습니다. 화면 결과만 보기 때문에 그림자 경계나 하이라이트의 계단에도 효과가 있지만, 가는 무늬가 조금 흐려질 수 있습니다. 톤 매핑 결과를 중간 텍스처에 받고 FXAA가 표시용 텍스처에 씁니다. MSAA가 켜져 있으면 삼각형 가장자리는 이미 부드러워서 차이가 작고, MSAA를 끄고 비교하면 잘 보입니다. 디버그 화면에는 적용하지 않습니다.
 
 머티리얼은 오브젝트마다 Base Color, Metallic, Roughness, Normal Map 네 값을 가집니다. M9까지는 색 하나였는데 M10에서 머티리얼로 바꿨습니다. Inspector의 Material 구역에서 고치고, 다른 편집처럼 Undo / Redo가 됩니다(드래그 한 번 = Undo 한 번). 머티리얼은 씬 데이터라서 Command로 바꾸고, 렌더 설정은 화면을 보는 방법이라서 ini에 저장한다는 점이 다릅니다.
 
@@ -391,8 +395,8 @@ HDR(High Dynamic Range)은 씬을 8비트(0~1) 대신 float 텍스처에 그려�
 4. 카메라를 돌리거나 Far Plane을 줄이면서 culled 숫자가 바뀌는 것을 봅니다.
 5. Debug View를 Depth로 바꾸면 깊이 화면이 나옵니다.
 6. Light의 Yaw / Pitch를 움직이면 그림자가 돌고 길이가 바뀝니다. Depth Bias를 0으로 내리면 acne를 볼 수 있습니다.
-7. Debug View를 Shadow Map으로 바꾸면 빛에서 본 깊이가 나옵니다.
-8. MSAA 4x를 껐다 켜면서 가장자리 계단을 비교합니다.
+7. Debug View를 Shadow Map으로 바꾸면 빛에서 본 깊이가 나옵니다. CSM을 켜면 구간마다 한 장씩 3장이 나란히 보입니다. Shadows > Show Cascades를 켜면 구간이 빨강, 초록, 파랑으로 칠해지고, Shadow Distance로 그림자 거리를 바꿉니다. Test Grid처럼 넓은 씬에서 Cascaded Shadows를 껐다 켜면 가까운 그림자 선명도 차이가 잘 보입니다.
+8. MSAA 4x를 껐다 켜면서 가장자리 계단을 비교합니다. MSAA를 끄고 FXAA를 켜면 화면 결과만으로 다듬은 가장자리를 볼 수 있습니다.
 9. SSAO를 켜고 Debug View > SSAO에서 AO만 봅니다. Radius / Intensity로 범위와 진하기를 바꿉니다. Debug View > Normal은 뷰 공간 노멀을 색으로 보여 줍니다.
 10. Create > Material Test (5x5)를 누르면 구 25개가 생깁니다. 가로로 갈수록 Metallic, 안쪽으로 갈수록 Roughness가 커집니다. Light > PBR 체크로 Lambert와 비교합니다. Environment > IBL을 켜고 끄면 금속 구에 하늘이 비치는지 볼 수 있고, IBL Intensity로 간접광 세기를 바꿉니다.
 11. 오브젝트를 골라 Inspector > Material에서 Normal Map을 고르고, Light > Normal Mapping 체크로 켜고 끄며 비교합니다.
@@ -407,7 +411,8 @@ HDR(High Dynamic Range)은 씬을 8비트(0~1) 대신 float 텍스처에 그려�
 | `Frustum`, `IsAABBInFrustum` | Core | 평면 6개 뽑기, 상자 판정 |
 | `DX12Renderer` | Renderer (내부) | 패스 순서 정하기, 컬링, 통계 세기 |
 | `FrameContext` | Renderer (내부, 구조체) | 한 프레임 동안 단계끼리 넘기는 값 (행렬, 그릴 목록, 프레임 상수 주소) |
-| `ToneMapPass` | Renderer (내부) | HDR 씬 컬러 → 노출, ACES, 감마 → 표시용 텍스처 |
+| `ToneMapPass` | Renderer (내부) | HDR 씬 컬러 → 노출, ACES, 감마 → 표시용 텍스처 (FXAA를 켜면 FXAA 입력 텍스처) |
+| `FxaaPass` | Renderer (내부) | FXAA 입력 텍스처, 가장자리 찾아 섞기 → 표시용 텍스처 |
 | `DebugViewPass` | Renderer (내부) | 디버그 화면 (깊이, 섀도우맵, 노멀, SSAO) |
 | `RenderTexture` | Renderer (내부) | 씬 뷰 크기를 따라가는 텍스처 + RTV/DSV + SRV |
 | `NormalDepthPass` | Renderer (내부) | 프리패스 노멀 / 깊이 텍스처, 그리기 전후 상태 전환 |
@@ -420,7 +425,8 @@ HDR(High Dynamic Range)은 씬을 8비트(0~1) 대신 float 텍스처에 그려�
 | `SceneDrawing` | Renderer (내부) | 오브젝트 모으기, MeshId 묶기, 목록 그리기, 빛 행렬 계산 (메인 / 섀도우 패스가 같이 씀) |
 | `SkyboxPass` | Renderer (내부) | 하늘 PNG 6장 읽기(없으면 그라데이션), 밉맵, 큐브맵 업로드, 하늘 그리기 |
 | `IblPass` | Renderer (내부) | 컴퓨트 셰이더로 BRDF LUT, irradiance, prefiltered 큐브맵을 한 번 계산 |
-| `ShadowMapPass` | Renderer (내부) | 섀도우맵 텍스처, 그리기 전후 상태 전환 |
+| `ShadowMapPass` | Renderer (내부) | 섀도우맵 텍스처 배열(구간마다 한 장), 그리기 전후 상태 전환 |
+| `ShadowCascades` | Renderer (내부, 함수) | CSM 구간 나누기, 구간별 빛 행렬, 텍셀 스냅 (CPU 계산만) |
 | `ScenePipeline` | Renderer (내부) | 메시 PSO 10개 (Lit, 인스턴싱, 하이라이트 x 1x / 4x, 섀도우 깊이 2개, 프리패스 2개) |
 | `ShaderCompiler` | Renderer (내부) | HLSL 컴파일 (파이프라인과 패스가 같이 씀) |
 | `RenderSettingsPresenter` / `RenderSettingsView` | Editor/UI | 패널 |
