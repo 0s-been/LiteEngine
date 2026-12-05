@@ -237,6 +237,10 @@ classDiagram
     class SkyboxPass {
         +Draw(view, projection, msaa, gamma)
     }
+    class IblPass {
+        +PrecomputeIfNeeded(skySrv, skyFaceSize)
+        +GetIrradianceSrv() / GetPrefilteredSrv() / GetBrdfLutSrv()
+    }
     class ToneMapPass {
         +Draw(hdrSrv, exposure, toneMapping, gamma, passthrough)
     }
@@ -269,6 +273,8 @@ classDiagram
     DX12Renderer *-- ToneMapPass
     DX12Renderer ..> FrameContext : 프레임마다 만들어 단계에 넘김
     SkyboxPass --> DeferredReleaseQueue : 업로드 버퍼
+    DX12Renderer *-- IblPass
+    IblPass ..> SkyboxPass : 하늘 큐브맵 SRV를 받아 읽음 (DX12Renderer가 넘김)
     DX12Renderer *-- MeshBufferCache
     SceneViewTarget --> DeferredReleaseQueue : 리사이즈 시 이전 텍스처
     MeshBufferCache --> DeferredReleaseQueue : 업로드 버퍼
@@ -286,6 +292,8 @@ M9에서는 프리패스와 SSAO가 들어왔습니다. 프리패스(`NormalDept
 M10에서는 패스를 늘리지 않고 메인 셰이더와 데이터를 바꿨습니다. 노멀맵에서 고민한 건 "Scene이 텍스처를 알아도 되나"였습니다. Scene은 `NormalMap` enum(번호와 UI 이름)만 들고, 번호를 파일 이름으로 바꾸고 GPU 텍스처를 만드는 건 Renderer의 `TextureCache`가 합니다. 그래서 Scene과 Editor는 여전히 파일이나 그래픽스를 모르고, `SceneTests` / `CommandTests`도 그대로 Core와 Scene만으로 돌아갑니다. 노멀맵 종류를 늘리려면 enum, 이름 표, 파일 표 세 곳을 고쳐야 하는데, 표 크기를 `static_assert`로 검사해서 하나를 빼먹으면 빌드가 실패하게 했습니다.
 
 M11에서는 두 가지가 바뀌었습니다. 하나는 `RenderScene`을 단계 함수(`PrepareFrame`, `RenderShadowPass`, `RenderPrepass`, `RenderMainPass`, `RenderPostProcess`)로 나눈 것입니다. 처음에는 패스마다 공통 인터페이스(`IRenderPass` 같은)를 만들어 목록으로 돌리는 방법도 생각했습니다. 그런데 패스마다 받는 입력이 전부 달라서, 공통 함수로 만들려면 결국 "모든 값을 담은 컨텍스트"를 넘겨야 합니다. 그러면 인터페이스로 얻는 것이 없어서, 순서는 `RenderScene`에 그대로 두고 단계만 함수로 나눴습니다. 단계끼리 넘기는 값은 `FrameContext` 구조체에 담았습니다. 다른 하나는 `ToneMapPass`입니다. 화면 전체에 그리는 패스라서 M9에서 정한 규칙대로 자기 루트 시그니처와 PSO를 가집니다. `SceneViewTarget`은 HDR 텍스처(씬을 그리는 곳)와 표시용 텍스처(ImGui가 읽는 곳)를 둘 다 들고 있습니다. 둘 다 씬 뷰 크기를 따라가고 리사이즈 시점이 같아서 한 클래스에 두었습니다.
+
+M12에서는 `IblPass`가 생겼습니다. 처음으로 컴퓨트 셰이더를 쓰는 패스라서 그래픽스와 다른 루트 시그니처(컴퓨트용)와 PSO 3개를 가집니다. 결과 텍스처는 한 번 만들고 계속 읽어서 수명이 렌더러와 같습니다. 하늘을 그리는 `SkyboxPass` 안에 계산을 넣을 수도 있었지만, "하늘을 그리는 것"과 "하늘로 빛을 계산하는 것"은 바뀌는 이유가 달라서 나눴습니다. 두 클래스는 서로를 모르고, `DX12Renderer`의 `PrepareEnvironment` 단계가 하늘 큐브맵 SRV를 `IblPass`에 넘겨 줍니다. 메인 패스는 결과 SRV 세 개만 `ScenePassBindings`로 받습니다.
 
 이 그림에서 볼 점은 `DX12Renderer`가 직접 하는 일이 거의 없다는 것입니다. M1에서는 한 파일(462줄)에 다 있었는데, 바뀌는 이유별로 나눴습니다. 스왑체인은 창 크기 때문에, `SceneViewTarget`은 패널 크기 때문에, `ScenePipeline`은 셰이더 때문에 바뀝니다. `DX12Renderer`는 이것들을 프레임 순서대로 부르기만 합니다.
 
@@ -671,6 +679,10 @@ Editor는 의존성 표에서 Renderer의 `Camera`만 알 수 있어서, `StatsP
 | (M11) | 씬 컬러 = R8G8B8A8_UNORM, ImGui가 바로 읽음 | 씬 컬러 = R16G16B16A16_FLOAT, 톤 매핑 패스가 8비트 표시용 텍스처에 씀 | HDR: 1보다 밝은 값을 resolve까지 남겨야 톤 매핑을 할 수 있음 | - |
 | (M11) | 색을 sRGB 값 그대로 계산 | 셰이더 입구에서 선형으로, 톤 매핑 패스에서 sRGB로 | 감마 보정. 씬 데이터(Material)는 그대로 "보이는 색" | - |
 | (M11) | 프레임 상수의 마지막 칸이 padding | `gammaCorrection` | 빈 칸이 하나 남아 있어서 그 자리를 썼음 (칸을 새로 더하면 256바이트를 넘음) | - |
+| (M12) | 하늘 큐브맵을 코드로 만든 그라데이션, 처음 그릴 때(`Draw` 안) 업로드 | PNG 6장(없으면 그라데이션) + CPU 밉맵, `UploadIfNeeded`로 메인 패스 전에 업로드 | 하늘을 그림으로 바꿔 달라는 요청. IBL 계산이 메인 패스 전에 하늘을 읽어야 함 | - |
+| (M12) | 간접광 = ambient x 색 | IBL (irradiance + prefiltered x BRDF LUT) | 하늘 빛을 간접광으로. 끄면 예전 방식 | - |
+| (M12) | `FrameConstantData` 256바이트 | 272바이트 (IBL 값 4개) | 빈 칸이 없어서 늘림. 한 번 올릴 때 512바이트를 쓴다 (프레임마다 두 번이라 문제없다고 봄) | - |
+| (M12) | 메시 루트 파라미터 6개, 샘플러 2개 | 9개(t4 ~ t6 IBL), 샘플러 3개(s2 선형 CLAMP) | 디스크립터를 슬롯 하나씩 받아서 연속 테이블 대신 테이블 3개 | - |
 
 ## 6. 프로젝트 리뷰
 
@@ -719,7 +731,11 @@ M5에서 적은 Inspector 문제(드래그마다 값을 바로 고쳐서 Command
 - 고해상도(DPI 배율) 모니터 대응을 하지 않았습니다. 배율이 100%가 아닌 화면에서는 글자가 흐리게 보일 수 있는데, 아직 확인하지 못했습니다.
 - `Log`는 여러 스레드에서 동시에 부르면 안전하지 않습니다. 지금은 스레드가 하나뿐이라 문제는 없습니다.
 - Console 필터는 대소문자를 구분합니다.
-- 환경맵(IBL)이 없어서 PBR의 간접광이 "ambient x 색" 하나입니다. Metallic 1인 물체는 하이라이트 말고는 어둡게 보입니다.
+- IBL(M12)은 하늘만 반사합니다. 금속 구에 옆의 큐브나 바닥은 비치지 않습니다. 화면 공간 반사(SSR) 같은 방법이 필요하지만 범위 밖입니다.
+- BRDF LUT의 roughness 0.01 이하 줄(맨 위 몇 줄)이 주변보다 어둡게 나왔습니다. roughness가 0에 가까울 때의 계산 정밀도 문제로 추정하는데, 확인은 하지 않았습니다. Inspector의 roughness 최솟값이 0.05라서 실제로 읽히지 않습니다.
+- 하늘 큐브맵의 밉맵은 sRGB 값을 그대로 평균 냅니다. 선형으로 바꿔서 평균 내는 것이 맞아서 작은 밉이 조금 어둡게 나올 수 있습니다. 또 면 경계를 넘어 평균 내지 않아서, 아주 작은 밉에서는 큐브 모서리가 조금 다를 수 있습니다.
+- IBL은 시작할 때 한 번만 계산합니다. 하늘을 바꾸는 기능이 생기면 다시 계산하는 경로가 필요합니다.
+- `make_sky_painting.py`는 Python만으로 붓터치 35만 번을 칠해서 2분 정도 걸립니다. 그림을 바꿀 때만 돌려서 그대로 두었습니다.
 - 감마 보정(M11)은 정확한 sRGB 식 대신 2.2 제곱 근사를 씁니다. 아주 어두운 색에서 정확한 식과 조금 다릅니다.
 - 하늘을 끄면 보이는 배경색(지우기 색)을 선형 값으로 정해 두어서, 감마 보정을 끄면 배경이 거의 검게 보입니다. 비교용 모드라서 그대로 두었습니다.
 - ACES 톤 매핑은 빨강, 초록, 파랑을 따로 누르기 때문에 밝은 색은 채도와 색감이 조금 바뀝니다(주황이 노란 쪽으로). 색 선택기에서 고른 색과 화면 색이 완전히 같지는 않습니다.
@@ -738,7 +754,7 @@ M5에서 적은 Inspector 문제(드래그마다 값을 바로 고쳐서 Command
 ### 6.4 향후 개선 방향
 
 - 렌더러 내부 패스 분리: M7~M10에서 패스마다 클래스를 나눴고, M11에서 `RenderScene`을 단계 함수로 나눴습니다. "렌더 그래프"처럼 자동으로 순서를 정하는 구조까지는 이 규모에서 필요 없다고 생각합니다.
-- 환경맵(IBL): M11에서 감마 보정을 넣으면서 하늘 큐브맵도 선형 값으로 읽게 됐습니다. M12에서 이 큐브맵으로 간접광을 계산할 예정입니다.
+- 반사: M12에서 IBL로 하늘 반사는 생겼지만 오브젝트끼리는 비치지 않습니다. 화면 공간 반사(SSR)나 반사 프로브가 다음 단계가 될 수 있습니다.
 - 부모 / 자식 계층: 지금 Objects는 평면 목록입니다. 계층이 생기면 Transform이 부모 행렬을 알아야 하고, 삭제 Command가 자식까지 저장해야 합니다.
 - 저장 / 불러오기(직렬화): 씬을 파일로 남길 수 없어서 매번 예제 씬부터 시작합니다. `SceneObject`가 단순한 값 묶음이라 JSON 정도로 시작하면 될 것 같습니다.
 - 컴포넌트 시스템: 오브젝트 데이터가 Transform과 MeshRenderer 두 개뿐이라 지금은 필요 없습니다. 빛이나 카메라 같은 오브젝트 종류가 생기면 다시 생각해 볼 생각입니다.
