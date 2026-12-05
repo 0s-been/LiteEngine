@@ -98,6 +98,11 @@ namespace le::editor
         m_actions.CreateEmpty();
     }
 
+    void ObjectListPresenter::OnDuplicateSelected()
+    {
+        m_actions.DuplicateSelected();
+    }
+
     void ObjectListPresenter::OnDeleteSelected()
     {
         m_actions.DeleteSelected();
@@ -128,6 +133,11 @@ namespace le::editor
     const std::string& ObjectListPresenter::GetDeleteShortcutLabel() const
     {
         return m_shortcuts.GetLabel(ShortcutAction::DeleteSelected);
+    }
+
+    const std::string& ObjectListPresenter::GetDuplicateShortcutLabel() const
+    {
+        return m_shortcuts.GetLabel(ShortcutAction::DuplicateSelected);
     }
 
     void ObjectListPresenter::RebuildItems()

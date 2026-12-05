@@ -55,12 +55,14 @@ namespace le::editor
         void OnRename(core::ObjectId id, const std::string& newName);
         void OnCreatePrimitive(core::PrimitiveType type);
         void OnCreateEmpty();
+        void OnDuplicateSelected();
         void OnDeleteSelected();
         bool HasSelection() const;
 
         // F2가 눌렸으면 이름을 바꿀 오브젝트를 돌려준다 (정확히 1개 선택일 때만)
         bool GetRenameRequest(core::ObjectId& outId) const;
         const std::string& GetDeleteShortcutLabel() const;
+        const std::string& GetDuplicateShortcutLabel() const;
 
     private:
         void RebuildItems();

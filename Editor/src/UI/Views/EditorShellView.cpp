@@ -5,6 +5,8 @@
 #include "Core/Log.h"
 #include "Core/Primitives.h"
 
+#include <string>
+
 #include <imgui.h>
 #include <imgui_internal.h> // DockBuilder 함수가 여기에 있다
 
@@ -82,9 +84,27 @@ namespace le::editor
             ImGui::EndMenu();
         }
 
-        // Edit (TODO(M6): Undo / Redo / Duplicate)
+        // Edit
         if (ImGui::BeginMenu("Edit"))
         {
+            std::string undoText = m_presenter.GetUndoMenuText();
+            std::string redoText = m_presenter.GetRedoMenuText();
+            if (ImGui::MenuItem(undoText.c_str(), m_presenter.GetShortcutLabel(ShortcutAction::Undo).c_str(),
+                                false, m_presenter.CanUndo()))
+            {
+                m_presenter.OnUndoClicked();
+            }
+            if (ImGui::MenuItem(redoText.c_str(), m_presenter.GetShortcutLabel(ShortcutAction::Redo).c_str(),
+                                false, m_presenter.CanRedo()))
+            {
+                m_presenter.OnRedoClicked();
+            }
+            ImGui::Separator();
+            if (ImGui::MenuItem("Duplicate", m_presenter.GetShortcutLabel(ShortcutAction::DuplicateSelected).c_str(),
+                                false, m_presenter.CanDelete()))
+            {
+                m_presenter.OnDuplicateClicked();
+            }
             if (ImGui::MenuItem("Delete", m_presenter.GetDeleteShortcutLabel().c_str(), false, m_presenter.CanDelete()))
             {
                 m_presenter.OnDeleteClicked();

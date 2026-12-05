@@ -1,5 +1,6 @@
 #include "Editor/UI/Presenters/EditorShellPresenter.h"
 
+#include "Editor/Services/Commands/CommandHistory.h"
 #include "Editor/Services/ObjectActions.h"
 #include "Editor/Services/Selection.h"
 #include "Editor/Services/Shortcuts.h"
@@ -8,8 +9,10 @@
 
 namespace le::editor
 {
-    EditorShellPresenter::EditorShellPresenter(ObjectActions& actions, Selection& selection, const Shortcuts& shortcuts)
+    EditorShellPresenter::EditorShellPresenter(ObjectActions& actions, CommandHistory& history, Selection& selection,
+                                               const Shortcuts& shortcuts)
         : m_actions(actions)
+        , m_history(history)
         , m_selection(selection)
         , m_shortcuts(shortcuts)
         , m_exitRequested(false)
@@ -40,6 +43,54 @@ namespace le::editor
     const std::string& EditorShellPresenter::GetDeleteShortcutLabel() const
     {
         return m_shortcuts.GetLabel(ShortcutAction::DeleteSelected);
+    }
+
+    std::string EditorShellPresenter::GetUndoMenuText() const
+    {
+        if (!m_history.CanUndo())
+        {
+            return "Undo";
+        }
+        return std::string("Undo ") + m_history.GetUndoName();
+    }
+
+    std::string EditorShellPresenter::GetRedoMenuText() const
+    {
+        if (!m_history.CanRedo())
+        {
+            return "Redo";
+        }
+        return std::string("Redo ") + m_history.GetRedoName();
+    }
+
+    bool EditorShellPresenter::CanUndo() const
+    {
+        return m_history.CanUndo();
+    }
+
+    bool EditorShellPresenter::CanRedo() const
+    {
+        return m_history.CanRedo();
+    }
+
+    void EditorShellPresenter::OnUndoClicked()
+    {
+        m_history.Undo();
+    }
+
+    void EditorShellPresenter::OnRedoClicked()
+    {
+        m_history.Redo();
+    }
+
+    void EditorShellPresenter::OnDuplicateClicked()
+    {
+        m_actions.DuplicateSelected();
+    }
+
+    const std::string& EditorShellPresenter::GetShortcutLabel(ShortcutAction action) const
+    {
+        return m_shortcuts.GetLabel(action);
     }
 
     void EditorShellPresenter::OnDeleteClicked()

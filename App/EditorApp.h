@@ -29,6 +29,7 @@ namespace le::editor
 {
     class ConsolePresenter;
     class EditorShellPresenter;
+    class CommandHistory;
     class EditorCamera;
     class EditorShellView;
     class InspectorPresenter;
@@ -81,6 +82,7 @@ namespace le::app
         std::unique_ptr<ImGuiLayer> m_imgui;
 
         std::unique_ptr<editor::Selection> m_selection;
+        std::unique_ptr<editor::CommandHistory> m_history;
         std::unique_ptr<editor::ObjectActions> m_objectActions;
         std::unique_ptr<editor::EditorCamera> m_editorCamera;
         std::unique_ptr<editor::Shortcuts> m_shortcuts;

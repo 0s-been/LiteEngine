@@ -154,7 +154,10 @@ namespace le::editor
             ImGui::EndMenu();
         }
 
-        // TODO(M6): Duplicate
+        if (ImGui::MenuItem("Duplicate", m_presenter.GetDuplicateShortcutLabel().c_str(), false, m_presenter.HasSelection()))
+        {
+            m_presenter.OnDuplicateSelected();
+        }
         if (ImGui::MenuItem("Delete", m_presenter.GetDeleteShortcutLabel().c_str(), false, m_presenter.HasSelection()))
         {
             m_presenter.OnDeleteSelected();

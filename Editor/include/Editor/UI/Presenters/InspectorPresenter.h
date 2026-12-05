@@ -39,7 +39,10 @@ namespace le::editor
     // [설계] 회전은 쿼터니언으로 저장되어 있어서, 매 프레임 오일러 각으로 바꾸면 값이 튈 수 있다
     //        (예: 사용자가 입력한 (180, 0, 0)이 (0, 180, 180)으로 바뀌어 보임). 그래서 사용자가 입력한 오일러 각을
     //        기억해 두고, 쿼터니언이 다른 곳에서 바뀌었을 때만 다시 계산한다.
-    // TODO(M6): 편집을 SetTransformCommand 등으로 바꾸고 드래그 한 번이 Undo 한 번이 되게 한다 (OnEditBegin / Commit)
+    // [설계] 드래그 한 번 = Undo 한 번: 드래그하는 동안(OnXxxChanged)은 값을 바로 바꿔서 화면에 보여 주고,
+    //        View가 편집이 끝났다고 알려 주면(OnEditEnd) "편집 전 값 → 지금 값"으로 Command를 하나만 기록한다.
+    //        편집 전 값은 편집하지 않는 프레임마다 GetState에서 저장해 둔 것을 쓴다.
+    //        (위젯이 활성화된 프레임에 이미 값이 바뀌어 있을 수 있어서, 활성화 순간에 저장하면 늦을 수 있다)
     class InspectorPresenter
     {
     public:
@@ -54,6 +57,11 @@ namespace le::editor
         // View에서 들어오는 사용자 조작
         void OnNameCommitted(const std::string& name);
         void OnActiveChanged(bool active);
+
+        // 위젯(드래그, 색)을 잡았다 / 놓았다
+        void OnEditBegin();
+        void OnEditEnd();
+        // 아래 네 개는 편집 중 미리 보기: Undo 기록 없이 바로 반영한다
         void OnPositionChanged(const core::Vec3& position);
         void OnRotationChanged(const core::Vec3& degrees);
         void OnScaleChanged(const core::Vec3& scale);
@@ -70,6 +78,12 @@ namespace le::editor
         ObjectActions& m_actions;
 
         InspectorState m_state;
+
+        // 편집 전 값 (편집 중이 아닐 때 매 프레임 갱신)
+        bool m_editing;
+        core::ObjectId m_stableId;
+        scene::Transform m_stableTransform;
+        scene::Color m_stableColor;
 
         // 회전 표시용 캐시: 이 오브젝트의 이 쿼터니언은 이 오일러 각으로 보여 준다
         core::ObjectId m_rotationCacheId;

@@ -1,5 +1,6 @@
 #include "Editor/Services/Shortcuts.h"
 
+#include "Editor/Services/Commands/CommandHistory.h"
 #include "Editor/Services/EditorCamera.h"
 #include "Editor/Services/ObjectActions.h"
 #include "Editor/Services/Selection.h"
@@ -11,11 +12,12 @@
 namespace le::editor
 {
     Shortcuts::Shortcuts(scene::Scene& scene, const scene::MeshLibrary& meshes, Selection& selection,
-                         ObjectActions& actions, EditorCamera& camera)
+                         ObjectActions& actions, CommandHistory& history, EditorCamera& camera)
         : m_scene(scene)
         , m_meshes(meshes)
         , m_selection(selection)
         , m_actions(actions)
+        , m_history(history)
         , m_camera(camera)
     {
         for (int i = 0; i < static_cast<int>(ShortcutAction::Count); ++i)
@@ -28,6 +30,9 @@ namespace le::editor
         AddBinding(ShortcutAction::NewScene, platform::KeyCode::N, true, false, "N");
         AddBinding(ShortcutAction::FocusSelected, platform::KeyCode::F, false, false, "F");
         AddBinding(ShortcutAction::RenameSelected, platform::KeyCode::F2, false, false, "F2");
+        AddBinding(ShortcutAction::Undo, platform::KeyCode::Z, true, false, "Z");
+        AddBinding(ShortcutAction::Redo, platform::KeyCode::Y, true, false, "Y");
+        AddBinding(ShortcutAction::DuplicateSelected, platform::KeyCode::D, true, false, "D");
     }
 
     void Shortcuts::Update(const platform::Input& input, bool keyboardBlocked)
@@ -120,6 +125,15 @@ namespace le::editor
             break;
         case ShortcutAction::RenameSelected:
             // Objects 패널이 WasTriggered로 가져간다
+            break;
+        case ShortcutAction::Undo:
+            m_history.Undo();
+            break;
+        case ShortcutAction::Redo:
+            m_history.Redo();
+            break;
+        case ShortcutAction::DuplicateSelected:
+            m_actions.DuplicateSelected();
             break;
         case ShortcutAction::Count:
             break;

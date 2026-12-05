@@ -26,6 +26,20 @@ namespace le::editor
         return "Inspector";
     }
 
+    void InspectorView::ReportEditState()
+    {
+        // 방금 그린 위젯을 기준으로 판단한다
+        if (ImGui::IsItemActivated())
+        {
+            m_presenter.OnEditBegin();
+        }
+        // AfterEdit가 아닌 Deactivated를 쓴다: 잡았다가 값을 안 바꾸고 놓아도 편집 상태를 끝내야 한다
+        if (ImGui::IsItemDeactivated())
+        {
+            m_presenter.OnEditEnd();
+        }
+    }
+
     void InspectorView::Draw(bool* open)
     {
         if (!ImGui::Begin(GetName(), open))
@@ -74,20 +88,27 @@ namespace le::editor
         // 3. Transform
         ImGui::SeparatorText("Transform");
 
+        // 위젯마다: 잡으면 OnEditBegin, 값이 바뀌면 미리 보기, 놓으면 OnEditEnd (드래그 한 번 = Undo 한 번)
         float position[3] = { state.position.x, state.position.y, state.position.z };
-        if (ImGui::DragFloat3("Position", position, kPositionDragSpeed))
+        bool positionChanged = ImGui::DragFloat3("Position", position, kPositionDragSpeed);
+        ReportEditState();
+        if (positionChanged)
         {
             m_presenter.OnPositionChanged(core::Vec3(position[0], position[1], position[2]));
         }
 
         float rotation[3] = { state.rotationDegrees.x, state.rotationDegrees.y, state.rotationDegrees.z };
-        if (ImGui::DragFloat3("Rotation", rotation, kRotationDragSpeed, 0.0f, 0.0f, "%.1f°"))
+        bool rotationChanged = ImGui::DragFloat3("Rotation", rotation, kRotationDragSpeed, 0.0f, 0.0f, "%.1f°");
+        ReportEditState();
+        if (rotationChanged)
         {
             m_presenter.OnRotationChanged(core::Vec3(rotation[0], rotation[1], rotation[2]));
         }
 
         float scale[3] = { state.scale.x, state.scale.y, state.scale.z };
-        if (ImGui::DragFloat3("Scale", scale, kScaleDragSpeed))
+        bool scaleChanged = ImGui::DragFloat3("Scale", scale, kScaleDragSpeed);
+        ReportEditState();
+        if (scaleChanged)
         {
             m_presenter.OnScaleChanged(core::Vec3(scale[0], scale[1], scale[2]));
         }
@@ -98,8 +119,12 @@ namespace le::editor
             ImGui::SeparatorText("Mesh Renderer");
             ImGui::Text("Mesh: %s", state.meshName.c_str());
 
+            // [주의] 색 고르기 팝업(picker)은 따로 뜨는 창이라 "잡았다 / 놓았다"를 알 수 없어서 끈다.
+            //        켜 두면 팝업에서 색을 움직일 때마다 Undo가 하나씩 쌓인다. 숫자 칸 드래그로 고친다
             float color[3] = { state.color.r, state.color.g, state.color.b };
-            if (ImGui::ColorEdit3("Color", color))
+            bool colorChanged = ImGui::ColorEdit3("Color", color, ImGuiColorEditFlags_NoPicker);
+            ReportEditState();
+            if (colorChanged)
             {
                 scene::Color newColor = state.color;
                 newColor.r = color[0];

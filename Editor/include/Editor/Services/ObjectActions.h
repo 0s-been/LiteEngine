@@ -2,6 +2,8 @@
 
 #include "Core/ObjectId.h"
 #include "Core/Primitives.h"
+#include "Scene/SceneObject.h"
+#include "Scene/Transform.h"
 
 #include <string>
 
@@ -13,33 +15,45 @@ namespace le::scene
 
 namespace le::editor
 {
+    class CommandHistory;
     class Selection;
 
-    // 오브젝트를 만들고 / 지우고 / 이름을 바꾸는 에디터 동작 모음.
-    // [설계] 메인 메뉴(Create, Edit)와 Objects 패널 우클릭 메뉴가 같은 동작을 한다.
-    //        두 Presenter가 각자 Scene을 고치면 코드가 두 벌이 되니까 여기 한 곳에 모았다.
-    // TODO(M6): 각 함수 안을 Command 실행(CommandHistory)으로 바꾼다. 부르는 쪽은 바뀌지 않는다.
+    // 씬을 바꾸는 에디터 동작 모음. 모든 동작을 Command로 만들어 CommandHistory로 실행한다.
+    // [설계] 메인 메뉴, Objects 우클릭 메뉴, 단축키, Inspector가 모두 이 클래스를 거친다.
+    //        그래서 "씬을 바꾸는 조작은 Command로" 규칙을 지키는 곳이 여기 한 곳뿐이다.
+    //        (M3에서는 Scene을 직접 고쳤고, M6에서 안쪽만 Command로 바꿨다. 부르는 쪽은 그대로다)
     class ObjectActions
     {
     public:
-        ObjectActions(scene::Scene& scene, const scene::MeshLibrary& meshes, Selection& selection);
+        ObjectActions(scene::Scene& scene, const scene::MeshLibrary& meshes, Selection& selection,
+                      CommandHistory& history);
 
         ObjectActions(const ObjectActions&) = delete;
         ObjectActions& operator=(const ObjectActions&) = delete;
 
         // 원점에 만들고 새 오브젝트를 선택한다
-        core::ObjectId CreatePrimitive(core::PrimitiveType type);
-        core::ObjectId CreateEmpty();
-
+        void CreatePrimitive(core::PrimitiveType type);
+        void CreateEmpty();
+        // 선택된 오브젝트를 복제하고 복제본을 선택한다. 이름 뒤에 " (1)"이 붙는다
+        void DuplicateSelected();
         void DeleteSelected();
-        // 빈 이름은 받지 않는다. 바꿨으면 true
-        bool Rename(core::ObjectId id, const std::string& newName);
-        // 모든 오브젝트를 지운다 (File > New Scene)
+
+        // 빈 이름은 받지 않는다
+        void Rename(core::ObjectId id, const std::string& newName);
+        void SetActive(core::ObjectId id, bool active);
+        // Inspector 편집이 끝났을 때 한 번 부른다 (드래그 한 번 = Undo 한 번). 값이 같으면 기록하지 않는다
+        void CommitTransform(core::ObjectId id, const scene::Transform& before, const scene::Transform& after);
+        void CommitColor(core::ObjectId id, const scene::Color& before, const scene::Color& after);
+
+        // 모든 오브젝트를 지운다. 되돌릴 수 없어서 Undo 이력도 비운다 (File > New Scene)
         void NewScene();
 
     private:
+        void CreateAndSelect(const scene::SceneObject& object, const char* commandName);
+
         scene::Scene& m_scene;
         const scene::MeshLibrary& m_meshes;
         Selection& m_selection;
+        CommandHistory& m_history;
     };
 }

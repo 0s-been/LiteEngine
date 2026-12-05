@@ -18,6 +18,7 @@ namespace le::scene
 
 namespace le::editor
 {
+    class CommandHistory;
     class EditorCamera;
     class ObjectActions;
     class Selection;
@@ -29,7 +30,9 @@ namespace le::editor
         NewScene,         // Ctrl+N
         FocusSelected,    // F
         RenameSelected,   // F2 (Objects 패널이 처리한다)
-        // TODO(M6): Undo(Ctrl+Z), Redo(Ctrl+Y), Duplicate(Ctrl+D)
+        Undo,             // Ctrl+Z
+        Redo,             // Ctrl+Y
+        DuplicateSelected,// Ctrl+D
 
         Count // 배열 크기용
     };
@@ -44,7 +47,7 @@ namespace le::editor
     {
     public:
         Shortcuts(scene::Scene& scene, const scene::MeshLibrary& meshes, Selection& selection, ObjectActions& actions,
-                  EditorCamera& camera);
+                  CommandHistory& history, EditorCamera& camera);
 
         Shortcuts(const Shortcuts&) = delete;
         Shortcuts& operator=(const Shortcuts&) = delete;
@@ -76,6 +79,7 @@ namespace le::editor
         const scene::MeshLibrary& m_meshes;
         Selection& m_selection;
         ObjectActions& m_actions;
+        CommandHistory& m_history;
         EditorCamera& m_camera;
 
         std::vector<Binding> m_bindings;

@@ -19,6 +19,9 @@ namespace le::editor
         void Draw(bool* open) override;
 
     private:
+        // 방금 그린 위젯을 잡았는지 / 놓았는지 Presenter에 알린다
+        void ReportEditState();
+
         InspectorPresenter& m_presenter;
 
         // 이름 입력 칸의 글자. 입력 중에는 Presenter 값으로 덮어쓰지 않으려고 따로 들고 있다

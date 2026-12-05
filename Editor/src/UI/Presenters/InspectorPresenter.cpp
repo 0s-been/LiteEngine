@@ -32,6 +32,10 @@ namespace le::editor
         , m_meshes(meshes)
         , m_selection(selection)
         , m_actions(actions)
+        , m_editing(false)
+        , m_stableId()
+        , m_stableTransform()
+        , m_stableColor()
         , m_rotationCacheId()
         , m_rotationCacheQuat()
         , m_rotationCacheDegrees()
@@ -52,6 +56,15 @@ namespace le::editor
         }
 
         core::ObjectId id = m_selection.GetSelected()[0];
+
+        // 편집 중이 아니면 지금 값을 "편집 전 값"으로 저장해 둔다
+        if (!m_editing)
+        {
+            m_stableId = id;
+            m_stableTransform = object->transform;
+            m_stableColor = object->meshRenderer.color;
+        }
+
         m_state.hasObject = true;
         m_state.id = id;
         m_state.name = object->name;
@@ -93,13 +106,39 @@ namespace le::editor
 
     void InspectorPresenter::OnActiveChanged(bool active)
     {
-        scene::SceneObject* object = FindEditedObject();
+        if (FindEditedObject() == nullptr)
+        {
+            return;
+        }
+        m_actions.SetActive(m_selection.GetSelected()[0], active);
+    }
+
+    void InspectorPresenter::OnEditBegin()
+    {
+        m_editing = true;
+    }
+
+    void InspectorPresenter::OnEditEnd()
+    {
+        if (!m_editing)
+        {
+            return;
+        }
+        m_editing = false;
+
+        // 편집하던 오브젝트가 그 사이 지워졌으면 기록할 것이 없다
+        const scene::SceneObject* object = m_scene.FindObject(m_stableId);
         if (object == nullptr)
         {
             return;
         }
-        // TODO(M6): Command
-        object->active = active;
+
+        // 바뀐 것만 Command로 기록한다 (값이 같으면 ObjectActions가 기록하지 않는다)
+        m_actions.CommitTransform(m_stableId, m_stableTransform, object->transform);
+        if (object->hasMeshRenderer)
+        {
+            m_actions.CommitColor(m_stableId, m_stableColor, object->meshRenderer.color);
+        }
     }
 
     void InspectorPresenter::OnPositionChanged(const core::Vec3& position)
@@ -109,7 +148,6 @@ namespace le::editor
         {
             return;
         }
-        // TODO(M6): SetTransformCommand
         object->transform.SetPosition(position);
     }
 
@@ -123,7 +161,6 @@ namespace le::editor
 
         // 사용자가 입력한 오일러 각을 그대로 기억해서 다음 프레임에도 같은 숫자가 보이게 한다
         core::Quat rotation = core::Quat::FromEulerDegrees(degrees);
-        // TODO(M6): SetTransformCommand
         object->transform.SetRotation(rotation);
         UpdateRotationCache(m_selection.GetSelected()[0], rotation);
         m_rotationCacheDegrees = degrees;
@@ -138,7 +175,6 @@ namespace le::editor
         }
 
         core::Vec3 safeScale(ClampScale(scale.x), ClampScale(scale.y), ClampScale(scale.z));
-        // TODO(M6): SetTransformCommand
         object->transform.SetScale(safeScale);
     }
 
@@ -149,7 +185,6 @@ namespace le::editor
         {
             return;
         }
-        // TODO(M6): SetColorCommand
         object->meshRenderer.color = color;
     }
 

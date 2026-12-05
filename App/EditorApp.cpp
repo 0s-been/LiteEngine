@@ -4,6 +4,7 @@
 
 #include "Core/EventBus.h"
 #include "Core/Log.h"
+#include "Editor/Services/Commands/CommandHistory.h"
 #include "Editor/Services/EditorCamera.h"
 #include "Editor/Services/ObjectActions.h"
 #include "Editor/Services/Selection.h"
@@ -100,9 +101,11 @@ namespace le::app
 
         // 6. Editor 서비스
         m_selection = std::make_unique<editor::Selection>(*m_events);
-        m_objectActions = std::make_unique<editor::ObjectActions>(*m_scene, *m_meshLibrary, *m_selection);
+        m_history = std::make_unique<editor::CommandHistory>();
+        m_objectActions = std::make_unique<editor::ObjectActions>(*m_scene, *m_meshLibrary, *m_selection, *m_history);
         m_editorCamera = std::make_unique<editor::EditorCamera>();
-        m_shortcuts = std::make_unique<editor::Shortcuts>(*m_scene, *m_meshLibrary, *m_selection, *m_objectActions, *m_editorCamera);
+        m_shortcuts = std::make_unique<editor::Shortcuts>(*m_scene, *m_meshLibrary, *m_selection, *m_objectActions,
+                                                          *m_history, *m_editorCamera);
 
         // 7. Editor UI: Presenter를 만들고 View에 넘겨 패널로 등록한다
         //    [설계] 패널을 추가할 때는 여기에 Presenter 생성 한 줄 + AddPanel 한 줄만 늘어난다
@@ -112,7 +115,8 @@ namespace le::app
                                                                               *m_objectActions, *m_shortcuts, *m_events);
         m_inspectorPresenter = std::make_unique<editor::InspectorPresenter>(*m_scene, *m_meshLibrary,
                                                                             *m_selection, *m_objectActions);
-        m_shellPresenter = std::make_unique<editor::EditorShellPresenter>(*m_objectActions, *m_selection, *m_shortcuts);
+        m_shellPresenter = std::make_unique<editor::EditorShellPresenter>(*m_objectActions, *m_history, *m_selection,
+                                                                          *m_shortcuts);
         m_shellView = std::make_unique<editor::EditorShellView>(*m_shellPresenter);
         m_shellView->AddPanel(std::make_unique<editor::ObjectListView>(*m_objectListPresenter));
         m_shellView->AddPanel(std::make_unique<editor::SceneView>(*m_scenePresenter));
@@ -213,6 +217,7 @@ namespace le::app
         m_shortcuts.reset();
         m_editorCamera.reset();
         m_objectActions.reset();
+        m_history.reset();
         m_selection.reset();
 
         // 4. Renderer
@@ -243,23 +248,29 @@ namespace le::app
 
     void EditorApp::CreateDefaultScene()
     {
-        // 메뉴로 만드는 것과 같은 길(ObjectActions)로 만들고 위치와 색만 바꾼다
-        core::ObjectId plane = m_objectActions->CreatePrimitive(core::PrimitiveType::Plane);
-        core::ObjectId cube = m_objectActions->CreatePrimitive(core::PrimitiveType::Cube);
-        core::ObjectId sphere = m_objectActions->CreatePrimitive(core::PrimitiveType::Sphere);
+        // 사용자 조작이 아니라서 Command(Undo 기록)를 거치지 않고 Scene에 바로 만든다
+        // (시작하자마자 Ctrl+Z로 예제 오브젝트가 사라지면 이상하다)
+        scene::SceneObject plane;
+        plane.name = "Plane";
+        plane.hasMeshRenderer = true;
+        plane.meshRenderer.mesh = m_meshLibrary->GetPrimitiveMesh(core::PrimitiveType::Plane);
+        plane.meshRenderer.color = scene::Color{ 0.60f, 0.60f, 0.60f, 1.0f };
+        m_scene->CreateObject(plane);
 
-        scene::SceneObject* planeObject = m_scene->FindObject(plane);
-        planeObject->meshRenderer.color = scene::Color{ 0.60f, 0.60f, 0.60f, 1.0f };
+        scene::SceneObject cube;
+        cube.name = "Cube";
+        cube.hasMeshRenderer = true;
+        cube.meshRenderer.mesh = m_meshLibrary->GetPrimitiveMesh(core::PrimitiveType::Cube);
+        cube.meshRenderer.color = scene::Color{ 0.90f, 0.55f, 0.20f, 1.0f };
+        cube.transform.SetPosition(core::Vec3(-1.5f, 0.5f, 0.0f));
+        m_scene->CreateObject(cube);
 
-        scene::SceneObject* cubeObject = m_scene->FindObject(cube);
-        cubeObject->transform.SetPosition(core::Vec3(-1.5f, 0.5f, 0.0f));
-        cubeObject->meshRenderer.color = scene::Color{ 0.90f, 0.55f, 0.20f, 1.0f };
-
-        scene::SceneObject* sphereObject = m_scene->FindObject(sphere);
-        sphereObject->transform.SetPosition(core::Vec3(1.5f, 0.5f, 0.0f));
-        sphereObject->meshRenderer.color = scene::Color{ 0.30f, 0.60f, 0.90f, 1.0f };
-
-        // 만들면서 선택된 것을 풀어 둔다
-        m_selection->Clear();
+        scene::SceneObject sphere;
+        sphere.name = "Sphere";
+        sphere.hasMeshRenderer = true;
+        sphere.meshRenderer.mesh = m_meshLibrary->GetPrimitiveMesh(core::PrimitiveType::Sphere);
+        sphere.meshRenderer.color = scene::Color{ 0.30f, 0.60f, 0.90f, 1.0f };
+        sphere.transform.SetPosition(core::Vec3(1.5f, 0.5f, 0.0f));
+        m_scene->CreateObject(sphere);
     }
 }
