@@ -3,8 +3,10 @@
 add_library(Platform STATIC
     include/Platform/Input.h
     include/Platform/KeyCode.h
+    include/Platform/Timer.h
     include/Platform/Window.h
     src/Input.cpp
+    src/Timer.cpp
     src/Window.cpp
 )
 target_include_directories(Platform
