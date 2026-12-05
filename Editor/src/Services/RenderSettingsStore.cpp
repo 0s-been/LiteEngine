@@ -74,6 +74,23 @@ namespace le::editor
             {
                 outSettings.skybox = ParseBool(value, outSettings.skybox);
             }
+            else if (key == "shadows")
+            {
+                outSettings.shadows = ParseBool(value, outSettings.shadows);
+            }
+            else if (key == "softShadows")
+            {
+                outSettings.softShadows = ParseBool(value, outSettings.softShadows);
+            }
+            else if (key == "shadowBias")
+            {
+                // 0도 올바른 값이라(acne 확인용) 음수만 무시한다. 숫자가 아니면 atof가 0을 돌려준다
+                float bias = static_cast<float>(std::atof(value.c_str()));
+                if (bias >= 0.0f)
+                {
+                    outSettings.shadowBias = bias;
+                }
+            }
             else if (key == "cameraFarPlane")
             {
                 // 숫자가 아니면 atof가 0을 돌려준다. 0 이하는 무시하고 범위는 EditorCamera가 자른다
@@ -100,6 +117,9 @@ namespace le::editor
         file << "frustumCulling=" << (settings.frustumCulling ? 1 : 0) << "\n";
         file << "instancing=" << (settings.instancing ? 1 : 0) << "\n";
         file << "skybox=" << (settings.skybox ? 1 : 0) << "\n";
+        file << "shadows=" << (settings.shadows ? 1 : 0) << "\n";
+        file << "softShadows=" << (settings.softShadows ? 1 : 0) << "\n";
+        file << "shadowBias=" << settings.shadowBias << "\n";
         file << "cameraFarPlane=" << cameraFarPlane << "\n";
     }
 }

@@ -7,6 +7,9 @@
 
 namespace le::editor
 {
+    // 그림자 bias 슬라이더의 최댓값. 이보다 크면 그림자가 물체에서 떨어져 보이는 게 너무 커서 의미가 없다
+    const float kMaxShadowBias = 0.01f;
+
     // 화면에 보여 줄 DebugView 이름. 순서는 DebugView enum과 같다
     static const char* kDebugViewNames[] = { "Final", "Depth" };
     static_assert(sizeof(kDebugViewNames) / sizeof(kDebugViewNames[0]) == static_cast<size_t>(renderer::DebugView::Count),
@@ -103,6 +106,42 @@ namespace le::editor
     {
         m_settings.skybox = enabled;
         SaveSettings();
+    }
+
+    void RenderSettingsPresenter::OnShadowsChanged(bool enabled)
+    {
+        m_settings.shadows = enabled;
+        SaveSettings();
+    }
+
+    void RenderSettingsPresenter::OnSoftShadowsChanged(bool enabled)
+    {
+        m_settings.softShadows = enabled;
+        SaveSettings();
+    }
+
+    void RenderSettingsPresenter::OnShadowBiasChanged(float bias)
+    {
+        // 슬라이더에 Ctrl+클릭으로 직접 쓴 값도 범위 안으로 자른다
+        if (bias < 0.0f)
+        {
+            bias = 0.0f;
+        }
+        if (bias > kMaxShadowBias)
+        {
+            bias = kMaxShadowBias;
+        }
+        m_settings.shadowBias = bias;
+    }
+
+    void RenderSettingsPresenter::OnShadowBiasEditFinished()
+    {
+        SaveSettings();
+    }
+
+    float RenderSettingsPresenter::GetMaxShadowBias() const
+    {
+        return kMaxShadowBias;
     }
 
     void RenderSettingsPresenter::OnResetClicked()

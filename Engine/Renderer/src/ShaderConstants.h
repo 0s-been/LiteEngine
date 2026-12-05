@@ -11,9 +11,14 @@ namespace le::renderer
     // b0: 프레임마다 한 번
     struct FrameConstantData
     {
-        core::Mat4 viewProjection;
+        core::Mat4 viewProjection;      // 섀도우 패스에서는 빛의 view * projection
+        core::Mat4 lightViewProjection; // 월드 → 섀도우맵 공간 (메인 패스의 그림자 비교용)
         core::Vec3 lightDirection;
         float ambient;
+        float shadowEnabled;            // 1이면 그림자 비교, 0이면 안 함 (bool 대신 float로 16바이트 맞추기 쉽게)
+        float softShadows;              // 1이면 PCF 3x3, 0이면 한 번만 비교
+        float shadowBias;               // 비교 전에 깊이에서 빼는 값 (shadow acne 방지)
+        float shadowTexelSize;          // 1 / 섀도우맵 크기 (PCF에서 옆 텍셀로 옮길 때)
     };
 
     // b1: 오브젝트마다 한 번
@@ -25,6 +30,6 @@ namespace le::renderer
         float color[4];
     };
 
-    static_assert(sizeof(FrameConstantData) == 80, "Mesh.hlsl의 FrameConstants 크기와 달라졌습니다");
+    static_assert(sizeof(FrameConstantData) == 160, "Mesh.hlsl의 FrameConstants 크기와 달라졌습니다");
     static_assert(sizeof(ObjectConstantData) == 144, "Mesh.hlsl의 ObjectConstants 크기와 달라졌습니다");
 }

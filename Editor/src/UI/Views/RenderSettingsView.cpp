@@ -63,7 +63,32 @@ namespace le::editor
             m_presenter.OnSkyboxChanged(skybox);
         }
 
-        // 4. 최적화 기술
+        // 4. 그림자
+        ImGui::SeparatorText("Shadows");
+        bool shadows = settings.shadows;
+        if (ImGui::Checkbox("Shadows", &shadows))
+        {
+            m_presenter.OnShadowsChanged(shadows);
+        }
+        // 그림자를 끄면 아래 항목은 의미가 없어서 흐리게 막는다
+        ImGui::BeginDisabled(!settings.shadows);
+        bool softShadows = settings.softShadows;
+        if (ImGui::Checkbox("Soft Shadows (PCF 3x3)", &softShadows))
+        {
+            m_presenter.OnSoftShadowsChanged(softShadows);
+        }
+        float shadowBias = settings.shadowBias;
+        if (ImGui::SliderFloat("Depth Bias", &shadowBias, 0.0f, m_presenter.GetMaxShadowBias(), "%.4f"))
+        {
+            m_presenter.OnShadowBiasChanged(shadowBias);
+        }
+        if (ImGui::IsItemDeactivatedAfterEdit())
+        {
+            m_presenter.OnShadowBiasEditFinished();
+        }
+        ImGui::EndDisabled();
+
+        // 5. 최적화 기술
         ImGui::SeparatorText("Optimization");
         bool frustumCulling = settings.frustumCulling;
         if (ImGui::Checkbox("Frustum Culling", &frustumCulling))
@@ -76,11 +101,12 @@ namespace le::editor
             m_presenter.OnInstancingChanged(instancing);
         }
 
-        // 5. 통계 (지난 프레임 값)
+        // 6. 통계 (지난 프레임 값)
         ImGui::SeparatorText("Stats");
         const renderer::RenderStats& stats = m_presenter.GetStats();
         ImGui::Text("Objects     %u (drawn %u / culled %u)", stats.totalObjects, stats.drawnObjects, stats.culledObjects);
         ImGui::Text("Draw calls  %u (instanced batches %u)", stats.drawCalls, stats.instanceBatches);
+        ImGui::Text("Shadow pass %u draw calls", stats.shadowDrawCalls);
 
         ImGui::Separator();
         if (ImGui::Button("Reset to Default"))

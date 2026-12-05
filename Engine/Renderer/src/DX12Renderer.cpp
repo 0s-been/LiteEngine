@@ -10,6 +10,7 @@
 #include "SceneDrawing.h"
 #include "ScenePipeline.h"
 #include "SceneViewTarget.h"
+#include "ShadowMapPass.h"
 #include "SkyboxPass.h"
 #include "ShaderConstants.h"
 #include "SwapChain.h"
@@ -116,6 +117,11 @@ namespace le::renderer
         {
             return false;
         }
+        m_shadowMapPass = std::make_unique<ShadowMapPass>(*m_device, *m_dsvAllocator, *m_srvAllocator);
+        if (!m_shadowMapPass->Init())
+        {
+            return false;
+        }
         m_skyboxPass = std::make_unique<SkyboxPass>(*m_device, *m_srvAllocator, *m_deferredRelease);
         if (!m_skyboxPass->Init(shaderDirectory))
         {
@@ -155,6 +161,11 @@ namespace le::renderer
             m_skyboxPass->Shutdown();
         }
         m_skyboxPass.reset();
+        if (m_shadowMapPass != nullptr)
+        {
+            m_shadowMapPass->Shutdown();
+        }
+        m_shadowMapPass.reset();
         if (m_depthViewPass != nullptr)
         {
             m_depthViewPass->Shutdown();
@@ -219,28 +230,16 @@ namespace le::renderer
 
         ID3D12GraphicsCommandList* commandList = m_commands->GetList();
 
-        // 1. 프레임 상수: 투영 행렬은 씬 뷰 텍스처의 종횡비로 만든다 (패널 크기가 바뀌어도 찌그러지지 않게)
+        // 1. 카메라 행렬: 투영 행렬은 씬 뷰 텍스처의 종횡비로 만든다 (패널 크기가 바뀌어도 찌그러지지 않게)
         float aspectRatio = static_cast<float>(m_sceneView->GetWidth()) / static_cast<float>(m_sceneView->GetHeight());
         core::Mat4 projection = core::Mat4::PerspectiveFovLH(core::ToRadians(camera.verticalFovDegrees), aspectRatio,
                                                              camera.nearPlane, camera.farPlane);
         core::Mat4 viewProjection = camera.view * projection;
 
-        FrameConstantData frameData;
-        frameData.viewProjection = core::Mat4::Transpose(viewProjection);
-        frameData.lightDirection = core::Normalize(kLightDirection);
-        frameData.ambient = kAmbient;
-        uint64_t frameAddress = m_frameConstants->Push(&frameData, sizeof(frameData));
-        if (frameAddress == 0)
-        {
-            return;
-        }
-
-        // 2. 씬 뷰 텍스처에 그리기 시작
+        // 2. 그릴 오브젝트를 고른다
+        //    drawableObjects: 그릴 수 있는 전부 (섀도우 패스용. 화면 밖 오브젝트도 화면 안에 그림자를 드리울 수 있다)
+        //    visibleObjects: 그중 카메라 절두체 안 (메인 패스용. 컬링이 꺼져 있으면 전부)
         m_stats = RenderStats();
-        m_sceneView->BeginRender(commandList);
-
-        // 3. 씬의 오브젝트를 그린다
-        //    3-1. 그릴 오브젝트를 고른다. 절두체 컬링이 켜져 있으면 화면 밖 오브젝트는 뺀다
         core::Frustum frustum = core::Frustum::FromViewProjection(viewProjection);
         std::vector<const scene::SceneObject*> drawableObjects = CollectDrawableObjects(scene);
         std::vector<const scene::SceneObject*> visibleObjects;
@@ -256,17 +255,72 @@ namespace le::renderer
             visibleObjects.push_back(object);
         }
 
-        //    3-2. 그리기 (인스턴싱이 켜져 있으면 MeshId별로 묶어서)
-        DrawObjectList(commandList, *m_pipeline, ScenePipelineKind::Lit, ScenePipelineKind::LitInstanced, frameAddress,
+        // 3. 빛 행렬: 씬 전체 상자에 맞춘다. 그릴 것이 없으면 그림자도 없다
+        core::Vec3 lightDirection = core::Normalize(kLightDirection);
+        core::AABB sceneBounds;
+        bool drawShadows = m_settings.shadows && ComputeObjectsBounds(drawableObjects, meshes, sceneBounds);
+        core::Mat4 lightViewProjection = core::Mat4::Identity();
+        if (drawShadows)
+        {
+            lightViewProjection = MakeDirectionalLightViewProjection(lightDirection, sceneBounds);
+        }
+
+        // 4. 프레임 상수 두 벌: 섀도우 패스(빛 시점)와 메인 패스(카메라 시점)
+        FrameConstantData shadowFrameData;
+        shadowFrameData.viewProjection = core::Mat4::Transpose(lightViewProjection);
+        shadowFrameData.lightViewProjection = core::Mat4::Transpose(lightViewProjection);
+        shadowFrameData.lightDirection = lightDirection;
+        shadowFrameData.ambient = kAmbient;
+        shadowFrameData.shadowEnabled = 0.0f;
+        shadowFrameData.softShadows = 0.0f;
+        shadowFrameData.shadowBias = 0.0f;
+        shadowFrameData.shadowTexelSize = 0.0f;
+
+        FrameConstantData frameData = shadowFrameData;
+        frameData.viewProjection = core::Mat4::Transpose(viewProjection);
+        frameData.shadowEnabled = drawShadows ? 1.0f : 0.0f;
+        frameData.softShadows = m_settings.softShadows ? 1.0f : 0.0f;
+        frameData.shadowBias = m_settings.shadowBias;
+        frameData.shadowTexelSize = 1.0f / static_cast<float>(m_shadowMapPass->GetSize());
+
+        uint64_t shadowFrameAddress = m_frameConstants->Push(&shadowFrameData, sizeof(shadowFrameData));
+        uint64_t frameAddress = m_frameConstants->Push(&frameData, sizeof(frameData));
+        if (shadowFrameAddress == 0 || frameAddress == 0)
+        {
+            return;
+        }
+
+        // 5. 섀도우 패스: 빛 시점에서 깊이만 그린다. 그림자를 꺼도 지우기와 상태 전환은 해서
+        //    메인 패스가 항상 "읽을 수 있는 상태"의 섀도우맵을 받게 한다
+        m_shadowMapPass->Begin(commandList);
+        if (drawShadows)
+        {
+            ScenePassBindings shadowBindings;
+            shadowBindings.frameAddress = shadowFrameAddress;
+            RenderStats shadowStats;
+            DrawObjectList(commandList, *m_pipeline, ScenePipelineKind::ShadowDepth,
+                           ScenePipelineKind::ShadowDepthInstanced, shadowBindings, *m_meshCache, *m_frameConstants,
+                           meshes, drawableObjects, m_settings.instancing, shadowStats);
+            m_stats.shadowDrawCalls = shadowStats.drawCalls;
+        }
+        m_shadowMapPass->End(commandList);
+
+        // 6. 메인 패스: 씬 뷰 텍스처에 그린다 (인스턴싱이 켜져 있으면 MeshId별로 묶어서)
+        ScenePassBindings bindings;
+        bindings.frameAddress = frameAddress;
+        bindings.shadowMap = m_shadowMapPass->GetSrv();
+
+        m_sceneView->BeginRender(commandList);
+        DrawObjectList(commandList, *m_pipeline, ScenePipelineKind::Lit, ScenePipelineKind::LitInstanced, bindings,
                        *m_meshCache, *m_frameConstants, meshes, visibleObjects, m_settings.instancing, m_stats);
 
-        // 3-3. 스카이박스: 오브젝트 뒤(깊이가 1로 남은 곳)에만 하늘을 그린다
+        // 6-1. 스카이박스: 오브젝트 뒤(깊이가 1로 남은 곳)에만 하늘을 그린다
         if (m_settings.skybox)
         {
             m_skyboxPass->Draw(commandList, camera.view, projection);
         }
 
-        // 3-4. 깊이맵 보기: 방금 그린 깊이를 읽어서 컬러를 흑백 깊이 화면으로 덮어쓴다
+        // 6-2. 깊이맵 보기: 방금 그린 깊이를 읽어서 컬러를 흑백 깊이 화면으로 덮어쓴다
         //      하이라이트는 그다음에 그려서 깊이 화면에서도 무엇을 골랐는지 보이게 한다
         if (m_settings.debugView == DebugView::Depth)
         {
@@ -282,12 +336,10 @@ namespace le::renderer
             m_sceneView->EndDepthRead(commandList);
         }
 
-        // 4. 선택 하이라이트: 선택된 오브젝트를 와이어프레임으로 한 번 더 그린다
+        // 7. 선택 하이라이트: 선택된 오브젝트를 와이어프레임으로 한 번 더 그린다
         if (!selected.empty())
         {
-            m_pipeline->Bind(commandList, ScenePipelineKind::Highlight);
-            // 루트 시그니처를 다시 지정해서 프레임 상수도 다시 넣어야 한다
-            commandList->SetGraphicsRootConstantBufferView(kRootParamFrameConstants, frameAddress);
+            m_pipeline->Bind(commandList, ScenePipelineKind::Highlight, bindings);
 
             for (size_t i = 0; i < selected.size(); ++i)
             {
@@ -311,7 +363,7 @@ namespace le::renderer
 
         m_sceneView->EndRender(commandList);
 
-        // 5. 이 다음에 ImGui가 백버퍼에 그리기 때문에 렌더 타깃을 백버퍼로 되돌려 둔다
+        // 8. 이 다음에 ImGui가 백버퍼에 그리기 때문에 렌더 타깃을 백버퍼로 되돌려 둔다
         D3D12_CPU_DESCRIPTOR_HANDLE rtv = m_swapChain->GetRtv(m_frameIndex);
         commandList->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
     }

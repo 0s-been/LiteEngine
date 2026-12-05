@@ -4,6 +4,7 @@
 #include "ScenePipeline.h"
 #include "ShaderConstants.h"
 
+#include "Core/Geometry.h"
 #include "Core/ObjectId.h"
 #include "Renderer/RenderSettings.h"
 #include "Scene/MeshLibrary.h"
@@ -61,9 +62,17 @@ namespace le::renderer
                            FrameConstants& frameConstants, const scene::MeshLibrary& meshes, const InstanceBatch& batch);
 
     // 오브젝트 목록을 그린다. 인스턴싱이면 MeshId별로 묶어서 instancedKind로, 아니면 하나씩 singleKind로.
-    // [주의] Bind가 루트 시그니처를 다시 지정해서, 프레임 상수(frameAddress)도 여기서 다시 넣는다
+    // bindings(프레임 상수, 섀도우맵)는 Bind 안에서 같이 넣는다
     void DrawObjectList(ID3D12GraphicsCommandList* commandList, ScenePipeline& pipeline, ScenePipelineKind singleKind,
-                        ScenePipelineKind instancedKind, uint64_t frameAddress, MeshBufferCache& meshCache,
+                        ScenePipelineKind instancedKind, const ScenePassBindings& bindings, MeshBufferCache& meshCache,
                         FrameConstants& frameConstants, const scene::MeshLibrary& meshes,
                         const std::vector<const scene::SceneObject*>& objects, bool instancing, RenderStats& stats);
+
+    // 오브젝트들의 월드 AABB를 모두 감싸는 상자. 상자를 아는 오브젝트가 하나도 없으면 false
+    bool ComputeObjectsBounds(const std::vector<const scene::SceneObject*>& objects, const scene::MeshLibrary& meshes,
+                              core::AABB& outBounds);
+
+    // 방향광 섀도우맵용 view * projection. 씬 상자를 감싸는 구가 섀도우맵에 꼭 맞게 들어간다
+    // [설계] 카메라 절두체에 맞추는 방식(화질 좋음)보다 단순하고, 카메라가 움직여도 그림자가 떨리지 않는다
+    core::Mat4 MakeDirectionalLightViewProjection(const core::Vec3& lightDirection, const core::AABB& sceneBounds);
 }

@@ -37,6 +37,12 @@ namespace le::editor
         void OnFrustumCullingChanged(bool enabled);
         void OnInstancingChanged(bool enabled);
         void OnSkyboxChanged(bool enabled);
+        void OnShadowsChanged(bool enabled);
+        void OnSoftShadowsChanged(bool enabled);
+        // Far 슬라이더와 같이, 드래그 중에는 값만 바꾸고 놓을 때 저장한다
+        void OnShadowBiasChanged(float bias);
+        void OnShadowBiasEditFinished();
+        float GetMaxShadowBias() const;
         // 슬라이더를 드래그하는 동안은 값만 바꾸고, 놓을 때(OnFarPlaneEditFinished) 저장한다 (매 프레임 파일 쓰기 방지)
         void OnFarPlaneChanged(float farPlane);
         void OnFarPlaneEditFinished();

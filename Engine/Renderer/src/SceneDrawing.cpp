@@ -7,6 +7,9 @@
 #include "Scene/MeshLibrary.h"
 #include "Scene/Scene.h"
 
+#include <algorithm>
+#include <cmath>
+
 namespace le::renderer
 {
     // 이 오브젝트를 그려야 하는지. 일반 그리기와 하이라이트가 같은 조건을 쓴다
@@ -171,9 +174,9 @@ namespace le::renderer
 
     // 오브젝트 목록을 그린다. 인스턴싱이 켜져 있으면 MeshId별로 묶어서 instancedKind로, 꺼져 있으면 하나씩 singleKind로.
     // 메인 패스와 섀도우 패스가 같이 쓴다 (PSO 종류만 다르다). 그린 수는 stats에 더한다
-    // [주의] Bind가 루트 시그니처를 다시 지정해서, 프레임 상수(frameAddress)도 여기서 다시 넣는다
     void DrawObjectList(ID3D12GraphicsCommandList* commandList, ScenePipeline& pipeline,
-                               ScenePipelineKind singleKind, ScenePipelineKind instancedKind, uint64_t frameAddress,
+                               ScenePipelineKind singleKind, ScenePipelineKind instancedKind,
+                               const ScenePassBindings& bindings,
                                MeshBufferCache& meshCache, FrameConstants& frameConstants,
                                const scene::MeshLibrary& meshes, const std::vector<const scene::SceneObject*>& objects,
                                bool instancing, RenderStats& stats)
@@ -181,8 +184,7 @@ namespace le::renderer
         if (instancing)
         {
             std::vector<InstanceBatch> batches = BuildInstanceBatches(objects);
-            pipeline.Bind(commandList, instancedKind);
-            commandList->SetGraphicsRootConstantBufferView(kRootParamFrameConstants, frameAddress);
+            pipeline.Bind(commandList, instancedKind, bindings);
             for (size_t b = 0; b < batches.size(); ++b)
             {
                 if (DrawInstanceBatch(commandList, meshCache, frameConstants, meshes, batches[b]))
@@ -195,8 +197,7 @@ namespace le::renderer
             return;
         }
 
-        pipeline.Bind(commandList, singleKind);
-        commandList->SetGraphicsRootConstantBufferView(kRootParamFrameConstants, frameAddress);
+        pipeline.Bind(commandList, singleKind, bindings);
         for (size_t i = 0; i < objects.size(); ++i)
         {
             const scene::SceneObject* object = objects[i];
@@ -207,5 +208,63 @@ namespace le::renderer
                 stats.drawCalls = stats.drawCalls + 1;
             }
         }
+    }
+
+    bool ComputeObjectsBounds(const std::vector<const scene::SceneObject*>& objects, const scene::MeshLibrary& meshes,
+                              core::AABB& outBounds)
+    {
+        bool hasAny = false;
+        for (size_t i = 0; i < objects.size(); ++i)
+        {
+            const scene::SceneObject* object = objects[i];
+            core::AABB localBounds;
+            if (!meshes.GetMeshBounds(object->meshRenderer.mesh, localBounds))
+            {
+                continue;
+            }
+            core::AABB worldBounds = core::TransformBounds(localBounds, object->transform.GetWorldMatrix());
+
+            // 처음 상자는 그대로, 다음부터는 축마다 더 작은 min / 더 큰 max를 고른다
+            if (!hasAny)
+            {
+                outBounds = worldBounds;
+                hasAny = true;
+                continue;
+            }
+            outBounds.min.x = std::min(outBounds.min.x, worldBounds.min.x);
+            outBounds.min.y = std::min(outBounds.min.y, worldBounds.min.y);
+            outBounds.min.z = std::min(outBounds.min.z, worldBounds.min.z);
+            outBounds.max.x = std::max(outBounds.max.x, worldBounds.max.x);
+            outBounds.max.y = std::max(outBounds.max.y, worldBounds.max.y);
+            outBounds.max.z = std::max(outBounds.max.z, worldBounds.max.z);
+        }
+        return hasAny;
+    }
+
+    core::Mat4 MakeDirectionalLightViewProjection(const core::Vec3& lightDirection, const core::AABB& sceneBounds)
+    {
+        // 1. 씬 상자를 감싸는 구. 빛이 어느 방향이든 구는 같은 크기라서 상자를 매번 다시 투영할 필요가 없다
+        core::Vec3 center = sceneBounds.GetCenter();
+        float radius = core::Length(sceneBounds.GetSize()) * 0.5f;
+        if (radius < 0.01f)
+        {
+            radius = 0.01f;
+        }
+
+        // 2. 빛 카메라: 구 바깥(빛이 오는 쪽)에서 중심을 본다
+        //    빛이 거의 수직이면 위 방향 (0, 1, 0)과 겹쳐서 뷰 행렬을 만들 수 없어 z축을 위로 쓴다
+        core::Vec3 direction = core::Normalize(lightDirection);
+        core::Vec3 up(0.0f, 1.0f, 0.0f);
+        if (std::fabs(direction.y) > 0.99f)
+        {
+            up = core::Vec3(0.0f, 0.0f, 1.0f);
+        }
+        core::Vec3 eye = center - direction * (radius * 2.0f);
+        core::Mat4 lightView = core::Mat4::LookAtLH(eye, center, up);
+
+        // 3. 직교 투영: 가로 / 세로는 구의 지름, 깊이는 eye에서 구의 앞 ~ 뒤 (radius ~ 3 * radius)
+        core::Mat4 lightProjection = core::Mat4::OrthographicOffCenterLH(-radius, radius, -radius, radius,
+                                                                         radius, radius * 3.0f);
+        return lightView * lightProjection;
     }
 }

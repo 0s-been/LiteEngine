@@ -50,18 +50,30 @@ namespace le::renderer
             return false;
         }
 
-        // 3. PSO 세 개
-        if (!CreatePipelineState(vertexShader.Get(), litPixelShader.Get(), false, L"MeshLitPSO", m_litPipelineState))
+        // 3. PSO 다섯 개. 섀도우 PSO는 정점 셰이더를 그대로 쓰고 픽셀 셰이더가 없다
+        //    (빛의 view * projection을 프레임 상수의 viewProjection 자리에 넣어서 그린다)
+        if (!CreatePipelineState(vertexShader.Get(), litPixelShader.Get(), ScenePipelineKind::Lit, L"MeshLitPSO",
+                                 m_litPipelineState))
         {
             return false;
         }
-        if (!CreatePipelineState(instancedVertexShader.Get(), litPixelShader.Get(), false, L"MeshLitInstancedPSO",
-                                 m_litInstancedPipelineState))
+        if (!CreatePipelineState(instancedVertexShader.Get(), litPixelShader.Get(), ScenePipelineKind::LitInstanced,
+                                 L"MeshLitInstancedPSO", m_litInstancedPipelineState))
         {
             return false;
         }
-        if (!CreatePipelineState(vertexShader.Get(), unlitPixelShader.Get(), true, L"MeshHighlightPSO",
-                                 m_highlightPipelineState))
+        if (!CreatePipelineState(vertexShader.Get(), unlitPixelShader.Get(), ScenePipelineKind::Highlight,
+                                 L"MeshHighlightPSO", m_highlightPipelineState))
+        {
+            return false;
+        }
+        if (!CreatePipelineState(vertexShader.Get(), nullptr, ScenePipelineKind::ShadowDepth, L"MeshShadowPSO",
+                                 m_shadowPipelineState))
+        {
+            return false;
+        }
+        if (!CreatePipelineState(instancedVertexShader.Get(), nullptr, ScenePipelineKind::ShadowDepthInstanced,
+                                 L"MeshShadowInstancedPSO", m_shadowInstancedPipelineState))
         {
             return false;
         }
@@ -70,7 +82,7 @@ namespace le::renderer
         return true;
     }
 
-    bool ScenePipeline::CreatePipelineState(ID3DBlob* vertexShader, ID3DBlob* pixelShader, bool wireframe,
+    bool ScenePipeline::CreatePipelineState(ID3DBlob* vertexShader, ID3DBlob* pixelShader, ScenePipelineKind kind,
                                             const wchar_t* name, ComPtr<ID3D12PipelineState>& outPipelineState)
     {
         // 1. 입력 레이아웃: core::Vertex { Vec3 position; Vec3 normal; } 와 같은 배치
@@ -83,7 +95,7 @@ namespace le::renderer
         // 2. 래스터라이저 기본값: 뒷면 컬링, FrontCounterClockwise = FALSE (시계 방향이 앞면). 프로젝트 규칙과 같다
         CD3DX12_RASTERIZER_DESC rasterizer(D3D12_DEFAULT);
         CD3DX12_DEPTH_STENCIL_DESC depthStencil(D3D12_DEFAULT);
-        if (wireframe)
+        if (kind == ScenePipelineKind::Highlight)
         {
             // 하이라이트: 선으로 그리고, 이미 그려진 같은 면보다 살짝 앞으로 당겨서 면에 묻히지 않게 한다
             // (depth bias는 음수면 카메라 쪽으로 당긴다. 깊이는 쓰지 않아서 다른 것을 가리지 않는다)
@@ -98,7 +110,6 @@ namespace le::renderer
         D3D12_GRAPHICS_PIPELINE_STATE_DESC desc = {};
         desc.pRootSignature = m_rootSignature.Get();
         desc.VS = CD3DX12_SHADER_BYTECODE(vertexShader);
-        desc.PS = CD3DX12_SHADER_BYTECODE(pixelShader);
         desc.InputLayout.pInputElementDescs = inputLayout;
         desc.InputLayout.NumElements = 2;
         desc.RasterizerState = rasterizer;
@@ -110,6 +121,16 @@ namespace le::renderer
         desc.RTVFormats[0] = kSceneColorFormat;
         desc.DSVFormat = kSceneDepthFormat;
         desc.SampleDesc.Count = 1;
+        if (pixelShader != nullptr)
+        {
+            desc.PS = CD3DX12_SHADER_BYTECODE(pixelShader);
+        }
+        else
+        {
+            // 섀도우: 컬러 타깃 없이 깊이만 쓴다
+            desc.NumRenderTargets = 0;
+            desc.RTVFormats[0] = DXGI_FORMAT_UNKNOWN;
+        }
 
         HRESULT hr = m_device.GetDevice()->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(&outPipelineState));
         if (FAILED(hr))
@@ -123,14 +144,18 @@ namespace le::renderer
 
     void ScenePipeline::Shutdown()
     {
+        m_shadowInstancedPipelineState.Reset();
+        m_shadowPipelineState.Reset();
         m_highlightPipelineState.Reset();
         m_litInstancedPipelineState.Reset();
         m_litPipelineState.Reset();
         m_rootSignature.Reset();
     }
 
-    void ScenePipeline::Bind(ID3D12GraphicsCommandList* commandList, ScenePipelineKind kind)
+    void ScenePipeline::Bind(ID3D12GraphicsCommandList* commandList, ScenePipelineKind kind,
+                             const ScenePassBindings& bindings)
     {
+        // 1. 루트 시그니처와 PSO
         commandList->SetGraphicsRootSignature(m_rootSignature.Get());
         if (kind == ScenePipelineKind::Highlight)
         {
@@ -140,24 +165,53 @@ namespace le::renderer
         {
             commandList->SetPipelineState(m_litInstancedPipelineState.Get());
         }
+        else if (kind == ScenePipelineKind::ShadowDepth)
+        {
+            commandList->SetPipelineState(m_shadowPipelineState.Get());
+        }
+        else if (kind == ScenePipelineKind::ShadowDepthInstanced)
+        {
+            commandList->SetPipelineState(m_shadowInstancedPipelineState.Get());
+        }
         else
         {
             commandList->SetPipelineState(m_litPipelineState.Get());
         }
         commandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+
+        // 2. 루트 시그니처를 지정하면 바인딩이 지워지므로 프레임 상수와 섀도우맵을 다시 넣는다
+        commandList->SetGraphicsRootConstantBufferView(kRootParamFrameConstants, bindings.frameAddress);
+        if (bindings.shadowMap.ptr != 0)
+        {
+            commandList->SetGraphicsRootDescriptorTable(kRootParamShadowMap, bindings.shadowMap);
+        }
     }
 
     bool ScenePipeline::CreateRootSignature()
     {
         // b0, b1은 루트 CBV, t0은 루트 SRV (디스크립터 테이블 없이 GPU 주소를 바로 넘긴다)
         // [설계] StructuredBuffer는 루트 SRV로 넘길 수 있어서, 인스턴스 배열용 디스크립터를 따로 만들지 않았다
-        CD3DX12_ROOT_PARAMETER parameters[3];
+        // t1(섀도우맵)은 텍스처라서 디스크립터 테이블로 넘긴다
+        CD3DX12_DESCRIPTOR_RANGE shadowMapRange;
+        shadowMapRange.Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 1);
+
+        CD3DX12_ROOT_PARAMETER parameters[4];
         parameters[kRootParamFrameConstants].InitAsConstantBufferView(0);
         parameters[kRootParamObjectConstants].InitAsConstantBufferView(1);
         parameters[kRootParamInstances].InitAsShaderResourceView(0);
+        parameters[kRootParamShadowMap].InitAsDescriptorTable(1, &shadowMapRange, D3D12_SHADER_VISIBILITY_PIXEL);
+
+        // s0: 그림자 비교 샘플러. 읽은 깊이와 넘긴 값을 하드웨어가 비교해서 0(그림자) / 1(빛)을 돌려준다
+        //     섀도우맵 밖은 테두리 색(흰색 = 깊이 1)이 읽혀서 빛을 받는 것으로 나온다
+        CD3DX12_STATIC_SAMPLER_DESC shadowSampler(0, D3D12_FILTER_COMPARISON_MIN_MAG_MIP_POINT,
+                                                  D3D12_TEXTURE_ADDRESS_MODE_BORDER, D3D12_TEXTURE_ADDRESS_MODE_BORDER,
+                                                  D3D12_TEXTURE_ADDRESS_MODE_BORDER, 0.0f, 1,
+                                                  D3D12_COMPARISON_FUNC_LESS_EQUAL,
+                                                  D3D12_STATIC_BORDER_COLOR_OPAQUE_WHITE);
+        shadowSampler.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
 
         CD3DX12_ROOT_SIGNATURE_DESC desc;
-        desc.Init(3, parameters, 0, nullptr, D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT);
+        desc.Init(4, parameters, 1, &shadowSampler, D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT);
 
         ComPtr<ID3DBlob> serialized;
         ComPtr<ID3DBlob> errors;

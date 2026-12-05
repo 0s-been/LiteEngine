@@ -21,6 +21,9 @@ namespace le::renderer
         bool frustumCulling = true;
         bool instancing = true;
         bool skybox = true;          // 큐브맵 하늘 (끄면 단색 배경)
+        bool shadows = true;         // 방향광 섀도우맵
+        bool softShadows = true;     // PCF 3x3 (끄면 한 번만 비교해서 경계가 계단진다)
+        float shadowBias = 0.002f;   // 섀도우맵 깊이(0 ~ 1) 단위. 너무 작으면 줄무늬(acne), 너무 크면 그림자가 뜬다
     };
 
     // 마지막 RenderScene의 통계
@@ -31,5 +34,6 @@ namespace le::renderer
         uint32_t culledObjects = 0;   // 절두체 밖이라 건너뛴 오브젝트
         uint32_t drawCalls = 0;       // DrawIndexedInstanced 호출 수 (하이라이트 포함, UI 제외)
         uint32_t instanceBatches = 0; // 인스턴싱으로 묶어서 그린 묶음 수
+        uint32_t shadowDrawCalls = 0; // 섀도우 패스의 드로우콜 수 (drawCalls에는 넣지 않는다)
     };
 }
