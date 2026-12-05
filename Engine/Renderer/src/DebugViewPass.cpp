@@ -19,6 +19,7 @@ namespace le::renderer
     const float kModeSceneDepth = 0.0f;
     const float kModeShadowMap = 1.0f;
     const float kModeNormal = 2.0f;
+    const float kModeAo = 3.0f;
 
     DebugViewPass::DebugViewPass(DX12Device& device)
         : m_device(device)
@@ -119,6 +120,12 @@ namespace le::renderer
     {
         float constants[kDebugConstantCount] = { 0.0f, 0.0f, 0.0f, kModeNormal, 0.0f, 0.0f };
         DrawWithConstants(commandList, normalSrv, constants);
+    }
+
+    void DebugViewPass::DrawAo(ID3D12GraphicsCommandList* commandList, D3D12_GPU_DESCRIPTOR_HANDLE aoSrv)
+    {
+        float constants[kDebugConstantCount] = { 0.0f, 0.0f, 0.0f, kModeAo, 0.0f, 0.0f };
+        DrawWithConstants(commandList, aoSrv, constants);
     }
 
     void DebugViewPass::DrawWithConstants(ID3D12GraphicsCommandList* commandList, D3D12_GPU_DESCRIPTOR_HANDLE textureSrv,

@@ -8,6 +8,7 @@
 #include "FrameConstants.h"
 #include "MeshBufferCache.h"
 #include "NormalDepthPass.h"
+#include "SsaoPass.h"
 #include "SceneDrawing.h"
 #include "ScenePipeline.h"
 #include "SceneViewTarget.h"
@@ -123,6 +124,11 @@ namespace le::renderer
         {
             return false;
         }
+        m_ssaoPass = std::make_unique<SsaoPass>(*m_device, *m_rtvAllocator, *m_srvAllocator, *m_deferredRelease);
+        if (!m_ssaoPass->Init(shaderDirectory))
+        {
+            return false;
+        }
         m_shadowMapPass = std::make_unique<ShadowMapPass>(*m_device, *m_dsvAllocator, *m_srvAllocator);
         if (!m_shadowMapPass->Init())
         {
@@ -172,6 +178,11 @@ namespace le::renderer
             m_shadowMapPass->Shutdown();
         }
         m_shadowMapPass.reset();
+        if (m_ssaoPass != nullptr)
+        {
+            m_ssaoPass->Shutdown();
+        }
+        m_ssaoPass.reset();
         if (m_normalDepthPass != nullptr)
         {
             m_normalDepthPass->Shutdown();
@@ -316,11 +327,20 @@ namespace le::renderer
                            visibleObjects, m_settings.instancing, prepassStats);
             m_stats.prepassDrawCalls = prepassStats.drawCalls;
             m_normalDepthPass->End(commandList);
+
+            // 7-1. SSAO + 블러: 프리패스 노멀 / 깊이 → AO
+            if (NeedsSsao() && m_ssaoPass->IsReady())
+            {
+                m_ssaoPass->Draw(commandList, *m_frameConstants, m_normalDepthPass->GetDepthSrv(),
+                                 m_normalDepthPass->GetNormalSrv(), projection, camera.nearPlane, camera.farPlane,
+                                 m_settings.ssaoRadius, m_settings.ssaoIntensity);
+            }
         }
 
         // 8. 메인 패스: 씬 뷰 텍스처에 그린다 (인스턴싱이 켜져 있으면 MeshId별로 묶어서)
 
         bindings.msaa = m_settings.msaa;
+        bindings.aoMap = m_ssaoPass->GetResultSrv(); // 셰이더가 읽는 테이블은 항상 채운다 (SSAO를 끄면 상수로 건너뛴다)
         m_sceneView->BeginRender(commandList, m_settings.msaa);
         DrawObjectList(commandList, *m_pipeline, ScenePipelineKind::Lit, ScenePipelineKind::LitInstanced, bindings,
                        *m_meshCache, *m_frameConstants, meshes, visibleObjects, m_settings.instancing, m_stats);
@@ -382,6 +402,10 @@ namespace le::renderer
         shadowFrameData.softShadows = 0.0f;
         shadowFrameData.shadowBias = 0.0f;
         shadowFrameData.shadowTexelSize = 0.0f;
+        shadowFrameData.ssaoEnabled = 0.0f;
+        shadowFrameData.padding[0] = 0.0f;
+        shadowFrameData.padding[1] = 0.0f;
+        shadowFrameData.padding[2] = 0.0f;
 
         // 2. 메인 패스용: 카메라 행렬과 그림자 설정
         FrameConstantData frameData = shadowFrameData;
@@ -390,6 +414,9 @@ namespace le::renderer
         frameData.softShadows = m_settings.softShadows ? 1.0f : 0.0f;
         frameData.shadowBias = m_settings.shadowBias;
         frameData.shadowTexelSize = 1.0f / static_cast<float>(m_shadowMapPass->GetSize());
+        // 프리패스 / SSAO 텍스처가 아직 없으면(첫 프레임) 읽지 않는다
+        bool useSsao = m_settings.ssao && m_normalDepthPass->IsReady() && m_ssaoPass->IsReady();
+        frameData.ssaoEnabled = useSsao ? 1.0f : 0.0f;
 
         outShadowFrameAddress = m_frameConstants->Push(&shadowFrameData, sizeof(shadowFrameData));
         outFrameAddress = m_frameConstants->Push(&frameData, sizeof(frameData));
@@ -400,8 +427,21 @@ namespace le::renderer
         return true;
     }
 
+    bool DX12Renderer::NeedsSsao() const
+    {
+        if (m_settings.ssao || m_settings.debugView == DebugView::Ssao)
+        {
+            return true;
+        }
+        return false;
+    }
+
     bool DX12Renderer::NeedsPrepass() const
     {
+        if (NeedsSsao())
+        {
+            return true;
+        }
         if (m_settings.debugView == DebugView::Depth || m_settings.debugView == DebugView::Normal)
         {
             return true;
@@ -442,6 +482,11 @@ namespace le::renderer
             // 3. 뷰 공간 노멀
             m_debugViewPass->DrawNormal(commandList, m_normalDepthPass->GetNormalSrv());
         }
+        else if (m_settings.debugView == DebugView::Ssao && m_ssaoPass->IsReady())
+        {
+            // 4. SSAO (블러까지 끝난 결과)
+            m_debugViewPass->DrawAo(commandList, m_ssaoPass->GetResultSrv());
+        }
     }
 
     void DX12Renderer::SetSettings(const RenderSettings& settings)
@@ -460,6 +505,7 @@ namespace le::renderer
         if (m_sceneView->Resize(width, height))
         {
             m_normalDepthPass->Resize(m_sceneView->GetWidth(), m_sceneView->GetHeight());
+            m_ssaoPass->Resize(m_sceneView->GetWidth(), m_sceneView->GetHeight());
         }
     }
 

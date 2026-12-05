@@ -71,7 +71,38 @@ namespace le::editor
             m_presenter.OnMsaaChanged(msaa);
         }
 
-        // 5. 빛 방향 (그림자가 따라 움직이는지 보려고)
+        // 5. SSAO
+        ImGui::SeparatorText("SSAO");
+        bool ssao = settings.ssao;
+        if (ImGui::Checkbox("SSAO", &ssao))
+        {
+            m_presenter.OnSsaoChanged(ssao);
+        }
+        // SSAO를 끄면 아래 값은 의미가 없어서 흐리게 막는다 (SSAO 디버그 화면은 꺼져 있어도 볼 수 있다)
+        ImGui::BeginDisabled(!settings.ssao);
+        float ssaoRadius = settings.ssaoRadius;
+        if (ImGui::SliderFloat("Radius", &ssaoRadius, m_presenter.GetMinSsaoRadius(), m_presenter.GetMaxSsaoRadius(),
+                               "%.2f"))
+        {
+            m_presenter.OnSsaoRadiusChanged(ssaoRadius);
+        }
+        if (ImGui::IsItemDeactivatedAfterEdit())
+        {
+            m_presenter.OnSsaoEditFinished();
+        }
+        float ssaoIntensity = settings.ssaoIntensity;
+        if (ImGui::SliderFloat("Intensity", &ssaoIntensity, m_presenter.GetMinSsaoIntensity(),
+                               m_presenter.GetMaxSsaoIntensity(), "%.2f"))
+        {
+            m_presenter.OnSsaoIntensityChanged(ssaoIntensity);
+        }
+        if (ImGui::IsItemDeactivatedAfterEdit())
+        {
+            m_presenter.OnSsaoEditFinished();
+        }
+        ImGui::EndDisabled();
+
+        // 6. 빛 방향 (그림자가 따라 움직이는지 보려고)
         ImGui::SeparatorText("Light");
         float lightYaw = settings.lightYaw;
         if (ImGui::SliderFloat("Yaw", &lightYaw, 0.0f, 360.0f, "%.0f deg"))
@@ -93,7 +124,7 @@ namespace le::editor
             m_presenter.OnLightEditFinished();
         }
 
-        // 6. 그림자
+        // 7. 그림자
         ImGui::SeparatorText("Shadows");
         bool shadows = settings.shadows;
         if (ImGui::Checkbox("Shadows", &shadows))
@@ -118,7 +149,7 @@ namespace le::editor
         }
         ImGui::EndDisabled();
 
-        // 7. 최적화 기술
+        // 8. 최적화 기술
         ImGui::SeparatorText("Optimization");
         bool frustumCulling = settings.frustumCulling;
         if (ImGui::Checkbox("Frustum Culling", &frustumCulling))
@@ -131,7 +162,7 @@ namespace le::editor
             m_presenter.OnInstancingChanged(instancing);
         }
 
-        // 8. 통계 (지난 프레임 값)
+        // 9. 통계 (지난 프레임 값)
         ImGui::SeparatorText("Stats");
         const renderer::RenderStats& stats = m_presenter.GetStats();
         ImGui::Text("Objects     %u (drawn %u / culled %u)", stats.totalObjects, stats.drawnObjects, stats.culledObjects);

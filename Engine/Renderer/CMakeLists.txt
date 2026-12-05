@@ -30,6 +30,8 @@ add_library(Renderer STATIC
     src/NormalDepthPass.cpp
     src/RenderTexture.h
     src/RenderTexture.cpp
+    src/SsaoPass.h
+    src/SsaoPass.cpp
     src/ShadowMapPass.h
     src/ShadowMapPass.cpp
     src/SkyboxPass.h

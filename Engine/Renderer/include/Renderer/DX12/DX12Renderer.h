@@ -20,6 +20,7 @@ namespace le::renderer
     class DeferredReleaseQueue;
     class DebugViewPass;
     class NormalDepthPass;
+    class SsaoPass;
     class SkyboxPass;
     class ShadowMapPass;
     class DescriptorAllocator;
@@ -83,6 +84,8 @@ namespace le::renderer
                                 const core::Mat4& lightViewProjection,
                                 const core::Vec3& lightDirection, bool drawShadows, uint64_t& outShadowFrameAddress,
                                 uint64_t& outFrameAddress);
+        // SSAO를 돌려야 하는지 (켜져 있거나, SSAO 디버그 화면을 보는 중)
+        bool NeedsSsao() const;
         // 노멀 + 깊이 프리패스가 필요한지 (SSAO, 또는 프리패스 텍스처를 보여 주는 디버그 화면)
         bool NeedsPrepass() const;
         // Debug View가 Final이 아니면 씬 뷰 컬러를 디버그 화면으로 덮어쓴다
@@ -101,6 +104,7 @@ namespace le::renderer
         std::unique_ptr<ScenePipeline> m_pipeline;
         std::unique_ptr<DebugViewPass> m_debugViewPass;
         std::unique_ptr<NormalDepthPass> m_normalDepthPass;
+        std::unique_ptr<SsaoPass> m_ssaoPass;
         std::unique_ptr<ShadowMapPass> m_shadowMapPass;
         std::unique_ptr<SkyboxPass> m_skyboxPass;
         std::unique_ptr<MeshBufferCache> m_meshCache;

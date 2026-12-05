@@ -13,6 +13,8 @@ cbuffer FrameConstants : register(b0)
     float softShadows;            // 1이면 PCF 3x3
     float shadowBias;             // 비교 전에 깊이에서 빼는 값 (shadow acne 방지)
     float shadowTexelSize;        // 1 / 섀도우맵 크기
+    float ssaoEnabled;            // 1이면 ambient에 SSAO 결과를 곱한다
+    float3 framePadding;
 };
 
 cbuffer ObjectConstants : register(b1)
@@ -34,6 +36,9 @@ StructuredBuffer<InstanceData> instances : register(t0);
 // 섀도우맵(빛 시점 깊이)과 비교 샘플러. SampleCmp는 "넘긴 값 <= 저장된 깊이"면 1(빛), 아니면 0(그림자)
 Texture2D<float> shadowMap : register(t1);
 SamplerComparisonState shadowSampler : register(s0);
+
+// SSAO 결과 (1 = 안 가려짐). 씬 뷰와 크기가 같아서 픽셀 좌표로 바로 읽는다
+Texture2D<float> aoMap : register(t2);
 
 struct VSInput
 {
@@ -122,7 +127,14 @@ float4 PSMain(PSInput input) : SV_TARGET
     {
         diffuse = diffuse * ComputeShadow(input.worldPosition);
     }
-    float brightness = ambient + (1.0f - ambient) * diffuse;
+    // SSAO: 주변이 막힌 곳일수록 ambient(간접광 대신 쓰는 고정 밝기)를 줄인다. 직접광(diffuse)은 그대로
+    // SV_POSITION.xy는 픽셀 중심 좌표라서 MSAA를 켜도 같은 AO 픽셀을 읽는다
+    float ambientLight = ambient;
+    if (ssaoEnabled > 0.5f)
+    {
+        ambientLight = ambient * aoMap.Load(int3(input.position.xy, 0));
+    }
+    float brightness = ambientLight + (1.0f - ambient) * diffuse;
 
     return float4(input.color.rgb * brightness, input.color.a);
 }

@@ -2,6 +2,7 @@
 // mode 0: 씬 깊이. 원근 투영 깊이를 카메라 거리(선형 깊이)로 바꿔 흑백으로. 가까우면 어둡고 멀면 밝다. 빈 곳은 흰색
 // mode 1: 섀도우맵. 직교 투영이라 깊이가 이미 거리에 비례해서 그대로 쓴다. 정사각형을 씬 뷰 가운데에 맞춘다
 // mode 2: 뷰 공간 노멀. -1 ~ 1을 0 ~ 1 색으로. 아무것도 없는 곳(a = 0)은 검정
+// mode 3: SSAO 결과. 1채널 값을 흑백으로 (흰색 = 안 가려짐)
 // [주의] 씬 깊이 / 노멀 텍스처는 씬 뷰와 크기가 같아서 픽셀 좌표로 바로 읽는다
 
 cbuffer DebugViewConstants : register(b0)
@@ -92,9 +93,14 @@ float4 PSDebugView(VSOutput input) : SV_TARGET
     {
         color = DrawShadowMap(input.position.xy);
     }
-    else
+    else if (mode < 2.5f)
     {
         color = DrawNormal(input.position.xy);
+    }
+    else
+    {
+        float ao = sourceTexture.Load(int3(input.position.xy, 0)).r;
+        color = float4(ao, ao, ao, 1.0f);
     }
     return color;
 }

@@ -36,6 +36,8 @@ namespace le::renderer
                            uint32_t targetWidth, uint32_t targetHeight);
         // 뷰 공간 노멀을 색으로 (x → 빨강, y → 초록, z → 파랑. -1 ~ 1을 0 ~ 1로)
         void DrawNormal(ID3D12GraphicsCommandList* commandList, D3D12_GPU_DESCRIPTOR_HANDLE normalSrv);
+        // SSAO 결과를 흑백으로 (1채널 값을 그대로)
+        void DrawAo(ID3D12GraphicsCommandList* commandList, D3D12_GPU_DESCRIPTOR_HANDLE aoSrv);
 
     private:
         bool CreateRootSignature();

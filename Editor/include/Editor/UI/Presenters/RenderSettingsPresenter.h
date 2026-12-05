@@ -38,6 +38,15 @@ namespace le::editor
         void OnInstancingChanged(bool enabled);
         void OnSkyboxChanged(bool enabled);
         void OnMsaaChanged(bool enabled);
+        void OnSsaoChanged(bool enabled);
+        // SSAO 슬라이더. 드래그 중에는 값만 바꾸고 놓을 때 저장한다
+        void OnSsaoRadiusChanged(float radius);
+        void OnSsaoIntensityChanged(float intensity);
+        void OnSsaoEditFinished();
+        float GetMinSsaoRadius() const;
+        float GetMaxSsaoRadius() const;
+        float GetMinSsaoIntensity() const;
+        float GetMaxSsaoIntensity() const;
         // 빛 방향 슬라이더. 드래그 중에는 값만 바꾸고 놓을 때 저장한다
         void OnLightYawChanged(float yawDegrees);
         void OnLightPitchChanged(float pitchDegrees);
@@ -59,6 +68,7 @@ namespace le::editor
         void SaveSettings();
         // 파일에서 읽은 값처럼 범위 밖일 수 있는 값을 자른다
         void ClampLightAngles();
+        void ClampSsaoValues();
 
         RenderSettingsStore& m_store;
         EditorCamera& m_camera;

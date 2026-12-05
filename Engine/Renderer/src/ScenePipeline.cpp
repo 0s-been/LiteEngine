@@ -231,21 +231,28 @@ namespace le::renderer
         {
             commandList->SetGraphicsRootDescriptorTable(kRootParamShadowMap, bindings.shadowMap);
         }
+        if (bindings.aoMap.ptr != 0)
+        {
+            commandList->SetGraphicsRootDescriptorTable(kRootParamAoMap, bindings.aoMap);
+        }
     }
 
     bool ScenePipeline::CreateRootSignature()
     {
         // b0, b1은 루트 CBV, t0은 루트 SRV (디스크립터 테이블 없이 GPU 주소를 바로 넘긴다)
         // [설계] StructuredBuffer는 루트 SRV로 넘길 수 있어서, 인스턴스 배열용 디스크립터를 따로 만들지 않았다
-        // t1(섀도우맵)은 텍스처라서 디스크립터 테이블로 넘긴다
+        // t1(섀도우맵), t2(SSAO)는 텍스처라서 디스크립터 테이블로 넘긴다. 힙에서 붙어 있지 않아서 테이블을 따로 둔다
         CD3DX12_DESCRIPTOR_RANGE shadowMapRange;
         shadowMapRange.Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 1);
+        CD3DX12_DESCRIPTOR_RANGE aoMapRange;
+        aoMapRange.Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 2);
 
-        CD3DX12_ROOT_PARAMETER parameters[4];
+        CD3DX12_ROOT_PARAMETER parameters[5];
         parameters[kRootParamFrameConstants].InitAsConstantBufferView(0);
         parameters[kRootParamObjectConstants].InitAsConstantBufferView(1);
         parameters[kRootParamInstances].InitAsShaderResourceView(0);
         parameters[kRootParamShadowMap].InitAsDescriptorTable(1, &shadowMapRange, D3D12_SHADER_VISIBILITY_PIXEL);
+        parameters[kRootParamAoMap].InitAsDescriptorTable(1, &aoMapRange, D3D12_SHADER_VISIBILITY_PIXEL);
 
         // s0: 그림자 비교 샘플러. 읽은 깊이와 넘긴 값을 하드웨어가 비교해서 0(그림자) / 1(빛)을 돌려준다
         //     섀도우맵 밖은 테두리 색(흰색 = 깊이 1)이 읽혀서 빛을 받는 것으로 나온다
@@ -257,7 +264,7 @@ namespace le::renderer
         shadowSampler.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
 
         CD3DX12_ROOT_SIGNATURE_DESC desc;
-        desc.Init(4, parameters, 1, &shadowSampler, D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT);
+        desc.Init(5, parameters, 1, &shadowSampler, D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT);
 
         ComPtr<ID3DBlob> serialized;
         ComPtr<ID3DBlob> errors;

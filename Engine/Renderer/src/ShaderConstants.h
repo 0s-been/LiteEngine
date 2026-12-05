@@ -20,6 +20,8 @@ namespace le::renderer
         float softShadows;              // 1이면 PCF 3x3, 0이면 한 번만 비교
         float shadowBias;               // 비교 전에 깊이에서 빼는 값 (shadow acne 방지)
         float shadowTexelSize;          // 1 / 섀도우맵 크기 (PCF에서 옆 텍셀로 옮길 때)
+        float ssaoEnabled;              // 1이면 ambient에 SSAO 결과를 곱한다
+        float padding[3];               // 16바이트 맞추기
     };
 
     // b1: 오브젝트마다 한 번
@@ -31,6 +33,6 @@ namespace le::renderer
         float color[4];
     };
 
-    static_assert(sizeof(FrameConstantData) == 224, "Mesh.hlsl의 FrameConstants 크기와 달라졌습니다");
+    static_assert(sizeof(FrameConstantData) == 240, "Mesh.hlsl의 FrameConstants 크기와 달라졌습니다");
     static_assert(sizeof(ObjectConstantData) == 144, "Mesh.hlsl의 ObjectConstants 크기와 달라졌습니다");
 }

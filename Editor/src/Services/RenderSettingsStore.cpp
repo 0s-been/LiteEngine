@@ -8,7 +8,7 @@
 namespace le::editor
 {
     // 파일에 쓰는 DebugView 이름. 순서는 DebugView enum과 같다
-    static const char* kDebugViewKeys[] = { "Final", "Depth", "ShadowMap", "Normal" };
+    static const char* kDebugViewKeys[] = { "Final", "Depth", "ShadowMap", "Normal", "Ssao" };
     static_assert(sizeof(kDebugViewKeys) / sizeof(kDebugViewKeys[0]) == static_cast<size_t>(renderer::DebugView::Count),
                   "DebugView를 추가하면 kDebugViewKeys에도 이름을 추가해야 한다");
 
@@ -78,6 +78,19 @@ namespace le::editor
             {
                 outSettings.msaa = ParseBool(value, outSettings.msaa);
             }
+            else if (key == "ssao")
+            {
+                outSettings.ssao = ParseBool(value, outSettings.ssao);
+            }
+            else if (key == "ssaoRadius")
+            {
+                // 숫자가 아니면 0이 된다. 범위는 Presenter가 자른다
+                outSettings.ssaoRadius = static_cast<float>(std::atof(value.c_str()));
+            }
+            else if (key == "ssaoIntensity")
+            {
+                outSettings.ssaoIntensity = static_cast<float>(std::atof(value.c_str()));
+            }
             else if (key == "lightYaw")
             {
                 // 숫자가 아니면 0이 된다. 범위는 Presenter가 자른다
@@ -131,6 +144,9 @@ namespace le::editor
         file << "instancing=" << (settings.instancing ? 1 : 0) << "\n";
         file << "skybox=" << (settings.skybox ? 1 : 0) << "\n";
         file << "msaa=" << (settings.msaa ? 1 : 0) << "\n";
+        file << "ssao=" << (settings.ssao ? 1 : 0) << "\n";
+        file << "ssaoRadius=" << settings.ssaoRadius << "\n";
+        file << "ssaoIntensity=" << settings.ssaoIntensity << "\n";
         file << "lightYaw=" << settings.lightYaw << "\n";
         file << "lightPitch=" << settings.lightPitch << "\n";
         file << "shadows=" << (settings.shadows ? 1 : 0) << "\n";

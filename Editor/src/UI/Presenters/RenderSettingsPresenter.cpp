@@ -12,9 +12,14 @@ namespace le::editor
     // 빛 높이 범위. 0에 가까우면 그림자가 끝없이 길어져서 섀도우맵 해상도가 부족해진다
     const float kMinLightPitch = 5.0f;
     const float kMaxLightPitch = 90.0f;
+    // SSAO 범위. 반지름이 너무 크면 멀리 있는 물체까지 가림으로 세서 화면 전체가 어두워진다
+    const float kMinSsaoRadius = 0.05f;
+    const float kMaxSsaoRadius = 2.0f;
+    const float kMinSsaoIntensity = 0.5f;
+    const float kMaxSsaoIntensity = 4.0f;
 
     // 화면에 보여 줄 DebugView 이름. 순서는 DebugView enum과 같다
-    static const char* kDebugViewNames[] = { "Final", "Depth", "Shadow Map", "Normal" };
+    static const char* kDebugViewNames[] = { "Final", "Depth", "Shadow Map", "Normal", "SSAO" };
     static_assert(sizeof(kDebugViewNames) / sizeof(kDebugViewNames[0]) == static_cast<size_t>(renderer::DebugView::Count),
                   "DebugView를 추가하면 kDebugViewNames에도 이름을 추가해야 한다");
 
@@ -27,6 +32,7 @@ namespace le::editor
         float farPlane = m_camera.GetFarPlane();
         m_store.Load(m_settings, farPlane);
         ClampLightAngles();
+        ClampSsaoValues();
         m_camera.SetFarPlane(farPlane);
     }
 
@@ -116,6 +122,69 @@ namespace le::editor
     {
         m_settings.msaa = enabled;
         SaveSettings();
+    }
+
+    void RenderSettingsPresenter::OnSsaoChanged(bool enabled)
+    {
+        m_settings.ssao = enabled;
+        SaveSettings();
+    }
+
+    void RenderSettingsPresenter::OnSsaoRadiusChanged(float radius)
+    {
+        m_settings.ssaoRadius = radius;
+        ClampSsaoValues();
+    }
+
+    void RenderSettingsPresenter::OnSsaoIntensityChanged(float intensity)
+    {
+        m_settings.ssaoIntensity = intensity;
+        ClampSsaoValues();
+    }
+
+    void RenderSettingsPresenter::OnSsaoEditFinished()
+    {
+        SaveSettings();
+    }
+
+    float RenderSettingsPresenter::GetMinSsaoRadius() const
+    {
+        return kMinSsaoRadius;
+    }
+
+    float RenderSettingsPresenter::GetMaxSsaoRadius() const
+    {
+        return kMaxSsaoRadius;
+    }
+
+    float RenderSettingsPresenter::GetMinSsaoIntensity() const
+    {
+        return kMinSsaoIntensity;
+    }
+
+    float RenderSettingsPresenter::GetMaxSsaoIntensity() const
+    {
+        return kMaxSsaoIntensity;
+    }
+
+    void RenderSettingsPresenter::ClampSsaoValues()
+    {
+        if (m_settings.ssaoRadius < kMinSsaoRadius)
+        {
+            m_settings.ssaoRadius = kMinSsaoRadius;
+        }
+        if (m_settings.ssaoRadius > kMaxSsaoRadius)
+        {
+            m_settings.ssaoRadius = kMaxSsaoRadius;
+        }
+        if (m_settings.ssaoIntensity < kMinSsaoIntensity)
+        {
+            m_settings.ssaoIntensity = kMinSsaoIntensity;
+        }
+        if (m_settings.ssaoIntensity > kMaxSsaoIntensity)
+        {
+            m_settings.ssaoIntensity = kMaxSsaoIntensity;
+        }
     }
 
     void RenderSettingsPresenter::OnLightYawChanged(float yawDegrees)
