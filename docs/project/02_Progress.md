@@ -19,7 +19,7 @@
 | F2. 기본 메시 생성과 렌더링 | 진행 중 | 5/5 | M2, M5 | 마지막 기준(같은 도형 여러 개 = GPU 버퍼 1개)은 M3에서 큐브를 여러 개 만들어 확인했습니다. 명세에 있는 선택 하이라이트가 M5에 남아 있어서 "진행 중"으로 두었습니다. |
 | F3. 오브젝트 관리 | 진행 중 | 1/5 | M3, M6 | "삭제된 ID로 조회하면 nullptr"만 통과했습니다. 메뉴와 우클릭으로 생성 / 삭제는 되지만 복제와 단축키가 없어서 첫 기준은 아직입니다. Undo 관련 기준은 M6에서 합니다. |
 | F4. 픽킹 | 대기 | 0/5 | M5 | |
-| F5. 입력 처리 | 대기 | 0/4 | M4 | |
+| F5. 입력 처리 | 완료 | 4/4 | M4 | 단축키 표에 Ctrl+Z / Y / D는 M6에서 추가합니다. F 포커스 거리는 M5의 AABB가 생기면 메시 크기로 바꿉니다. |
 | F6. 그래픽스 기술 | 대기 | 0/6 | M7 ~ M10 | M2가 끝난 뒤 요청으로 추가된 기능입니다. |
 
 ## 2. 계획 대비 실제 일정
@@ -78,3 +78,8 @@
 - 한 일: Core에 Quat, ObjectId, EventBus를 만들고, Scene 모듈에 Scene / Transform / SceneObject를 만들었습니다. Editor에는 Selection, ObjectActions, Objects / Inspector 패널(MVP), Create / Edit / File 메뉴를 넣었습니다. 렌더러는 고정 도형 3개 대신 씬의 오브젝트를 그리게 바꿨습니다.
 - 막힌 일: ObjectId를 Scene에 두려고 했는데 Core의 EventBus가 이벤트에 ID를 실어야 해서 Core로 옮겼습니다. Scene의 조회 함수를 GetObject로 지으려다가 windows.h(wingdi.h)에 같은 이름의 매크로가 있다는 걸 알고 처음부터 FindObject로 지었습니다. (M1의 IsMinimized 일 때문에 미리 확인했습니다)
 - 다음에 할 일: Input 상태, deltaTime, EditorCamera, Shortcuts, 입력 분배 (M4)
+
+### M4 입력 + 카메라
+- 한 일: Input에 프레임 단위 눌림 / 뗌, 마우스 이동량, 휠을 추가하고 Timer로 deltaTime을 쟀습니다. EditorCamera(둘러보기, 비행, 궤도, 평행 이동, 줌, 포커스)와 Shortcuts(단축키 표)를 만들고, 메뉴의 단축키 글자도 같은 표에서 읽게 했습니다. 글자 입력 중에는 키보드를, 씬 뷰 밖에서는 카메라 드래그 시작을 막았습니다. F5 완료 기준 4개를 모두 확인했습니다.
+- 막힌 일: F2 이름 바꾸기는 Objects 패널 안의 일이라 Shortcuts가 직접 할 수 없었습니다. 이벤트로 보내면 "명령을 이벤트로 보내지 않는다" 규칙에 걸려서, Shortcuts가 눌렸다는 표시만 남기고 패널이 다음 프레임에 가져가게 했습니다.
+- 다음에 할 일: Ray / AABB / 삼각형 교차, Scene::Raycast, 클릭 판정, 선택 하이라이트 (M5)

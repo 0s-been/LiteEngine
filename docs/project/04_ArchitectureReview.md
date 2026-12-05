@@ -46,13 +46,13 @@ flowchart TB
 
 이 그림에서 볼 점은 화살표가 전부 바깥에서 안쪽(Core 방향)으로만 간다는 것입니다. Core와 Scene에서 나가는 화살표에는 외부 라이브러리가 없습니다. 그리고 DX12 라이브러리는 PRIVATE으로 연결해서, Renderer를 쓰는 Editor에는 d3dx12 include 경로가 넘어가지 않습니다.
 
-| 모듈 | 하는 일 | 현재 상태 (M3) |
+| 모듈 | 하는 일 | 현재 상태 (M4) |
 |---|---|---|
 | Core | 수학, 로그, 이벤트, ID, 기하 같은 순수 계산 | `Log`, `ILogSink`, `LE_ASSERT`, `Math`(Vec3, Quat, Mat4), `Geometry`, `Primitives`, `ObjectId`, `EventBus` |
 | Scene | 오브젝트, 트랜스폼, 메시 저장소, 레이캐스트 | `MeshLibrary`, `Scene`, `SceneObject`, `Transform` |
-| Platform | Win32 창과 입력을 감쌈 | `Window`, `Input`, `KeyCode` |
+| Platform | Win32 창과 입력을 감쌈 | `Window`, `Input`(프레임 단위 상태), `KeyCode`, `Timer` |
 | Renderer | DX12를 `IRenderer` 뒤에 감춤 | `IRenderer`, `Camera`, `DX12Renderer`와 내부 클래스 10개 |
-| Editor | 선택, Undo, 카메라 같은 에디터 기능과 화면(MVP) | `Selection`, `ObjectActions`, UI 셸과 메뉴, Console / Objects / Inspector(MVP), Scene 패널 |
+| Editor | 선택, Undo, 카메라 같은 에디터 기능과 화면(MVP) | `Selection`, `ObjectActions`, `EditorCamera`, `Shortcuts`, UI 셸과 메뉴, Console / Objects / Inspector(MVP), Scene 패널 |
 | App | 모든 객체를 만들고 연결하고, 메인 루프를 돌림 | `EditorApp`, `ImGuiLayer` |
 
 ### "안쪽은 바깥을 모른다"를 지키는 방법
@@ -251,6 +251,40 @@ classDiagram
 
 `ObjectActions`는 계획에 없던 클래스입니다. Create 메뉴(`EditorShellPresenter`)와 Objects 우클릭 메뉴(`ObjectListPresenter`)가 같은 일을 하는데, 각자 Scene을 고치면 같은 코드가 두 벌이 됩니다. 그래서 한 곳에 모았습니다. M6에서는 이 클래스 안만 Command 실행으로 바꾸면 되고, 부르는 쪽 Presenter는 그대로 둘 수 있을 것 같습니다.
 
+M4에서 입력을 쓰는 서비스 두 개가 생겼습니다.
+
+```mermaid
+classDiagram
+    class Input {
+        +NewFrame()
+        +IsDown() / IsPressed() / IsReleased()
+        +GetMouseDeltaX() / GetWheelDelta()
+    }
+    class Shortcuts {
+        +Update(input, keyboardBlocked)
+        +WasTriggered(action) bool
+        +GetLabel(action) string
+    }
+    class EditorCamera {
+        +Update(input, dt, hovered, keyboardBlocked)
+        +Focus(target, radius)
+        +GetCamera() Camera
+    }
+    class Camera {
+        +view: Mat4
+        +verticalFovDegrees
+    }
+    Shortcuts --> Input : 읽기만
+    EditorCamera --> Input : 읽기만
+    Shortcuts --> ObjectActions : Delete, Ctrl+N
+    Shortcuts --> EditorCamera : F 포커스
+    EditorCamera ..> Camera : 만들어 준다
+```
+
+`Input`은 상태 저장, `Shortcuts`는 해석, `EditorCamera`는 사용으로 나눴습니다. 키 배치를 바꾸려면 `Shortcuts`의 표만 고치면 되고, 메뉴에 보이는 "Ctrl+N" 글자도 같은 표에서 나와서 실제 키와 어긋나지 않습니다.
+
+`EditorCamera`는 카메라를 "피벗 + yaw / pitch + 거리"로 들고 있습니다. 궤도 회전은 피벗을 고정하고 방향만 바꾸고, 둘러보기는 위치를 고정하고 방향을 바꾼 뒤 피벗을 다시 계산합니다. 표현 하나로 조작 다섯 개를 다 처리할 수 있어서 이렇게 했습니다.
+
 `Selection`은 `ObjectDestroyed`를 구독해서, 지워진 오브젝트를 선택 목록에서 스스로 뺍니다. 삭제하는 쪽이 "선택에서도 빼 줘"를 따로 부르지 않아도 됩니다.
 ### 2.4 Editor UI (MVP)
 
@@ -319,7 +353,7 @@ M3에서 같은 고민이 또 있었습니다. Objects 패널에서 "지금 어�
 
 ### 3.1 한 프레임
 
-`EditorApp::Run`과 `EditorApp::Tick`의 실제 호출 순서입니다. 입력, 단축키, 카메라 단계는 아직 없습니다(M4).
+`EditorApp::Run`과 `EditorApp::Tick`의 실제 호출 순서입니다. 지침(01_Architecture 6절)의 순서와 같아졌습니다.
 
 ```mermaid
 sequenceDiagram
@@ -331,12 +365,14 @@ sequenceDiagram
     participant R as DX12Renderer
 
     App->>Win: PollEvents()
+    App->>App: input.NewFrame(), timer.Tick()
     App->>R: ResizeSwapChain() (창 크기가 바뀐 경우만)
     App->>SP: SetTextureId(R.GetSceneViewTextureId())
     App->>UI: BeginFrame()
     App->>Shell: Draw()
     Note over Shell: SceneView가 패널 크기를 SP.OnViewportResized()로 알림
     App->>R: ResizeSceneView(SP의 패널 크기)
+    App->>App: shortcuts.Update(), editorCamera.Update() (글자 입력 중이면 키보드 막음)
     App->>App: scene.FlushDestroyed() 지울 표시된 오브젝트를 실제로 지움
     App->>R: BeginFrame() 백버퍼 지우기, 상수 버퍼 영역 초기화
     App->>R: RenderScene() 씬 뷰 텍스처에 도형 그리기
@@ -417,6 +453,9 @@ M2에서 적은 `RenderScene`의 임시 도형 배치는 M3에서 씬 순회로 
 `Editor/src/UI/Views/EditorShellView.cpp`의 기본 레이아웃이 패널 이름("Objects", "Console" 등)을 문자열로 직접 씁니다. 각 View의 `GetName()`과 같은 문자열이 두 곳에 있는 셈이라, 이름을 바꾸면 레이아웃이 조용히 깨집니다.
 
 ### 6.2 이슈
+
+- F 포커스 거리를 오브젝트 스케일로만 어림해서, 크기 10인 Plane은 너무 가깝게 잡힙니다. M5에서 AABB가 생기면 고칩니다. (`Editor/src/Services/Shortcuts.cpp`)
+- F2 이름 바꾸기는 Shortcuts가 UI를 그린 뒤에 돌기 때문에 한 프레임 늦게 처리됩니다. 눈으로는 차이가 없어서 그대로 두었습니다.
 
 - 고해상도(DPI 배율) 모니터 대응을 하지 않았습니다. 배율이 100%가 아닌 화면에서는 글자가 흐리게 보일 수 있는데, 아직 확인하지 못했습니다.
 - `Log`는 여러 스레드에서 동시에 부르면 안전하지 않습니다. 지금은 스레드가 하나뿐이라 문제는 없습니다.
