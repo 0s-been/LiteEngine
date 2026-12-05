@@ -35,5 +35,9 @@ add_subdirectory(Engine/Renderer)
 add_subdirectory(Editor)
 add_subdirectory(App)
 
+# 7. 테스트 (콘솔 실행 파일)
+enable_testing()
+add_subdirectory(tests)
+
 # 6. Visual Studio에서 F5를 누르면 에디터가 실행되도록 시작 프로젝트 지정
 set_property(DIRECTORY ${CMAKE_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT LiteEditor)
