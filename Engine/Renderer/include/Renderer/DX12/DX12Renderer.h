@@ -76,6 +76,14 @@ namespace le::renderer
         void FreeSrv(uint64_t cpuHandle);
 
     private:
+        // RenderScene을 나눈 단계들
+        // 프레임 상수 두 벌(섀도우 패스용 빛 시점, 메인 패스용 카메라 시점)을 올린다. 업로드 영역이 모자라면 false
+        bool PushFrameConstants(const core::Mat4& viewProjection, const core::Mat4& lightViewProjection,
+                                const core::Vec3& lightDirection, bool drawShadows, uint64_t& outShadowFrameAddress,
+                                uint64_t& outFrameAddress);
+        // Debug View가 Final이 아니면 씬 뷰 컬러를 디버그 화면으로 덮어쓴다
+        void DrawDebugView(ID3D12GraphicsCommandList* commandList, const Camera& camera);
+
         // 선언 순서 = 생성 순서. 아래쪽이 위쪽을 참조한다
         std::unique_ptr<DX12Device> m_device;
         std::unique_ptr<DescriptorAllocator> m_rtvAllocator;

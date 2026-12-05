@@ -265,26 +265,10 @@ namespace le::renderer
         }
 
         // 4. 프레임 상수 두 벌: 섀도우 패스(빛 시점)와 메인 패스(카메라 시점)
-        FrameConstantData shadowFrameData;
-        shadowFrameData.viewProjection = core::Mat4::Transpose(lightViewProjection);
-        shadowFrameData.lightViewProjection = core::Mat4::Transpose(lightViewProjection);
-        shadowFrameData.lightDirection = lightDirection;
-        shadowFrameData.ambient = kAmbient;
-        shadowFrameData.shadowEnabled = 0.0f;
-        shadowFrameData.softShadows = 0.0f;
-        shadowFrameData.shadowBias = 0.0f;
-        shadowFrameData.shadowTexelSize = 0.0f;
-
-        FrameConstantData frameData = shadowFrameData;
-        frameData.viewProjection = core::Mat4::Transpose(viewProjection);
-        frameData.shadowEnabled = drawShadows ? 1.0f : 0.0f;
-        frameData.softShadows = m_settings.softShadows ? 1.0f : 0.0f;
-        frameData.shadowBias = m_settings.shadowBias;
-        frameData.shadowTexelSize = 1.0f / static_cast<float>(m_shadowMapPass->GetSize());
-
-        uint64_t shadowFrameAddress = m_frameConstants->Push(&shadowFrameData, sizeof(shadowFrameData));
-        uint64_t frameAddress = m_frameConstants->Push(&frameData, sizeof(frameData));
-        if (shadowFrameAddress == 0 || frameAddress == 0)
+        uint64_t shadowFrameAddress = 0;
+        uint64_t frameAddress = 0;
+        if (!PushFrameConstants(viewProjection, lightViewProjection, lightDirection, drawShadows, shadowFrameAddress,
+                                frameAddress))
         {
             return;
         }
@@ -319,29 +303,8 @@ namespace le::renderer
             m_skyboxPass->Draw(commandList, camera.view, projection);
         }
 
-        // 6-2. 깊이맵 보기: 방금 그린 깊이를 읽어서 컬러를 흑백 깊이 화면으로 덮어쓴다
-        //      하이라이트는 그다음에 그려서 깊이 화면에서도 무엇을 골랐는지 보이게 한다
-        if (m_settings.debugView == DebugView::Depth)
-        {
-            // far가 흰색 거리보다 짧으면 far까지를 0 ~ 1로 쓴다 (안 그러면 화면 전체가 어둡게만 보인다)
-            float maxDistance = kDepthViewMaxDistance;
-            if (camera.farPlane < maxDistance)
-            {
-                maxDistance = camera.farPlane;
-            }
-            m_sceneView->BeginDepthRead(commandList);
-            m_depthViewPass->Draw(commandList, m_sceneView->GetDepthSrv(), camera.nearPlane, camera.farPlane,
-                                  maxDistance);
-            m_sceneView->EndDepthRead(commandList);
-        }
-        else if (m_settings.debugView == DebugView::ShadowMap)
-        {
-            // 섀도우맵 보기: 씬 깊이는 읽지 않지만 깊이 보기 PSO가 DSV 없이 만들어져서 같은 방식으로 DSV를 푼다
-            m_sceneView->BeginDepthRead(commandList);
-            m_depthViewPass->DrawShadowMap(commandList, m_shadowMapPass->GetSrv(), m_sceneView->GetWidth(),
-                                           m_sceneView->GetHeight());
-            m_sceneView->EndDepthRead(commandList);
-        }
+        // 6-2. 디버그 화면: 하이라이트는 그다음에 그려서 디버그 화면에서도 무엇을 골랐는지 보이게 한다
+        DrawDebugView(commandList, camera);
 
         // 7. 선택 하이라이트: 선택된 오브젝트를 와이어프레임으로 한 번 더 그린다
         if (!selected.empty())
@@ -373,6 +336,64 @@ namespace le::renderer
         // 8. 이 다음에 ImGui가 백버퍼에 그리기 때문에 렌더 타깃을 백버퍼로 되돌려 둔다
         D3D12_CPU_DESCRIPTOR_HANDLE rtv = m_swapChain->GetRtv(m_frameIndex);
         commandList->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
+    }
+
+    bool DX12Renderer::PushFrameConstants(const core::Mat4& viewProjection, const core::Mat4& lightViewProjection,
+                                          const core::Vec3& lightDirection, bool drawShadows,
+                                          uint64_t& outShadowFrameAddress, uint64_t& outFrameAddress)
+    {
+        // 1. 섀도우 패스용: viewProjection 자리에 빛 행렬을 넣는다. 그림자 비교는 하지 않는다
+        FrameConstantData shadowFrameData;
+        shadowFrameData.viewProjection = core::Mat4::Transpose(lightViewProjection);
+        shadowFrameData.lightViewProjection = core::Mat4::Transpose(lightViewProjection);
+        shadowFrameData.lightDirection = lightDirection;
+        shadowFrameData.ambient = kAmbient;
+        shadowFrameData.shadowEnabled = 0.0f;
+        shadowFrameData.softShadows = 0.0f;
+        shadowFrameData.shadowBias = 0.0f;
+        shadowFrameData.shadowTexelSize = 0.0f;
+
+        // 2. 메인 패스용: 카메라 행렬과 그림자 설정
+        FrameConstantData frameData = shadowFrameData;
+        frameData.viewProjection = core::Mat4::Transpose(viewProjection);
+        frameData.shadowEnabled = drawShadows ? 1.0f : 0.0f;
+        frameData.softShadows = m_settings.softShadows ? 1.0f : 0.0f;
+        frameData.shadowBias = m_settings.shadowBias;
+        frameData.shadowTexelSize = 1.0f / static_cast<float>(m_shadowMapPass->GetSize());
+
+        outShadowFrameAddress = m_frameConstants->Push(&shadowFrameData, sizeof(shadowFrameData));
+        outFrameAddress = m_frameConstants->Push(&frameData, sizeof(frameData));
+        if (outShadowFrameAddress == 0 || outFrameAddress == 0)
+        {
+            return false;
+        }
+        return true;
+    }
+
+    void DX12Renderer::DrawDebugView(ID3D12GraphicsCommandList* commandList, const Camera& camera)
+    {
+        // 1. 깊이맵 보기: 방금 그린 깊이를 읽어서 컬러를 흑백 깊이 화면으로 덮어쓴다
+        if (m_settings.debugView == DebugView::Depth)
+        {
+            // far가 흰색 거리보다 짧으면 far까지를 0 ~ 1로 쓴다 (안 그러면 화면 전체가 어둡게만 보인다)
+            float maxDistance = kDepthViewMaxDistance;
+            if (camera.farPlane < maxDistance)
+            {
+                maxDistance = camera.farPlane;
+            }
+            m_sceneView->BeginDepthRead(commandList);
+            m_depthViewPass->Draw(commandList, m_sceneView->GetDepthSrv(), camera.nearPlane, camera.farPlane,
+                                  maxDistance);
+            m_sceneView->EndDepthRead(commandList);
+        }
+        else if (m_settings.debugView == DebugView::ShadowMap)
+        {
+            // 2. 섀도우맵 보기: 씬 깊이는 읽지 않지만 깊이 보기 PSO가 DSV 없이 만들어져서 같은 방식으로 DSV를 푼다
+            m_sceneView->BeginDepthRead(commandList);
+            m_depthViewPass->DrawShadowMap(commandList, m_shadowMapPass->GetSrv(), m_sceneView->GetWidth(),
+                                           m_sceneView->GetHeight());
+            m_sceneView->EndDepthRead(commandList);
+        }
     }
 
     void DX12Renderer::SetSettings(const RenderSettings& settings)
