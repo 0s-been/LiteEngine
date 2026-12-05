@@ -160,6 +160,10 @@ namespace le::editor
             {
                 outSettings.showCascades = ParseBool(value, outSettings.showCascades);
             }
+            else if (key == "alphaBlending")
+            {
+                outSettings.alphaBlending = ParseBool(value, outSettings.alphaBlending);
+            }
             else if (key == "softShadows")
             {
                 outSettings.softShadows = ParseBool(value, outSettings.softShadows);
@@ -217,6 +221,7 @@ namespace le::editor
         file << "lightPitch=" << settings.lightPitch << "\n";
         file << "shadows=" << (settings.shadows ? 1 : 0) << "\n";
         file << "softShadows=" << (settings.softShadows ? 1 : 0) << "\n";
+        file << "alphaBlending=" << (settings.alphaBlending ? 1 : 0) << "\n";
         file << "cascadedShadows=" << (settings.cascadedShadows ? 1 : 0) << "\n";
         file << "shadowDistance=" << settings.shadowDistance << "\n";
         file << "showCascades=" << (settings.showCascades ? 1 : 0) << "\n";

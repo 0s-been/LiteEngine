@@ -141,6 +141,10 @@ namespace le::editor
             {
                 m_presenter.OnCreateTextureTestClicked();
             }
+            if (ImGui::MenuItem("Transparency Test"))
+            {
+                m_presenter.OnCreateTransparencyTestClicked();
+            }
             ImGui::EndMenu();
         }
 

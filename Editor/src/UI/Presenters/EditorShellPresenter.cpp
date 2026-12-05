@@ -128,6 +128,11 @@ namespace le::editor
         m_actions.CreateTextureTest();
     }
 
+    void EditorShellPresenter::OnCreateTransparencyTestClicked()
+    {
+        m_actions.CreateTransparencyTest();
+    }
+
     void EditorShellPresenter::OnCreateEmptyClicked()
     {
         m_actions.CreateEmpty();

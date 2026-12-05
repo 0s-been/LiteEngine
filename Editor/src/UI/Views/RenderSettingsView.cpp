@@ -244,6 +244,14 @@ namespace le::editor
         ImGui::EndDisabled();
         ImGui::EndDisabled();
 
+        // 투명도
+        ImGui::SeparatorText("Transparency");
+        bool alphaBlending = settings.alphaBlending;
+        if (ImGui::Checkbox("Alpha Blending (back to front)", &alphaBlending))
+        {
+            m_presenter.OnAlphaBlendingChanged(alphaBlending);
+        }
+
         // 8. 최적화 기술
         ImGui::SeparatorText("Optimization");
         bool frustumCulling = settings.frustumCulling;
@@ -264,6 +272,7 @@ namespace le::editor
         ImGui::Text("Draw calls  %u (instanced batches %u)", stats.drawCalls, stats.instanceBatches);
         ImGui::Text("Shadow pass %u draw calls", stats.shadowDrawCalls);
         ImGui::Text("Prepass     %u draw calls", stats.prepassDrawCalls);
+        ImGui::Text("Transparent %u objects", stats.transparentObjects);
 
         ImGui::Separator();
         if (ImGui::Button("Reset to Default"))

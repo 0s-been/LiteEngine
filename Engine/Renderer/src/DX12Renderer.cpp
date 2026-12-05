@@ -340,22 +340,39 @@ namespace le::renderer
         frame.viewProjection = camera.view * frame.projection;
 
         // 2. 그릴 오브젝트를 고른다
-        //    drawableObjects: 그릴 수 있는 전부 (섀도우 패스용. 화면 밖 오브젝트도 화면 안에 그림자를 드리울 수 있다)
-        //    visibleObjects: 그중 카메라 절두체 안 (메인 패스용. 컬링이 꺼져 있으면 전부)
+        //    drawableObjects: 불투명 전부 (섀도우 패스용. 화면 밖 오브젝트도 화면 안에 그림자를 드리울 수 있다)
+        //    visibleObjects: 그중 카메라 절두체 안 (프리패스, 메인 패스용. 컬링이 꺼져 있으면 전부)
+        //    transparentObjects: 반투명이면서 절두체 안. 그림자를 드리우지 않고 프리패스(SSAO)에도 들어가지 않는다
         m_stats = RenderStats();
         frame.frustum = core::Frustum::FromViewProjection(frame.viewProjection);
-        frame.drawableObjects = CollectDrawableObjects(*frame.scene);
-        for (size_t i = 0; i < frame.drawableObjects.size(); ++i)
+        std::vector<const scene::SceneObject*> allObjects = CollectDrawableObjects(*frame.scene);
+        for (size_t i = 0; i < allObjects.size(); ++i)
         {
-            const scene::SceneObject* object = frame.drawableObjects[i];
+            const scene::SceneObject* object = allObjects[i];
             m_stats.totalObjects = m_stats.totalObjects + 1;
+            bool transparent = IsTransparentObject(*object, m_settings.alphaBlending);
+            if (!transparent)
+            {
+                frame.drawableObjects.push_back(object);
+            }
             if (m_settings.frustumCulling && !IsInFrustum(*object, *frame.meshes, frame.frustum))
             {
                 m_stats.culledObjects = m_stats.culledObjects + 1;
                 continue;
             }
-            frame.visibleObjects.push_back(object);
+            if (transparent)
+            {
+                frame.transparentObjects.push_back(object);
+            }
+            else
+            {
+                frame.visibleObjects.push_back(object);
+            }
         }
+        // 반투명은 뒤에서 앞으로 그려야 해서 카메라 거리로 정렬한다
+        core::Mat4 cameraToWorld = core::Mat4::Inverse(camera.view);
+        core::Vec3 cameraPosition(cameraToWorld.m[3][0], cameraToWorld.m[3][1], cameraToWorld.m[3][2]);
+        SortBackToFront(frame.transparentObjects, cameraPosition);
 
         // 3. 빛 행렬: CSM이면 카메라 절두체를 구간으로 나눠서, 아니면 씬 전체 상자에 맞춘다.
         //    그릴 것이 없으면 그림자도 없다
@@ -461,6 +478,15 @@ namespace le::renderer
 
         frame.frameAddress = m_frameConstants->Push(&frameData, sizeof(frameData));
         if (frame.frameAddress == 0)
+        {
+            return false;
+        }
+
+        // 4. 반투명 패스용: SSAO만 끈다. AO 텍스처에는 반투명 물체 "뒤"의 가림이 들어 있어서 그대로 읽으면 틀린다
+        FrameConstantData transparentFrameData = frameData;
+        transparentFrameData.ssaoEnabled = 0.0f;
+        frame.transparentFrameAddress = m_frameConstants->Push(&transparentFrameData, sizeof(transparentFrameData));
+        if (frame.transparentFrameAddress == 0)
         {
             return false;
         }
@@ -594,10 +620,24 @@ namespace le::renderer
                                m_settings.gammaCorrection);
         }
 
-        // 3. 디버그 화면: 하이라이트는 그다음에 그려서 디버그 화면에서도 무엇을 골랐는지 보이게 한다
+        // 3. 반투명: 불투명과 하늘을 다 그린 뒤에, 먼 것부터 하나씩 (인스턴싱으로 묶으면 순서가 깨진다)
+        if (!frame.transparentObjects.empty())
+        {
+            ScenePassBindings transparentBindings = bindings;
+            transparentBindings.frameAddress = frame.transparentFrameAddress;
+            RenderStats transparentStats;
+            DrawObjectList(commandList, *m_pipeline, ScenePipelineKind::Transparent, ScenePipelineKind::Transparent,
+                           transparentBindings, *m_meshCache, *m_frameConstants, *frame.meshes,
+                           frame.transparentObjects, false, transparentStats);
+            m_stats.drawnObjects = m_stats.drawnObjects + transparentStats.drawnObjects;
+            m_stats.drawCalls = m_stats.drawCalls + transparentStats.drawCalls;
+            m_stats.transparentObjects = transparentStats.drawnObjects;
+        }
+
+        // 4. 디버그 화면: 하이라이트는 그다음에 그려서 디버그 화면에서도 무엇을 골랐는지 보이게 한다
         DrawDebugView(commandList, *frame.camera, frame.shadowCascades.count);
 
-        // 4. 선택 하이라이트
+        // 5. 선택 하이라이트
         DrawHighlights(frame, bindings);
 
         m_sceneView->EndRender(commandList);

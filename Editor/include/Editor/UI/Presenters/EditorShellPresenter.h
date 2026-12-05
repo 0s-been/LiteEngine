@@ -53,6 +53,7 @@ namespace le::editor
         void OnCreateTestGridClicked();
         void OnCreateMaterialTestClicked();
         void OnCreateTextureTestClicked();
+        void OnCreateTransparencyTestClicked();
 
     private:
         ObjectActions& m_actions;

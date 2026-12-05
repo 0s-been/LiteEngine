@@ -40,6 +40,8 @@ namespace le::editor
         void CreateMaterialTest();
         // 확인용: 표면 텍스처 세 가지(타일, 벽돌, 돌기)를 큐브와 바닥 조각에 붙인다 (알베도 + 노멀맵, M14)
         void CreateTextureTest();
+        // 확인용: 색이 다른 반투명 판 3장을 앞뒤로 겹쳐 놓는다 (알파 블렌딩, M15)
+        void CreateTransparencyTest();
         // 선택된 오브젝트를 복제하고 복제본을 선택한다. 이름 뒤에 " (1)"이 붙는다
         void DuplicateSelected();
         void DeleteSelected();

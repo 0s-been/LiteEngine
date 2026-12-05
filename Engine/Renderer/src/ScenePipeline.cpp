@@ -75,6 +75,11 @@ namespace le::renderer
             {
                 return false;
             }
+            if (!CreatePipelineState(vertexShader.Get(), litPixelShader.Get(), ScenePipelineKind::Transparent,
+                                     sampleCounts[i], L"MeshTransparentPSO", m_transparentPipelineState[i]))
+            {
+                return false;
+            }
         }
 
         // 4. 섀도우 / 프리패스 PSO (항상 1x). 섀도우 PSO는 정점 셰이더를 그대로 쓰고 픽셀 셰이더가 없다
@@ -134,6 +139,21 @@ namespace le::renderer
             depthStencil.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
         }
 
+        CD3DX12_BLEND_DESC blend(D3D12_DEFAULT);
+        if (kind == ScenePipelineKind::Transparent)
+        {
+            // 반투명: 결과 = 내 색 x 알파 + 이미 그려진 색 x (1 - 알파)
+            // 깊이는 검사만 한다. 쓰면 뒤에 그릴 반투명 물체가 가려져서 안 보인다
+            blend.RenderTarget[0].BlendEnable = TRUE;
+            blend.RenderTarget[0].SrcBlend = D3D12_BLEND_SRC_ALPHA;
+            blend.RenderTarget[0].DestBlend = D3D12_BLEND_INV_SRC_ALPHA;
+            blend.RenderTarget[0].BlendOp = D3D12_BLEND_OP_ADD;
+            blend.RenderTarget[0].SrcBlendAlpha = D3D12_BLEND_ONE;
+            blend.RenderTarget[0].DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
+            blend.RenderTarget[0].BlendOpAlpha = D3D12_BLEND_OP_ADD;
+            depthStencil.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
+        }
+
         // 3. PSO
         D3D12_GRAPHICS_PIPELINE_STATE_DESC desc = {};
         desc.pRootSignature = m_rootSignature.Get();
@@ -142,7 +162,7 @@ namespace le::renderer
         // [주의] 개수를 숫자로 적어 두면 레이아웃을 늘릴 때 같이 고치는 것을 잊는다 (M10에서 실제로 겪음). 배열 크기로 구한다
         desc.InputLayout.NumElements = static_cast<UINT>(sizeof(inputLayout) / sizeof(inputLayout[0]));
         desc.RasterizerState = rasterizer;
-        desc.BlendState = CD3DX12_BLEND_DESC(D3D12_DEFAULT);
+        desc.BlendState = blend;
         desc.DepthStencilState = depthStencil;
         desc.SampleMask = UINT_MAX;
         desc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
@@ -185,6 +205,7 @@ namespace le::renderer
         for (int i = 0; i < kPipelineSampleVariants; ++i)
         {
             m_highlightPipelineState[i].Reset();
+            m_transparentPipelineState[i].Reset();
             m_litInstancedPipelineState[i].Reset();
             m_litPipelineState[i].Reset();
         }
@@ -204,6 +225,10 @@ namespace le::renderer
         if (kind == ScenePipelineKind::Highlight)
         {
             commandList->SetPipelineState(m_highlightPipelineState[variant].Get());
+        }
+        else if (kind == ScenePipelineKind::Transparent)
+        {
+            commandList->SetPipelineState(m_transparentPipelineState[variant].Get());
         }
         else if (kind == ScenePipelineKind::LitInstanced)
         {

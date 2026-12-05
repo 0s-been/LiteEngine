@@ -75,6 +75,13 @@ namespace le::renderer
     bool ComputeObjectsBounds(const std::vector<const scene::SceneObject*>& objects, const scene::MeshLibrary& meshes,
                               core::AABB& outBounds);
 
+    // 반투명으로 그려야 하는지 (알파 블렌딩이 켜져 있고 Base Color 알파가 1보다 작다)
+    bool IsTransparentObject(const scene::SceneObject& object, bool alphaBlending);
+
+    // 반투명 목록을 카메라에서 먼 것부터 가까운 것 순서로 정렬한다 (오브젝트 위치까지의 거리 기준)
+    // 블렌딩은 "이미 그려진 색" 위에 섞어서, 뒤에 있는 것부터 그려야 앞의 물체를 통해 뒤가 비친다
+    void SortBackToFront(std::vector<const scene::SceneObject*>& objects, const core::Vec3& cameraPosition);
+
     // yaw / pitch(도)로 빛이 "나아가는" 방향(정규화)을 만든다. pitch가 높을수록 아래로 내리쬔다
     core::Vec3 MakeLightDirection(float yawDegrees, float pitchDegrees);
 }

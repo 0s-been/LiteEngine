@@ -164,6 +164,33 @@ namespace le::editor
         m_history.Execute(std::make_unique<CreateObjectCommand>(m_scene, objects, "Create Texture Test"));
     }
 
+    void ObjectActions::CreateTransparencyTest()
+    {
+        // 얇은 판(납작한 큐브) 3장을 카메라 쪽(z < 0)에 앞뒤로 조금씩 겹쳐 놓는다.
+        // 뒤에서 앞 순서로 그려야 앞 판을 통해 뒤 판과 예제 오브젝트가 비친다
+        const char* names[3] = { "Red Glass", "Green Glass", "Blue Glass" };
+        scene::Color colors[3] = { scene::Color{ 0.95f, 0.25f, 0.20f, 0.45f },
+                                   scene::Color{ 0.25f, 0.90f, 0.30f, 0.45f },
+                                   scene::Color{ 0.20f, 0.45f, 0.95f, 0.45f } };
+
+        std::vector<scene::SceneObject> objects;
+        for (int i = 0; i < 3; ++i)
+        {
+            scene::SceneObject pane;
+            pane.name = names[i];
+            pane.hasMeshRenderer = true;
+            pane.meshRenderer.mesh = m_meshes.GetPrimitiveMesh(core::PrimitiveType::Cube);
+            pane.transform.SetPosition(core::Vec3(-1.2f + 1.2f * static_cast<float>(i), 1.0f,
+                                                  -1.2f - 0.8f * static_cast<float>(i)));
+            pane.transform.SetScale(core::Vec3(2.0f, 2.0f, 0.1f));
+            pane.meshRenderer.material.baseColor = colors[i];
+            pane.meshRenderer.material.roughness = 0.2f;
+            objects.push_back(pane);
+        }
+
+        m_history.Execute(std::make_unique<CreateObjectCommand>(m_scene, objects, "Create Transparency Test"));
+    }
+
     void ObjectActions::CreateTestGrid()
     {
         // 격자 크기와 간격. 원점을 가운데로 두고 바닥(y = 0) 위에 놓는다

@@ -433,6 +433,12 @@ namespace le::editor
         }
     }
 
+    void RenderSettingsPresenter::OnAlphaBlendingChanged(bool enabled)
+    {
+        m_settings.alphaBlending = enabled;
+        SaveSettings();
+    }
+
     void RenderSettingsPresenter::OnParallaxChanged(bool enabled)
     {
         m_settings.parallax = enabled;

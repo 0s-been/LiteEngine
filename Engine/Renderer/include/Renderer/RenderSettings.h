@@ -48,6 +48,7 @@ namespace le::renderer
         float shadowDistance = 50.0f; // CSM에서 그림자를 그리는 카메라 깊이 (이보다 멀면 그림자가 없다)
         bool showCascades = false;   // CSM 구간마다 색을 칠한다 (빨강, 초록, 파랑)
         float shadowBias = 0.002f;   // 섀도우맵 깊이(0 ~ 1) 단위. 너무 작으면 줄무늬(acne), 너무 크면 그림자가 뜬다
+        bool alphaBlending = true;   // Base Color 알파가 1보다 작은 오브젝트를 반투명으로 (끄면 알파를 무시하고 불투명)
     };
 
     // 마지막 RenderScene의 통계
@@ -60,5 +61,6 @@ namespace le::renderer
         uint32_t instanceBatches = 0; // 인스턴싱으로 묶어서 그린 묶음 수
         uint32_t shadowDrawCalls = 0; // 섀도우 패스의 드로우콜 수 (drawCalls에는 넣지 않는다)
         uint32_t prepassDrawCalls = 0; // 노멀 + 깊이 프리패스의 드로우콜 수 (필요할 때만 그린다)
+        uint32_t transparentObjects = 0; // 반투명으로 그린 오브젝트 (drawnObjects에도 들어간다)
     };
 }

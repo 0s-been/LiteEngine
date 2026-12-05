@@ -278,6 +278,39 @@ namespace le::renderer
         return hasAny;
     }
 
+    bool IsTransparentObject(const scene::SceneObject& object, bool alphaBlending)
+    {
+        if (!alphaBlending)
+        {
+            return false;
+        }
+        return object.meshRenderer.material.baseColor.a < 1.0f;
+    }
+
+    // 카메라까지 거리의 제곱 (비교만 하니 제곱근은 구하지 않는다)
+    static float GetDistanceSquared(const scene::SceneObject& object, const core::Vec3& cameraPosition)
+    {
+        core::Vec3 offset = object.transform.GetPosition() - cameraPosition;
+        return core::Dot(offset, offset);
+    }
+
+    void SortBackToFront(std::vector<const scene::SceneObject*>& objects, const core::Vec3& cameraPosition)
+    {
+        // 삽입 정렬: 반투명 오브젝트는 보통 몇 개 안 돼서 단순한 방법으로 충분하다
+        for (size_t i = 1; i < objects.size(); ++i)
+        {
+            const scene::SceneObject* current = objects[i];
+            float currentDistance = GetDistanceSquared(*current, cameraPosition);
+            size_t j = i;
+            while (j > 0 && GetDistanceSquared(*objects[j - 1], cameraPosition) < currentDistance)
+            {
+                objects[j] = objects[j - 1];
+                j = j - 1;
+            }
+            objects[j] = current;
+        }
+    }
+
     core::Vec3 MakeLightDirection(float yawDegrees, float pitchDegrees)
     {
         // 수평 성분의 길이가 cos(pitch), 아래로 내려가는 성분이 sin(pitch)

@@ -164,6 +164,17 @@ namespace le::editor
             }
             m_colorWasActive = colorActive;
 
+            // Opacity(Base Color 알파): 1보다 작으면 반투명으로 그린다 (M15). 드래그 한 번 = Undo 한 번
+            float opacity = state.material.baseColor.a;
+            bool opacityChanged = ImGui::SliderFloat("Opacity", &opacity, 0.0f, 1.0f, "%.2f");
+            ReportEditState();
+            if (opacityChanged)
+            {
+                scene::Material newMaterial = state.material;
+                newMaterial.baseColor.a = opacity;
+                m_presenter.OnMaterialChanged(newMaterial);
+            }
+
             // Metallic / Roughness: 드래그 한 번 = Undo 한 번 (Transform과 같은 방식)
             float metallic = state.material.metallic;
             bool metallicChanged = ImGui::SliderFloat("Metallic", &metallic, 0.0f, 1.0f, "%.2f");

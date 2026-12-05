@@ -37,9 +37,13 @@ namespace le::renderer
         core::Mat4 viewProjection;
         core::Frustum frustum;
 
-        // 3. 그릴 목록: 그릴 수 있는 전부(섀도우 패스용) / 그중 절두체 안(화면용)
+        // 3. 그릴 목록
+        //    drawableObjects: 불투명 오브젝트 전부 (섀도우 패스용, 카메라 컬링 전)
+        //    visibleObjects: 그중 절두체 안 (프리패스, 메인 패스용)
+        //    transparentObjects: 반투명이면서 절두체 안. 카메라에서 먼 것부터 (M15)
         std::vector<const scene::SceneObject*> drawableObjects;
         std::vector<const scene::SceneObject*> visibleObjects;
+        std::vector<const scene::SceneObject*> transparentObjects;
 
         // 4. 빛과 그림자
         core::Vec3 lightDirection;
@@ -50,5 +54,6 @@ namespace le::renderer
         // 5. 프레임 상수의 GPU 주소 (섀도우 패스용 빛 시점, 나머지 패스용 카메라 시점)
         uint64_t shadowFrameAddresses[kMaxShadowCascades] = {}; // 구간마다 빛 시점 하나
         uint64_t frameAddress = 0;
+        uint64_t transparentFrameAddress = 0; // 반투명 패스용 (SSAO를 끈 것만 다르다)
     };
 }
