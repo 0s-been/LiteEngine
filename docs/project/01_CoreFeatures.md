@@ -345,7 +345,7 @@ sequenceDiagram
 
 ### 3.6 그래픽스 기술
 
-M6까지 만든 핵심 기능 위에 그래픽스 기술을 하나씩 얹고 있습니다. 기술마다 켜고 끄면서 차이를 볼 수 있게 하는 것이 목표입니다. M10까지 Render Settings 패널, 절두체 컬링, GPU 인스턴싱, 깊이맵 보기, 큐브맵 스카이박스, 섀도우맵, SSAO, MSAA, PBR, 노멀맵을 넣었습니다. M11에서는 HDR, 톤 매핑, 감마 보정을, M12에서는 IBL을, M13에서는 FXAA와 CSM을, M14에서는 알베도 텍스처와 시차 매핑을, M15에서는 알파 블렌딩을, M16에서는 GPU 컬링을 넣었습니다. M17부터는 조명 구조(F8)로 다중 광원을 넣었습니다.
+M6까지 만든 핵심 기능 위에 그래픽스 기술을 하나씩 얹고 있습니다. 기술마다 켜고 끄면서 차이를 볼 수 있게 하는 것이 목표입니다. M10까지 Render Settings 패널, 절두체 컬링, GPU 인스턴싱, 깊이맵 보기, 큐브맵 스카이박스, 섀도우맵, SSAO, MSAA, PBR, 노멀맵을 넣었습니다. M11에서는 HDR, 톤 매핑, 감마 보정을, M12에서는 IBL을, M13에서는 FXAA와 CSM을, M14에서는 알베도 텍스처와 시차 매핑을, M15에서는 알파 블렌딩을, M16에서는 GPU 컬링을 넣었습니다. M17부터는 조명 구조(F8)로 다중 광원, 디퍼드 렌더링을 넣었습니다.
 
 #### 동작 방식
 
@@ -412,6 +412,14 @@ GPU 컬링은 M16에서 넣었습니다. 지금까지의 절두체 컬링은 CPU
 - 지금은 포워드 방식이라 오브젝트를 그리는 픽셀 셰이더가 픽셀마다 모든 빛을 돌면서 계산합니다. 빛이 많아질수록 느려지는 이 구조가 M18(디퍼드), M19(포워드+)에서 비교할 대상입니다.
 - 점광원 / 스포트는 그림자를 만들지 않습니다. 해(방향광)가 밝으면 점광원이 잘 안 보여서 Light > Sun Intensity로 해를 어둡게 할 수 있습니다.
 
+디퍼드 렌더링은 M18에서 넣었고 Render Settings > View > Render Path에서 Forward / Deferred를 고릅니다. 포워드는 오브젝트를 그리면서 픽셀마다 조명까지 바로 계산합니다. 그래서 물체가 겹친 곳은 뒤 물체의 조명도 계산했다가 앞 물체에 덮여서 버려집니다. 디퍼드는 두 단계로 나눕니다.
+1. G-Buffer 패스: 불투명 오브젝트를 그리면서 조명 없이 "표면 정보"(색, metallic, roughness, 노멀, 깊이)만 텍스처 여러 장에 씁니다. 겹친 곳은 깊이 검사로 가장 앞 물체만 남습니다.
+2. 조명 패스: 화면을 덮는 삼각형 하나를 그리면서 픽셀마다 G-Buffer를 읽고 조명을 계산합니다. 그래서 조명은 화면 픽셀 수만큼만 계산합니다.
+- 조명 계산 코드(그림자, SSAO, PBR, IBL, 점광원)는 포워드와 같은 함수를 씁니다. 그래서 두 방식의 결과 화면이 거의 같습니다.
+- 반투명 물체는 G-Buffer에 넣을 수 없어서(픽셀마다 표면 하나만 저장) 디퍼드에서도 조명 패스 뒤에 포워드로 그립니다. 하늘, 빛 아이콘, 선택 하이라이트도 마찬가지입니다.
+- G-Buffer는 픽셀마다 표면 하나라서 MSAA와 같이 쓸 수 없습니다. Deferred를 고르면 MSAA는 꺼지고, 가장자리는 FXAA로 부드럽게 할 수 있습니다.
+- Stats 아래에 패스마다 GPU가 걸린 시간(밀리초)이 나옵니다. 렌더링 방식을 비교할 때 봅니다.
+
 #### 사용자 조작 흐름
 
 1. 아래쪽 Render Settings 탭을 엽니다. (안 보이면 Window > Reset Layout)
@@ -428,8 +436,9 @@ GPU 컬링은 M16에서 넣었습니다. 지금까지의 절두체 컬링은 CPU
 12. Create > Transparency Test를 누르면 색이 다른 반투명 판 3장이 생깁니다. 카메라를 돌려 보면 판끼리 겹친 곳에서 색이 섞이고 뒤의 오브젝트가 비칩니다. 오브젝트의 Opacity를 낮추면 반투명이 됩니다.
 13. Create > Test Grid를 만들고 Optimization > GPU Culling을 켜고 끄며 화면이 같은지, Stats의 drawn / culled 수가 같은지 봅니다.
 14. Create > Light Test로 점광원 64개를 만들고, Light > Sun Intensity를 0으로 내리면 빛마다 색이 다른 둥근 빛이 바닥에 생깁니다. Local Lights > Point / Spot Lights로 켜고 끕니다.
-15. Image 구역에서 Tone Mapping (ACES), Gamma Correction (sRGB)을 껐다 켜며 비교합니다. 둘 다 끄면 M10까지의 화면입니다. Exposure를 +3까지 올려 보면, 톤 매핑이 켜져 있을 때는 밝은 곳이 부드럽게 눌리고 꺼져 있을 때는 하얗게 뭉칩니다.
-16. Reset to Default로 처음 설정으로 돌아갑니다. 설정은 껐다 켜도 남아 있습니다.
+15. Render Path를 Deferred로 바꾸면 화면은 거의 그대로이고, Stats의 GPU time에서 G-Buffer 시간이 생기고 Main 시간이 바뀝니다.
+16. Image 구역에서 Tone Mapping (ACES), Gamma Correction (sRGB)을 껐다 켜며 비교합니다. 둘 다 끄면 M10까지의 화면입니다. Exposure를 +3까지 올려 보면, 톤 매핑이 켜져 있을 때는 밝은 곳이 부드럽게 눌리고 꺼져 있을 때는 하얗게 뭉칩니다.
+17. Reset to Default로 처음 설정으로 돌아갑니다. 설정은 껐다 켜도 남아 있습니다.
 
 #### 주요 모듈
 
@@ -460,6 +469,8 @@ GPU 컬링은 M16에서 넣었습니다. 지금까지의 절두체 컬링은 CPU
 | `Light`, `LightType` | Scene | 점광원 / 스포트의 값 (종류, 색, 세기, 범위, 각도). 위치 / 방향은 Transform |
 | `SetLightCommand` | Editor | 빛 편집 Undo / Redo |
 | `CollectLights`, `LightData` | Renderer (내부) | 씬의 빛을 셰이더용 배열(t8)로 모으기 |
+| `GBufferPass` | Renderer (내부) | 디퍼드 G-Buffer 텍스처 4장과 Begin / End |
+| `GpuTimer` | Renderer (내부) | 타임스탬프 쿼리로 패스마다 GPU 시간 재기 |
 | `ShaderCompiler` | Renderer (내부) | HLSL 컴파일 (파이프라인과 패스가 같이 씀) |
 | `RenderSettingsPresenter` / `RenderSettingsView` | Editor/UI | 패널 |
 | `RenderSettingsStore` | Editor/Services | `render_settings.ini` 읽기 / 쓰기 |
