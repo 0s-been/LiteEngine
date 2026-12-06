@@ -322,6 +322,20 @@ namespace le::editor
         ClampLightAngles();
     }
 
+    void RenderSettingsPresenter::OnSunIntensityChanged(float intensity)
+    {
+        // 0 ~ 3 (슬라이더에 직접 숫자를 넣어도 이 범위로)
+        if (intensity < 0.0f)
+        {
+            intensity = 0.0f;
+        }
+        if (intensity > 3.0f)
+        {
+            intensity = 3.0f;
+        }
+        m_settings.sunIntensity = intensity;
+    }
+
     void RenderSettingsPresenter::OnLightEditFinished()
     {
         SaveSettings();
@@ -437,6 +451,18 @@ namespace le::editor
         {
             m_settings.shadowDistance = kMaxShadowDistance;
         }
+    }
+
+    void RenderSettingsPresenter::OnPointLightsChanged(bool enabled)
+    {
+        m_settings.pointLights = enabled;
+        SaveSettings();
+    }
+
+    void RenderSettingsPresenter::OnLightIconsChanged(bool enabled)
+    {
+        m_settings.lightIcons = enabled;
+        SaveSettings();
     }
 
     void RenderSettingsPresenter::OnAlphaBlendingChanged(bool enabled)

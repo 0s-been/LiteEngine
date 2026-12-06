@@ -80,6 +80,12 @@ namespace le::renderer
     void BindSurfaceTextures(ID3D12GraphicsCommandList* commandList, const ScenePassBindings& bindings,
                              scene::NormalMap normalMap, scene::AlbedoMap albedoMap);
 
+    // 씬의 빛 오브젝트(활성)를 셰이더용 배열로 모은다. maxCount를 넘으면 앞에서부터 maxCount개만 (M17)
+    std::vector<LightData> CollectLights(const scene::Scene& scene, uint32_t maxCount);
+
+    // 빛 아이콘(작은 구)의 월드 행렬. 크기는 픽킹 구(scene::kLightIconRadius)와 같다
+    core::Mat4 MakeLightIconWorld(const scene::SceneObject& lightObject);
+
     // 반투명으로 그려야 하는지 (알파 블렌딩이 켜져 있고 Base Color 알파가 1보다 작다)
     bool IsTransparentObject(const scene::SceneObject& object, bool alphaBlending);
 

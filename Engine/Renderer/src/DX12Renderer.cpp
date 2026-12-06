@@ -392,6 +392,13 @@ namespace le::renderer
         core::Vec3 cameraPosition(cameraToWorld.m[3][0], cameraToWorld.m[3][1], cameraToWorld.m[3][2]);
         SortBackToFront(frame.transparentObjects, cameraPosition);
 
+        // 2-1. 빛 목록 (M17): 점광원 / 스포트. 끄면 빈 목록이라 방향광만 남는다
+        if (m_settings.pointLights)
+        {
+            frame.lights = CollectLights(*frame.scene, kMaxLights);
+        }
+        m_stats.lightCount = static_cast<uint32_t>(frame.lights.size());
+
         // 3. 빛 행렬: CSM이면 카메라 절두체를 구간으로 나눠서, 아니면 씬 전체 상자에 맞춘다.
         //    그릴 것이 없으면 그림자도 없다
         frame.lightDirection = MakeLightDirection(m_settings.lightYaw, m_settings.lightPitch);
@@ -458,8 +465,8 @@ namespace le::renderer
         baseData.cascadeNormalOffsets[3] = 0.0f;
         baseData.parallaxEnabled = 0.0f;
         baseData.parallaxScale = 0.0f;
-        baseData.padding3[0] = 0.0f;
-        baseData.padding3[1] = 0.0f;
+        baseData.lightCount = 0.0f;
+        baseData.sunIntensity = 0.0f;
 
         // 2. 섀도우 패스용: 구간마다 viewProjection 자리에 그 구간의 빛 행렬을 넣는다
         for (uint32_t i = 0; i < cascades.count; ++i)
@@ -493,9 +500,27 @@ namespace le::renderer
         frameData.showCascades = m_settings.showCascades ? 1.0f : 0.0f;
         frameData.parallaxEnabled = m_settings.parallax ? 1.0f : 0.0f;
         frameData.parallaxScale = m_settings.parallaxScale;
+        frameData.lightCount = static_cast<float>(frame.lights.size());
+        frameData.sunIntensity = m_settings.sunIntensity;
 
         frame.frameAddress = m_frameConstants->Push(&frameData, sizeof(frameData));
         if (frame.frameAddress == 0)
+        {
+            return false;
+        }
+
+        // 3-1. 빛 목록 (t8). 빛이 없어도 셰이더가 읽는 루트 SRV는 항상 채워야 해서 빈 빛 하나를 올린다
+        if (frame.lights.empty())
+        {
+            LightData emptyLight = {};
+            frame.lightsAddress = m_frameConstants->Push(&emptyLight, sizeof(emptyLight));
+        }
+        else
+        {
+            uint32_t lightBytes = static_cast<uint32_t>(sizeof(LightData) * frame.lights.size());
+            frame.lightsAddress = m_frameConstants->Push(frame.lights.data(), lightBytes);
+        }
+        if (frame.lightsAddress == 0)
         {
             return false;
         }
@@ -719,6 +744,7 @@ namespace le::renderer
         bindings.irradianceMap = m_iblPass->GetIrradianceSrv();
         bindings.prefilteredMap = m_iblPass->GetPrefilteredSrv();
         bindings.brdfLut = m_iblPass->GetBrdfLutSrv();
+        bindings.lights = frame.lightsAddress;
         m_textureCache->UploadIfNeeded(commandList);  // 첫 프레임에만 실제로 올린다 (씬 뷰 렌더 타깃을 묶기 전에)
 
         // 1. 오브젝트 (인스턴싱이 켜져 있으면 메시 + 노멀맵별로 묶어서)
@@ -733,6 +759,9 @@ namespace le::renderer
                            *m_meshCache, *m_frameConstants, *frame.meshes, frame.visibleObjects, m_settings.instancing,
                            m_stats);
         }
+
+        // 1-1. 빛 아이콘: 빛 위치에 빛 색의 작은 구 (조명 없음). 깊이를 써서 물체 뒤에 있으면 가려진다
+        DrawLightIcons(frame, bindings);
 
         // 2. 스카이박스: 오브젝트 뒤(깊이가 1로 남은 곳)에만 하늘을 그린다
         if (m_settings.skybox)
@@ -829,6 +858,18 @@ namespace le::renderer
         highlightMaterial.baseColor = kHighlightColor;
         for (size_t i = 0; i < selected.size(); ++i)
         {
+            // 빛 오브젝트는 아이콘 구를 와이어프레임으로 (M17)
+            const scene::SceneObject* lightObject = frame.scene->FindObject(selected[i]);
+            if (lightObject != nullptr && lightObject->active && lightObject->hasLight)
+            {
+                if (DrawMesh(frame.commandList, *m_meshCache, *m_frameConstants, *frame.meshes,
+                             frame.meshes->GetPrimitiveMesh(core::PrimitiveType::Sphere),
+                             MakeLightIconWorld(*lightObject), highlightMaterial))
+                {
+                    m_stats.drawCalls = m_stats.drawCalls + 1;
+                }
+            }
+
             const scene::SceneObject* object = FindDrawableObject(*frame.scene, selected[i]);
             if (object == nullptr)
             {
@@ -841,6 +882,44 @@ namespace le::renderer
 
             if (DrawMesh(frame.commandList, *m_meshCache, *m_frameConstants, *frame.meshes, object->meshRenderer.mesh,
                          object->transform.GetWorldMatrix(), highlightMaterial))
+            {
+                m_stats.drawCalls = m_stats.drawCalls + 1;
+            }
+        }
+    }
+
+    // 빛 아이콘 (M17)
+    //   읽기: 씬의 빛 오브젝트
+    //   쓰기: 씬 뷰 컬러 / 깊이
+    void DX12Renderer::DrawLightIcons(FrameContext& frame, const ScenePassBindings& bindings)
+    {
+        if (!m_settings.lightIcons)
+        {
+            return;
+        }
+        scene::MeshId sphere = frame.meshes->GetPrimitiveMesh(core::PrimitiveType::Sphere);
+        bool pipelineBound = false;
+        const std::vector<core::ObjectId>& objectIds = frame.scene->GetObjectIds();
+        for (size_t i = 0; i < objectIds.size(); ++i)
+        {
+            const scene::SceneObject* object = frame.scene->FindObject(objectIds[i]);
+            if (object == nullptr || !object->active || !object->hasLight)
+            {
+                continue;
+            }
+            // 아이콘이 하나도 없으면 PSO를 바꾸지 않는다
+            if (!pipelineBound)
+            {
+                m_pipeline->Bind(frame.commandList, ScenePipelineKind::LightIcon, bindings);
+                pipelineBound = true;
+            }
+
+            // 색은 빛 색 그대로 (PSUnlit)
+            scene::Material iconMaterial;
+            iconMaterial.baseColor = object->light.color;
+            iconMaterial.baseColor.a = 1.0f;
+            if (DrawMesh(frame.commandList, *m_meshCache, *m_frameConstants, *frame.meshes, sphere,
+                         MakeLightIconWorld(*object), iconMaterial))
             {
                 m_stats.drawCalls = m_stats.drawCalls + 1;
             }

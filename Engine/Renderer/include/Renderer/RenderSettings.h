@@ -43,12 +43,15 @@ namespace le::renderer
         // 기본값은 M7까지 쓰던 고정 방향 (0.4, -1, 0.6)과 같다
         float lightYaw = 34.0f;
         float lightPitch = 54.0f;
+        float sunIntensity = 1.0f;   // 방향광(해) 세기 배율. 낮추면 점광원 / 스포트가 잘 보인다 (M17)
         bool shadows = true;         // 방향광 섀도우맵
         bool softShadows = true;     // PCF 3x3 (끄면 한 번만 비교해서 경계가 계단진다)
         bool cascadedShadows = true; // CSM: 카메라 가까운 곳부터 구간 3개로 나눠 섀도우맵을 한 장씩 (끄면 씬 전체에 한 장)
         float shadowDistance = 50.0f; // CSM에서 그림자를 그리는 카메라 깊이 (이보다 멀면 그림자가 없다)
         bool showCascades = false;   // CSM 구간마다 색을 칠한다 (빨강, 초록, 파랑)
         float shadowBias = 0.002f;   // 섀도우맵 깊이(0 ~ 1) 단위. 너무 작으면 줄무늬(acne), 너무 크면 그림자가 뜬다
+        bool pointLights = true;     // 점광원 / 스포트 계산 (끄면 방향광만, M17)
+        bool lightIcons = true;      // 빛 위치에 작은 구 아이콘을 그린다 (에디터 표시용)
         bool alphaBlending = true;   // Base Color 알파가 1보다 작은 오브젝트를 반투명으로 (끄면 알파를 무시하고 불투명)
         bool tintedGlass = false;    // 반투명 블렌딩 방식. false = 알파(색을 섞음), true = 색 유리(뒤 색을 유리 색으로 거름)
     };
@@ -64,6 +67,7 @@ namespace le::renderer
         uint32_t shadowDrawCalls = 0; // 섀도우 패스의 드로우콜 수 (drawCalls에는 넣지 않는다)
         uint32_t prepassDrawCalls = 0; // 노멀 + 깊이 프리패스의 드로우콜 수 (필요할 때만 그린다)
         uint32_t transparentObjects = 0; // 반투명으로 그린 오브젝트 (drawnObjects에도 들어간다)
+        uint32_t lightCount = 0;      // 이번 프레임에 계산한 점광원 / 스포트 수 (M17)
         bool gpuCulling = false;      // 이번 프레임에 GPU 컬링을 썼는지. 쓰면 불투명 drawn / culled는 같은 버퍼를 썼던 프레임의 값이다
     };
 }

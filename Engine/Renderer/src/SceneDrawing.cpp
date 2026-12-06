@@ -276,6 +276,60 @@ namespace le::renderer
         return hasAny;
     }
 
+    std::vector<LightData> CollectLights(const scene::Scene& scene, uint32_t maxCount)
+    {
+        std::vector<LightData> lights;
+        const std::vector<core::ObjectId>& objectIds = scene.GetObjectIds();
+        for (size_t i = 0; i < objectIds.size(); ++i)
+        {
+            const scene::SceneObject* object = scene.FindObject(objectIds[i]);
+            if (object == nullptr || !object->active || !object->hasLight)
+            {
+                continue;
+            }
+            if (lights.size() >= maxCount)
+            {
+                break;
+            }
+
+            const scene::Light& light = object->light;
+            LightData data = {};
+            // 1. 위치와 방향: 월드 행렬의 4행이 위치, 3행이 앞쪽(+Z) 축이다 (행 벡터 규칙)
+            const core::Mat4& world = object->transform.GetWorldMatrix();
+            data.position[0] = world.m[3][0];
+            data.position[1] = world.m[3][1];
+            data.position[2] = world.m[3][2];
+            core::Vec3 forward = core::Normalize(core::Vec3(world.m[2][0], world.m[2][1], world.m[2][2]));
+            data.direction[0] = forward.x;
+            data.direction[1] = forward.y;
+            data.direction[2] = forward.z;
+
+            // 2. 색과 세기, 범위
+            data.color[0] = light.color.r;
+            data.color[1] = light.color.g;
+            data.color[2] = light.color.b;
+            data.intensity = light.intensity;
+            data.range = light.range;
+
+            // 3. 스포트: 각도 대신 cos 값을 넘긴다 (셰이더에서 dot 결과와 바로 비교할 수 있게)
+            const float kDegreesToRadians = 3.14159265f / 180.0f;
+            data.type = (light.type == scene::LightType::Spot) ? 1.0f : 0.0f;
+            data.spotCosOuter = std::cos(light.spotOuterDegrees * kDegreesToRadians);
+            data.spotCosInner = std::cos(light.spotInnerDegrees * kDegreesToRadians);
+            lights.push_back(data);
+        }
+        return lights;
+    }
+
+    core::Mat4 MakeLightIconWorld(const scene::SceneObject& lightObject)
+    {
+        // 기본 구는 반지름 0.5라서 지름 = 아이콘 반지름 x 2로 키운다
+        float diameter = scene::kLightIconRadius * 2.0f;
+        core::Mat4 scale = core::Mat4::Scale(core::Vec3(diameter, diameter, diameter));
+        core::Mat4 translation = core::Mat4::Translation(lightObject.transform.GetPosition());
+        return scale * translation;
+    }
+
     bool IsTransparentObject(const scene::SceneObject& object, bool alphaBlending)
     {
         if (!alphaBlending)

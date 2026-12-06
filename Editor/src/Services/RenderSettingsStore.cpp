@@ -143,6 +143,10 @@ namespace le::editor
                 // 숫자가 아니면 0이 된다. 범위는 Presenter가 자른다
                 outSettings.lightYaw = static_cast<float>(std::atof(value.c_str()));
             }
+            else if (key == "sunIntensity")
+            {
+                outSettings.sunIntensity = static_cast<float>(std::atof(value.c_str()));
+            }
             else if (key == "lightPitch")
             {
                 outSettings.lightPitch = static_cast<float>(std::atof(value.c_str()));
@@ -167,6 +171,14 @@ namespace le::editor
             else if (key == "tintedGlass")
             {
                 outSettings.tintedGlass = ParseBool(value, outSettings.tintedGlass);
+            }
+            else if (key == "pointLights")
+            {
+                outSettings.pointLights = ParseBool(value, outSettings.pointLights);
+            }
+            else if (key == "lightIcons")
+            {
+                outSettings.lightIcons = ParseBool(value, outSettings.lightIcons);
             }
             else if (key == "alphaBlending")
             {
@@ -228,8 +240,11 @@ namespace le::editor
         file << "ssaoIntensity=" << settings.ssaoIntensity << "\n";
         file << "lightYaw=" << settings.lightYaw << "\n";
         file << "lightPitch=" << settings.lightPitch << "\n";
+        file << "sunIntensity=" << settings.sunIntensity << "\n";
         file << "shadows=" << (settings.shadows ? 1 : 0) << "\n";
         file << "softShadows=" << (settings.softShadows ? 1 : 0) << "\n";
+        file << "pointLights=" << (settings.pointLights ? 1 : 0) << "\n";
+        file << "lightIcons=" << (settings.lightIcons ? 1 : 0) << "\n";
         file << "alphaBlending=" << (settings.alphaBlending ? 1 : 0) << "\n";
         file << "tintedGlass=" << (settings.tintedGlass ? 1 : 0) << "\n";
         file << "cascadedShadows=" << (settings.cascadedShadows ? 1 : 0) << "\n";

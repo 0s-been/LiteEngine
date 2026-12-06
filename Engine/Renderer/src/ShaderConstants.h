@@ -42,8 +42,27 @@ namespace le::renderer
         // M14 시차 매핑
         float parallaxEnabled;          // 1이면 노멀맵이 있는 오브젝트에 시차 매핑 (노멀맵 알파 = 높이)
         float parallaxScale;            // 가장 깊은 곳의 깊이 (UV 단위). 클수록 깊게 파여 보인다
-        float padding3[2];
+        float lightCount;               // t8 빛 목록에서 읽을 개수 (M17, 예전 padding 자리)
+        float sunIntensity;             // 방향광(해) 세기 배율 (M17, 예전 padding 자리)
     };
+
+    // t8: 점광원 / 스포트 하나 (M17). 프레임마다 씬의 빛을 모아 배열로 올린다 (StructuredBuffer, 루트 SRV)
+    // [주의] Mesh.hlsl의 PointLightData와 배치가 같아야 한다
+    struct LightData
+    {
+        float position[3];
+        float range;            // 이 거리에서 빛이 0
+        float color[3];         // 색 (sRGB 그대로. 셰이더가 감마 설정에 따라 선형으로 바꾼다)
+        float intensity;
+        float direction[3];     // 스포트가 비추는 방향 (정규화됨)
+        float type;             // 0 = 점광원, 1 = 스포트
+        float spotCosOuter;     // cos(바깥 각도). 이보다 바깥이면 0
+        float spotCosInner;     // cos(안쪽 각도). 이보다 안쪽이면 100%
+        float padding[2];
+    };
+
+    // 한 프레임에 계산하는 빛의 최대 개수. 넘으면 앞에서부터 이만큼만 쓴다
+    const uint32_t kMaxLights = 256;
 
     // b1: 오브젝트마다 한 번
     // GPU 인스턴싱에서는 이 구조체의 배열을 그대로 StructuredBuffer(t0)로 올린다 (Mesh.hlsl의 InstanceData)
@@ -57,4 +76,5 @@ namespace le::renderer
 
     static_assert(sizeof(FrameConstantData) == 448, "Mesh.hlsl의 FrameConstants 크기와 달라졌습니다");
     static_assert(sizeof(ObjectConstantData) == 160, "Mesh.hlsl의 ObjectConstants 크기와 달라졌습니다");
+    static_assert(sizeof(LightData) == 64, "Mesh.hlsl의 PointLightData 크기와 달라졌습니다");
 }

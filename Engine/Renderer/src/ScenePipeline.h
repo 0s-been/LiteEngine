@@ -20,7 +20,8 @@ namespace le::renderer
     const UINT kRootParamPrefiltered = 7;     // t5 (IBL prefiltered 큐브맵)
     const UINT kRootParamBrdfLut = 8;         // t6 (IBL BRDF LUT)
     const UINT kRootParamAlbedoMap = 9;       // t7 (알베도, 디스크립터 테이블. 오브젝트마다 바뀐다, M14)
-    const UINT kRootParamCount = 10;
+    const UINT kRootParamLights = 10;         // t8 (점광원 / 스포트 목록, 루트 SRV, M17)
+    const UINT kRootParamCount = 11;
 
     // 어떤 방식으로 그릴지
     enum class ScenePipelineKind
@@ -32,6 +33,7 @@ namespace le::renderer
         TransparentBackFace, // 반투명의 뒷면(안쪽 면)만: Transparent와 같고 앞면을 컬링한다
         TintedGlass,         // 색 유리 반투명: 듀얼 소스 블렌딩 (뒤 색 x 통과색 + 표면 빛), 깊이는 검사만
         TintedGlassBackFace, // TintedGlass의 뒷면만
+        LightIcon,           // 빛 아이콘: 면을 채우고 조명 없이 단색 (PSUnlit), 깊이 검사 / 쓰기 (M17)
         ShadowDepth,          // 섀도우맵: 빛 시점 깊이만 쓴다 (픽셀 셰이더, 컬러 없음)
         ShadowDepthInstanced, // ShadowDepth의 인스턴싱 버전
         NormalDepth,          // 노멀 + 깊이 프리패스: 뷰 공간 노멀을 노멀 텍스처에, 깊이를 프리패스 깊이에
@@ -51,6 +53,7 @@ namespace le::renderer
         D3D12_GPU_DESCRIPTOR_HANDLE irradianceMap = {};
         D3D12_GPU_DESCRIPTOR_HANDLE prefilteredMap = {};
         D3D12_GPU_DESCRIPTOR_HANDLE brdfLut = {};
+        uint64_t lights = 0;                     // t8 빛 목록의 GPU 주소. 0이면 넣지 않는다 (메인 패스만 읽는다)
     };
 
     // 샘플 수별 PSO 배열의 번호
@@ -93,6 +96,7 @@ namespace le::renderer
         ComPtr<ID3D12PipelineState> m_transparentBackFacePipelineState[kPipelineSampleVariants];
         ComPtr<ID3D12PipelineState> m_tintedGlassPipelineState[kPipelineSampleVariants];
         ComPtr<ID3D12PipelineState> m_tintedGlassBackFacePipelineState[kPipelineSampleVariants];
+        ComPtr<ID3D12PipelineState> m_lightIconPipelineState[kPipelineSampleVariants];
         // 섀도우맵 / 프리패스는 항상 1x
         ComPtr<ID3D12PipelineState> m_shadowPipelineState;
         ComPtr<ID3D12PipelineState> m_shadowInstancedPipelineState;

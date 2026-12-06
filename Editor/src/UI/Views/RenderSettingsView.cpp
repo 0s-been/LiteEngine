@@ -195,6 +195,15 @@ namespace le::editor
         {
             m_presenter.OnLightEditFinished();
         }
+        float sunIntensity = settings.sunIntensity;
+        if (ImGui::SliderFloat("Sun Intensity", &sunIntensity, 0.0f, 3.0f, "%.2f"))
+        {
+            m_presenter.OnSunIntensityChanged(sunIntensity);
+        }
+        if (ImGui::IsItemDeactivatedAfterEdit())
+        {
+            m_presenter.OnLightEditFinished();
+        }
 
         // 7. 그림자
         ImGui::SeparatorText("Shadows");
@@ -243,6 +252,19 @@ namespace le::editor
         }
         ImGui::EndDisabled();
         ImGui::EndDisabled();
+
+        // 점광원 / 스포트 (M17)
+        ImGui::SeparatorText("Local Lights");
+        bool pointLights = settings.pointLights;
+        if (ImGui::Checkbox("Point / Spot Lights", &pointLights))
+        {
+            m_presenter.OnPointLightsChanged(pointLights);
+        }
+        bool lightIcons = settings.lightIcons;
+        if (ImGui::Checkbox("Light Icons", &lightIcons))
+        {
+            m_presenter.OnLightIconsChanged(lightIcons);
+        }
 
         // 투명도
         ImGui::SeparatorText("Transparency");
@@ -294,6 +316,7 @@ namespace le::editor
         ImGui::Text("Shadow pass %u draw calls", stats.shadowDrawCalls);
         ImGui::Text("Prepass     %u draw calls", stats.prepassDrawCalls);
         ImGui::Text("Transparent %u objects", stats.transparentObjects);
+        ImGui::Text("Lights      %u point / spot", stats.lightCount);
         if (stats.gpuCulling)
         {
             // GPU가 고른 결과는 같은 버퍼를 쓰는 프레임이 다시 돌아왔을 때 읽어서, 2프레임 전 값이다

@@ -27,7 +27,8 @@ cbuffer FrameConstants : register(b0)
     float4 cascadeNormalOffsets;  // xyz: 구간마다 normal offset 최대 거리 (월드 단위)
     float parallaxEnabled;        // 1이면 시차 매핑 (노멀맵이 있는 오브젝트만)
     float parallaxScale;          // 가장 깊은 곳의 깊이 (UV 단위)
-    float2 framePadding3;
+    float lightCount;             // t8 빛 목록에서 읽을 개수 (M17)
+    float sunIntensity;           // 방향광(해) 세기 배율. 0이면 밤 (M17)
 };
 
 cbuffer ObjectConstants : register(b1)
@@ -47,6 +48,21 @@ struct InstanceData
     float4 material;
 };
 StructuredBuffer<InstanceData> instances : register(t0);
+
+// 점광원 / 스포트 (M17). C++의 LightData 배열을 그대로 올린다
+struct PointLightData
+{
+    float3 position;
+    float range;          // 이 거리에서 빛이 0
+    float3 color;         // sRGB 색 (감마 보정을 켜면 선형으로 바꿔서 쓴다)
+    float intensity;
+    float3 direction;     // 스포트가 비추는 방향
+    float type;           // 0 = 점광원, 1 = 스포트
+    float spotCosOuter;
+    float spotCosInner;
+    float2 padding;
+};
+StructuredBuffer<PointLightData> pointLights : register(t8);
 
 // 섀도우맵(빛 시점 깊이) 배열과 비교 샘플러. 구간마다 한 장.
 // SampleCmp는 "넘긴 값 <= 저장된 깊이"면 1(빛), 아니면 0(그림자)
@@ -239,8 +255,10 @@ float3 FresnelSchlick(float cosTheta, float3 F0)
 }
 
 // 직접광(방향광 하나)의 색. shadow는 이미 곱할 준비가 된 0 ~ 1 값
-float3 ComputeDirectPbr(float3 normal, float3 toCamera, float3 toLight, float3 albedo, float metallic,
-                        float roughness, float shadow)
+// 빛 하나가 이 픽셀에서 카메라 쪽으로 반사되는 비율 (BRDF x N·L). 빛의 세기는 곱하지 않았다.
+// 방향광(ComputeDirectPbr)과 점광원 / 스포트(ComputeLocalLights)가 같이 쓴다 (M17에서 나눔)
+float3 ComputePbrReflectance(float3 normal, float3 toCamera, float3 toLight, float3 albedo, float metallic,
+                             float roughness)
 {
     // 1. 각도들. 0으로 나누지 않게 N·V에 작은 값을 둔다
     float3 halfVector = normalize(toCamera + toLight);
@@ -262,9 +280,76 @@ float3 ComputeDirectPbr(float3 normal, float3 toCamera, float3 toLight, float3 a
     float3 kd = (1.0f - F) * (1.0f - metallic);
     float3 diffuse = kd * albedo / kPi;
 
-    // 5. 빛의 세기: π * (1 - ambient)로 두면 비금속의 확산광이 예전 Lambert와 같은 밝기가 된다 (비교하기 쉽게)
-    float lightRadiance = kPi * (1.0f - ambient);
-    return (diffuse + specular) * lightRadiance * NdotL * shadow;
+    return (diffuse + specular) * NdotL;
+}
+
+float3 ComputeDirectPbr(float3 normal, float3 toCamera, float3 toLight, float3 albedo, float metallic,
+                        float roughness, float shadow)
+{
+    // 빛의 세기: π * (1 - ambient)로 두면 비금속의 확산광이 예전 Lambert와 같은 밝기가 된다 (비교하기 쉽게)
+    float lightRadiance = kPi * (1.0f - ambient) * sunIntensity;
+    return ComputePbrReflectance(normal, toCamera, toLight, albedo, metallic, roughness) * lightRadiance * shadow;
+}
+
+// 거리에 따른 빛 감쇠: 역제곱(1 / d²)에 "범위 끝에서 0이 되는" 창을 곱한다 (언리얼 엔진 4가 쓰는 식)
+//   - 1 / (d² + 1): 가까우면 세고 멀면 약하다. +1은 d가 0일 때 무한대가 되지 않게
+//   - (1 - (d / range)⁴)²: range에서 정확히 0. 범위 밖 픽셀은 계산하지 않아도 된다
+float ComputeDistanceAttenuation(float distance, float range)
+{
+    float ratio = distance / range;
+    float window = saturate(1.0f - ratio * ratio * ratio * ratio);
+    return (window * window) / (distance * distance + 1.0f);
+}
+
+// 점광원 / 스포트 전부의 직접광 (M17). 그림자는 없다
+// pbr: 1이면 PBR, 0이면 Lambert (방향광과 같은 방식을 따른다)
+float3 ComputeLocalLights(float3 worldPosition, float3 normal, float3 toCamera, float3 albedo, float metallic,
+                          float roughness)
+{
+    float3 result = float3(0.0f, 0.0f, 0.0f);
+    int count = (int)lightCount;
+    for (int i = 0; i < count; ++i)
+    {
+        PointLightData light = pointLights[i];
+
+        // 1. 빛까지의 거리. 범위 밖이면 건너뛴다
+        float3 toLightVector = light.position - worldPosition;
+        float distance = length(toLightVector);
+        if (distance < light.range)
+        {
+            float3 toLight = toLightVector / max(distance, 0.0001f);
+            float attenuation = ComputeDistanceAttenuation(distance, light.range);
+
+            // 2. 스포트: 원뿔 중심에서 벗어난 각도로 줄인다 (안쪽 각도까지 1, 바깥 각도에서 0)
+            if (light.type > 0.5f)
+            {
+                float cosAngle = dot(-toLight, light.direction);
+                float cone = saturate((cosAngle - light.spotCosOuter) /
+                                      max(light.spotCosInner - light.spotCosOuter, 0.0001f));
+                attenuation = attenuation * cone * cone;
+            }
+
+            // 3. 빛 색과 세기. 색 선택기의 색이라 감마 보정을 켜면 선형으로
+            float3 lightColor = light.color;
+            if (gammaCorrection > 0.5f)
+            {
+                lightColor = SrgbToLinear(lightColor);
+            }
+            float3 radiance = lightColor * light.intensity * attenuation;
+
+            // 4. 반사: PBR이면 방향광과 같은 BRDF, 아니면 Lambert. π를 곱해 세기 1이 방향광 1과 비슷하게
+            if (pbrEnabled > 0.5f)
+            {
+                result += ComputePbrReflectance(normal, toCamera, toLight, albedo, metallic, roughness) * radiance *
+                          kPi;
+            }
+            else
+            {
+                result += albedo * saturate(dot(normal, toLight)) * radiance;
+            }
+        }
+    }
+    return result;
 }
 
 // Fresnel인데 거칠수록 비스듬한 곳의 반사가 덜 세지게 한 버전 (간접광용. 빛 방향이 하나가 아니라서 H 대신 N·V를 쓴다)
@@ -479,7 +564,7 @@ float3 ShadeSurface(PSInput input, bool isFrontFace, out float3 outAlbedo)
     else
     {
         // 예전 방식 (Lambert): 빛과 법선이 이루는 각도로만 밝기를 정한다. IBL을 켜면 ambient 대신 irradiance
-        float diffuse = saturate(dot(normal, toLight)) * shadow;
+        float diffuse = saturate(dot(normal, toLight)) * shadow * sunIntensity;
         float3 indirect = float3(ambientLight, ambientLight, ambientLight);
         if (iblEnabled > 0.5f)
         {
@@ -488,6 +573,9 @@ float3 ShadeSurface(PSInput input, bool isFrontFace, out float3 outAlbedo)
         }
         litColor = albedo * (indirect + (1.0f - ambient) * diffuse);
     }
+
+    // 3-1. 점광원 / 스포트 (M17)
+    litColor += ComputeLocalLights(input.worldPosition, normal, toCamera, albedo, input.material.x, input.material.y);
 
     // 3. 디버그: 구간마다 색을 섞는다 (0 빨강, 1 초록, 2 파랑, 그림자 거리 밖은 그대로)
     if (showCascades > 0.5f && shadowEnabled > 0.5f && cascade >= 0)

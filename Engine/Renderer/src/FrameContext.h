@@ -2,6 +2,7 @@
 
 #include "DX12Common.h"
 #include "SceneDrawing.h"
+#include "ShaderConstants.h"
 #include "ShadowCascades.h"
 
 #include "Core/Frustum.h"
@@ -58,6 +59,10 @@ namespace le::renderer
         uint64_t shadowFrameAddresses[kMaxShadowCascades] = {}; // 구간마다 빛 시점 하나
         uint64_t frameAddress = 0;
         uint64_t transparentFrameAddress = 0; // 반투명 패스용 (SSAO를 끈 것만 다르다)
+
+        // 5-1. 빛 목록 (M17): 점광원 / 스포트. 셰이더는 t8로 읽는다
+        std::vector<LightData> lights;
+        uint64_t lightsAddress = 0;
 
         // 6. GPU 컬링 (M16). gpuCulling이면 visibleObjects는 CPU 컬링 전(불투명 전부)이고,
         //    프리패스와 메인 패스는 gpuBatches를 GPU 컬링 결과로 그린다

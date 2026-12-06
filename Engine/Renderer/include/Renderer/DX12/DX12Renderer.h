@@ -102,6 +102,7 @@ namespace le::renderer
         void RenderMainPass(FrameContext& frame);
         void RenderPostProcess(FrameContext& frame);
         void DrawHighlights(FrameContext& frame, const ScenePassBindings& bindings);
+        void DrawLightIcons(FrameContext& frame, const ScenePassBindings& bindings);
         // SSAO를 돌려야 하는지 (켜져 있거나, SSAO 디버그 화면을 보는 중)
         bool NeedsSsao() const;
         // 노멀 + 깊이 프리패스가 필요한지 (SSAO, 또는 프리패스 텍스처를 보여 주는 디버그 화면)
