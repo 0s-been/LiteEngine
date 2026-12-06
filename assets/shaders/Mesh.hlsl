@@ -142,6 +142,21 @@ int SelectCascade(float viewDepth)
     return cascade;
 }
 
+// 이 월드 위치가 구간의 섀도우맵 범위(빛 행렬의 상자) 안에 있는지
+// 구간 경계를 섞을 때, 다음 구간의 섀도우맵이 이 위치를 실제로 덮는지 확인하는 데 쓴다
+bool IsInsideCascade(float3 worldPosition, int cascade)
+{
+    float4 lightClip = mul(float4(worldPosition, 1.0f), lightViewProjections[cascade]);
+    float3 lightNdc = lightClip.xyz / lightClip.w;
+    bool insideX = abs(lightNdc.x) < 1.0f;
+    bool insideY = abs(lightNdc.y) < 1.0f;
+    bool insideZ = lightNdc.z > 0.0f && lightNdc.z < 1.0f;
+    return insideX && insideY && insideZ;
+}
+
+// 구간 끝에서 다음 구간과 섞기 시작하는 비율 (구간 길이의 10%)
+static const float kCascadeBlendRatio = 0.1f;
+
 float ComputeShadow(float3 worldPosition, float3 geometryNormal, int cascade)
 {
     // 0. normal offset: 비교할 위치를 노멀 쪽으로 조금 띄운다.
@@ -392,6 +407,25 @@ float4 PSMain(PSInput input) : SV_TARGET
     if (shadowEnabled > 0.5f && cascade >= 0)
     {
         shadow = ComputeShadow(input.worldPosition, geometryNormal, cascade);
+
+        // 구간 경계 섞기: 구간 끝 10%에서는 다음 구간 그림자와 섞는다.
+        // 구간마다 섀도우맵 선명도가 달라서, 섞지 않으면 경계에서 그림자 선명도가 갑자기 바뀌는 줄이 보인다
+        if (cascade < (int)cascadeCount - 1)
+        {
+            float cascadeStart = 0.0f;
+            if (cascade > 0)
+            {
+                cascadeStart = cascadeSplits[cascade - 1];
+            }
+            float cascadeEnd = cascadeSplits[cascade];
+            float blendStart = cascadeEnd - (cascadeEnd - cascadeStart) * kCascadeBlendRatio;
+            if (viewDepth > blendStart && IsInsideCascade(input.worldPosition, cascade + 1))
+            {
+                float nextShadow = ComputeShadow(input.worldPosition, geometryNormal, cascade + 1);
+                float blend = saturate((viewDepth - blendStart) / (cascadeEnd - blendStart));
+                shadow = lerp(shadow, nextShadow, blend);
+            }
+        }
 
         // 마지막 구간 끝부분에서는 그림자를 서서히 없앤다 (그림자 거리에서 뚝 끊기지 않게)
         float shadowEnd = cascadeSplits[(int)cascadeCount - 1];
