@@ -75,6 +75,25 @@ namespace le::editor
         scene::Material m_after;
     };
 
+    // 빛 편집 (종류, 색, 세기, 범위, 스포트 각도). SetMaterialCommand와 같은 방식 (M17)
+    class SetLightCommand : public ICommand
+    {
+    public:
+        SetLightCommand(scene::Scene& scene, core::ObjectId id, const scene::Light& before, const scene::Light& after);
+
+        void Execute() override;
+        void Undo() override;
+        const char* GetName() const override;
+
+    private:
+        void Apply(const scene::Light& light);
+
+        scene::Scene& m_scene;
+        core::ObjectId m_id;
+        scene::Light m_before;
+        scene::Light m_after;
+    };
+
     // 지침 표에는 없지만 Inspector의 Active 체크도 되돌릴 수 있어야 해서 추가했다
     class SetActiveCommand : public ICommand
     {

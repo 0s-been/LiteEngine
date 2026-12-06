@@ -79,6 +79,7 @@ namespace le::editor
             m_stableId = id;
             m_stableTransform = object->transform;
             m_stableMaterial = object->meshRenderer.material;
+            m_stableLight = object->light;
         }
 
         m_state.hasObject = true;
@@ -107,6 +108,13 @@ namespace le::editor
                 m_state.meshName = *meshName;
             }
             m_state.material = object->meshRenderer.material;
+        }
+
+        // 5. 빛
+        m_state.hasLight = object->hasLight;
+        if (object->hasLight)
+        {
+            m_state.light = object->light;
         }
         return m_state;
     }
@@ -154,6 +162,10 @@ namespace le::editor
         if (object->hasMeshRenderer)
         {
             m_actions.CommitMaterial(m_stableId, m_stableMaterial, object->meshRenderer.material);
+        }
+        if (object->hasLight)
+        {
+            m_actions.CommitLight(m_stableId, m_stableLight, object->light);
         }
     }
 
@@ -207,6 +219,39 @@ namespace le::editor
         safeMaterial.metallic = ClampRange(safeMaterial.metallic, 0.0f, 1.0f);
         safeMaterial.roughness = ClampRange(safeMaterial.roughness, kMinRoughness, 1.0f);
         object->meshRenderer.material = safeMaterial;
+    }
+
+    void InspectorPresenter::OnLightChanged(const scene::Light& light)
+    {
+        scene::SceneObject* object = FindEditedObject();
+        if (object == nullptr || !object->hasLight)
+        {
+            return;
+        }
+
+        // 1. 세기 0 ~ 100, 범위 0.5 ~ 50
+        scene::Light safeLight = light;
+        safeLight.intensity = ClampRange(safeLight.intensity, 0.0f, 100.0f);
+        safeLight.range = ClampRange(safeLight.range, 0.5f, 50.0f);
+
+        // 2. 스포트 각도: 바깥 1 ~ 80도, 안쪽은 0 ~ 바깥 (안쪽이 더 크면 경계가 뒤집힌다)
+        safeLight.spotOuterDegrees = ClampRange(safeLight.spotOuterDegrees, 1.0f, 80.0f);
+        safeLight.spotInnerDegrees = ClampRange(safeLight.spotInnerDegrees, 0.0f, safeLight.spotOuterDegrees);
+        object->light = safeLight;
+    }
+
+    int InspectorPresenter::GetLightTypeCount() const
+    {
+        return static_cast<int>(scene::LightType::Count);
+    }
+
+    const char* InspectorPresenter::GetLightTypeName(int index) const
+    {
+        if (index < 0 || index >= GetLightTypeCount())
+        {
+            return "";
+        }
+        return scene::GetLightTypeName(static_cast<scene::LightType>(index));
     }
 
     int InspectorPresenter::GetNormalMapCount() const

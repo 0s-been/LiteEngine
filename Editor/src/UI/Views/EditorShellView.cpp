@@ -128,6 +128,18 @@ namespace le::editor
             {
                 m_presenter.OnCreateEmptyClicked();
             }
+            if (ImGui::BeginMenu("Light"))
+            {
+                if (ImGui::MenuItem("Point Light"))
+                {
+                    m_presenter.OnCreateLightClicked(scene::LightType::Point);
+                }
+                if (ImGui::MenuItem("Spot Light"))
+                {
+                    m_presenter.OnCreateLightClicked(scene::LightType::Spot);
+                }
+                ImGui::EndMenu();
+            }
             ImGui::Separator();
             if (ImGui::MenuItem("Test Grid (10x10)"))
             {
@@ -144,6 +156,10 @@ namespace le::editor
             if (ImGui::MenuItem("Transparency Test"))
             {
                 m_presenter.OnCreateTransparencyTestClicked();
+            }
+            if (ImGui::MenuItem("Light Test (8x8 point lights)"))
+            {
+                m_presenter.OnCreateLightTestClicked();
             }
             ImGui::EndMenu();
         }

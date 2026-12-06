@@ -19,6 +19,7 @@ namespace le::editor
         , m_nameEditing(false)
         , m_nameBufferOwner()
         , m_colorWasActive(false)
+        , m_lightColorWasActive(false)
     {
     }
 
@@ -240,6 +241,112 @@ namespace le::editor
                     }
                 }
                 ImGui::EndCombo();
+            }
+        }
+
+        // 6. Light (빛 오브젝트만, M17)
+        if (state.hasLight)
+        {
+            ImGui::SeparatorText("Light");
+
+            // 종류 콤보: 고르는 순간 끝나는 편집이라 시작 + 반영 + 끝을 한 번에 부른다
+            int currentType = static_cast<int>(state.light.type);
+            if (ImGui::BeginCombo("Type", m_presenter.GetLightTypeName(currentType)))
+            {
+                for (int i = 0; i < m_presenter.GetLightTypeCount(); ++i)
+                {
+                    bool isSelected = (i == currentType);
+                    if (ImGui::Selectable(m_presenter.GetLightTypeName(i), isSelected) && !isSelected)
+                    {
+                        scene::Light newLight = state.light;
+                        newLight.type = static_cast<scene::LightType>(i);
+                        m_presenter.OnEditBegin();
+                        m_presenter.OnLightChanged(newLight);
+                        m_presenter.OnEditEnd();
+                    }
+                    if (isSelected)
+                    {
+                        ImGui::SetItemDefaultFocus();
+                    }
+                }
+                ImGui::EndCombo();
+            }
+
+            // 색: Base Color와 같은 방식 (지난 프레임에 잡고 있었는지로 시작 / 끝을 판단한다)
+            float lightColor[3] = { state.light.color.r, state.light.color.g, state.light.color.b };
+            bool lightColorChanged = ImGui::ColorEdit3("Color", lightColor);
+            bool lightColorActive = ImGui::IsItemActive();
+            if (lightColorActive && !m_lightColorWasActive)
+            {
+                m_presenter.OnEditBegin();
+            }
+            if (lightColorChanged)
+            {
+                bool singleEdit = !lightColorActive && !m_lightColorWasActive;
+                if (singleEdit)
+                {
+                    m_presenter.OnEditBegin();
+                }
+                scene::Light newLight = state.light;
+                newLight.color.r = lightColor[0];
+                newLight.color.g = lightColor[1];
+                newLight.color.b = lightColor[2];
+                m_presenter.OnLightChanged(newLight);
+                if (singleEdit)
+                {
+                    m_presenter.OnEditEnd();
+                }
+            }
+            if (!lightColorActive && m_lightColorWasActive)
+            {
+                m_presenter.OnEditEnd();
+            }
+            m_lightColorWasActive = lightColorActive;
+
+            // 세기, 범위: 드래그 한 번 = Undo 한 번
+            float intensity = state.light.intensity;
+            bool intensityChanged = ImGui::DragFloat("Intensity", &intensity, 0.05f, 0.0f, 100.0f, "%.2f");
+            ReportEditState();
+            if (intensityChanged)
+            {
+                scene::Light newLight = state.light;
+                newLight.intensity = intensity;
+                m_presenter.OnLightChanged(newLight);
+            }
+
+            float range = state.light.range;
+            bool rangeChanged = ImGui::DragFloat("Range", &range, 0.05f, 0.5f, 50.0f, "%.2f");
+            ReportEditState();
+            if (rangeChanged)
+            {
+                scene::Light newLight = state.light;
+                newLight.range = range;
+                m_presenter.OnLightChanged(newLight);
+            }
+
+            // 스포트 각도 (방향은 Transform의 회전. 앞쪽 +Z를 비춘다)
+            if (state.light.type == scene::LightType::Spot)
+            {
+                float inner = state.light.spotInnerDegrees;
+                bool innerChanged = ImGui::SliderFloat("Inner Angle", &inner, 0.0f, 80.0f, "%.1f");
+                ReportEditState();
+                if (innerChanged)
+                {
+                    scene::Light newLight = state.light;
+                    newLight.spotInnerDegrees = inner;
+                    m_presenter.OnLightChanged(newLight);
+                }
+
+                float outer = state.light.spotOuterDegrees;
+                bool outerChanged = ImGui::SliderFloat("Outer Angle", &outer, 1.0f, 80.0f, "%.1f");
+                ReportEditState();
+                if (outerChanged)
+                {
+                    scene::Light newLight = state.light;
+                    newLight.spotOuterDegrees = outer;
+                    m_presenter.OnLightChanged(newLight);
+                }
+                ImGui::TextDisabled("Direction: object forward (+Z)");
             }
         }
 

@@ -102,6 +102,42 @@ namespace le::editor
         object->meshRenderer.material = material;
     }
 
+    // ---- SetLightCommand ----
+
+    SetLightCommand::SetLightCommand(scene::Scene& scene, core::ObjectId id, const scene::Light& before,
+                                     const scene::Light& after)
+        : m_scene(scene)
+        , m_id(id)
+        , m_before(before)
+        , m_after(after)
+    {
+    }
+
+    void SetLightCommand::Execute()
+    {
+        Apply(m_after);
+    }
+
+    void SetLightCommand::Undo()
+    {
+        Apply(m_before);
+    }
+
+    const char* SetLightCommand::GetName() const
+    {
+        return "Light";
+    }
+
+    void SetLightCommand::Apply(const scene::Light& light)
+    {
+        scene::SceneObject* object = m_scene.FindObject(m_id);
+        if (object == nullptr || !object->hasLight)
+        {
+            return;
+        }
+        object->light = light;
+    }
+
     // ---- SetActiveCommand ----
 
     SetActiveCommand::SetActiveCommand(scene::Scene& scene, core::ObjectId id, bool before, bool after)

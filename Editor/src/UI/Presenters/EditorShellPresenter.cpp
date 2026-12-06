@@ -137,4 +137,14 @@ namespace le::editor
     {
         m_actions.CreateEmpty();
     }
+
+    void EditorShellPresenter::OnCreateLightClicked(scene::LightType type)
+    {
+        m_actions.CreateLight(type);
+    }
+
+    void EditorShellPresenter::OnCreateLightTestClicked()
+    {
+        m_actions.CreateLightTest();
+    }
 }

@@ -226,6 +226,44 @@ static void TestHistoryRules(tests::TestCounter& counter)
     LE_CHECK(counter, !world.history.CanRedo());
 }
 
+// 빛 오브젝트: 만들기 / 편집 / Undo / 복제 (M17)
+static void TestLightCommands(tests::TestCounter& counter)
+{
+    counter.BeginSection("빛: 만들기, 편집 Undo / Redo, 복제");
+
+    TestWorld world;
+    world.actions.CreateLight(scene::LightType::Spot);
+    core::ObjectId id = world.selection.GetSelected()[0];
+    scene::SceneObject* object = world.scene.FindObject(id);
+    LE_CHECK(counter, object != nullptr);
+    if (object == nullptr)
+    {
+        return;
+    }
+    LE_CHECK(counter, object->hasLight && !object->hasMeshRenderer);
+    LE_CHECK(counter, object->light.type == scene::LightType::Spot);
+
+    // 1. 편집 → Undo → Redo
+    scene::Light oldLight = object->light;
+    scene::Light newLight = oldLight;
+    newLight.type = scene::LightType::Point;
+    newLight.intensity = 7.5f;
+    newLight.color.g = 0.2f;
+    object->light = newLight;
+    world.actions.CommitLight(id, oldLight, newLight);
+    world.history.Undo();
+    LE_CHECK(counter, scene::IsSameLight(object->light, oldLight));
+    world.history.Redo();
+    LE_CHECK(counter, scene::IsSameLight(object->light, newLight));
+
+    // 2. 복제하면 빛 값도 같이 복사된다
+    world.actions.DuplicateSelected();
+    core::ObjectId copyId = world.selection.GetSelected()[0];
+    const scene::SceneObject* copy = world.scene.FindObject(copyId);
+    LE_CHECK(counter, copy != nullptr && copyId != id);
+    LE_CHECK(counter, copy != nullptr && copy->hasLight && scene::IsSameLight(copy->light, newLight));
+}
+
 int main()
 {
     tests::TestCounter counter;
@@ -235,5 +273,6 @@ int main()
     TestDuplicate(counter);
     TestPropertyCommands(counter);
     TestHistoryRules(counter);
+    TestLightCommands(counter);
     return counter.Report();
 }

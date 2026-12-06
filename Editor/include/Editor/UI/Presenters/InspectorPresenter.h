@@ -32,6 +32,8 @@ namespace le::editor
         bool hasMeshRenderer = false;
         std::string meshName;
         scene::Material material;
+        bool hasLight = false;
+        scene::Light light;
     };
 
     // Inspector 패널의 Presenter. 선택된 오브젝트 1개의 값을 보여 주고, 편집을 Scene에 반영한다.
@@ -67,6 +69,10 @@ namespace le::editor
         void OnScaleChanged(const core::Vec3& scale);
         // 머티리얼 (색, Metallic, Roughness, 노멀맵 전체를 한 번에 받는다)
         void OnMaterialChanged(const scene::Material& material);
+        // 빛 (M17). 머티리얼과 같이 전체를 한 번에 받는다
+        void OnLightChanged(const scene::Light& light);
+        int GetLightTypeCount() const;
+        const char* GetLightTypeName(int index) const;
         // 노멀맵 콤보에 보여 줄 목록
         int GetNormalMapCount() const;
         const char* GetNormalMapName(int index) const;
@@ -90,6 +96,7 @@ namespace le::editor
         core::ObjectId m_stableId;
         scene::Transform m_stableTransform;
         scene::Material m_stableMaterial;
+        scene::Light m_stableLight;
 
         // 회전 표시용 캐시: 이 오브젝트의 이 쿼터니언은 이 오일러 각으로 보여 준다
         core::ObjectId m_rotationCacheId;

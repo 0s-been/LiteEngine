@@ -90,6 +90,68 @@ namespace le::editor
         CreateAndSelect(object, "Create Empty");
     }
 
+    void ObjectActions::CreateLight(scene::LightType type)
+    {
+        scene::SceneObject object;
+        object.name = (type == scene::LightType::Spot) ? "Spot Light" : "Point Light";
+        object.hasLight = true;
+        object.light.type = type;
+        object.transform.SetPosition(core::Vec3(0.0f, 2.0f, 0.0f));
+        if (type == scene::LightType::Spot)
+        {
+            // 스포트는 +Z 방향을 비춘다. X축으로 90도 돌리면 아래(-Y)를 본다
+            object.transform.SetPosition(core::Vec3(0.0f, 3.0f, 0.0f));
+            object.transform.SetRotation(core::Quat::FromEulerDegrees(core::Vec3(90.0f, 0.0f, 0.0f)));
+            object.light.intensity = 10.0f;
+            object.light.range = 10.0f;
+        }
+        std::string commandName = std::string("Create ") + object.name;
+        CreateAndSelect(object, commandName.c_str());
+    }
+
+    void ObjectActions::CreateLightTest()
+    {
+        // 1. 넓은 바닥 (Plane 기본 크기 10 x 10)
+        std::vector<scene::SceneObject> objects;
+        scene::SceneObject floor;
+        floor.name = "Light Test Floor";
+        floor.hasMeshRenderer = true;
+        floor.meshRenderer.mesh = m_meshes.GetPrimitiveMesh(core::PrimitiveType::Plane);
+        floor.transform.SetScale(core::Vec3(3.0f, 1.0f, 3.0f));
+        floor.meshRenderer.material.baseColor = scene::Color{ 0.7f, 0.7f, 0.7f, 1.0f };
+        floor.meshRenderer.material.roughness = 0.6f;
+        objects.push_back(floor);
+
+        // 2. 점광원 격자 (kCount x kCount). 색은 무지개 6가지를 돌려 쓴다
+        //    빛이 많을 때의 비용을 보려고 일부러 많이 놓는다 (디퍼드 / 포워드+ 비교에도 쓴다)
+        const int kCount = 8;
+        const float kSpacing = 3.5f;
+        float start = -kSpacing * static_cast<float>(kCount - 1) * 0.5f;
+        scene::Color colors[6] = { scene::Color{ 1.0f, 0.3f, 0.3f, 1.0f }, scene::Color{ 1.0f, 0.7f, 0.2f, 1.0f },
+                                   scene::Color{ 0.9f, 1.0f, 0.3f, 1.0f }, scene::Color{ 0.3f, 1.0f, 0.4f, 1.0f },
+                                   scene::Color{ 0.3f, 0.6f, 1.0f, 1.0f }, scene::Color{ 0.8f, 0.4f, 1.0f, 1.0f } };
+        int colorIndex = 0;
+        for (int row = 0; row < kCount; ++row)
+        {
+            for (int column = 0; column < kCount; ++column)
+            {
+                scene::SceneObject lightObject;
+                lightObject.name = "Light " + std::to_string(row * kCount + column);
+                lightObject.hasLight = true;
+                lightObject.light.color = colors[colorIndex % 6];
+                lightObject.light.intensity = 3.0f;
+                lightObject.light.range = 4.0f;
+                lightObject.transform.SetPosition(core::Vec3(start + kSpacing * static_cast<float>(column), 1.0f,
+                                                             start + kSpacing * static_cast<float>(row)));
+                objects.push_back(lightObject);
+                colorIndex = colorIndex + 1;
+            }
+        }
+
+        m_history.Execute(std::make_unique<CreateObjectCommand>(m_scene, objects, "Create Light Test"));
+        core::Log::Info("Light Test: 점광원 %d개", kCount * kCount);
+    }
+
     void ObjectActions::CreateMaterialTest()
     {
         // 1. 크기와 간격. 원점을 가운데로 두고 바닥 위에 놓는다
@@ -325,6 +387,15 @@ namespace le::editor
             return;
         }
         m_history.Execute(std::make_unique<SetMaterialCommand>(m_scene, id, before, after));
+    }
+
+    void ObjectActions::CommitLight(core::ObjectId id, const scene::Light& before, const scene::Light& after)
+    {
+        if (scene::IsSameLight(before, after))
+        {
+            return;
+        }
+        m_history.Execute(std::make_unique<SetLightCommand>(m_scene, id, before, after));
     }
 
     void ObjectActions::NewScene()

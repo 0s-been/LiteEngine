@@ -34,6 +34,10 @@ namespace le::editor
         // 원점에 만들고 새 오브젝트를 선택한다
         void CreatePrimitive(core::PrimitiveType type);
         void CreateEmpty();
+        // 빛 오브젝트 (메시 없음). 위치는 바닥 조금 위, 스포트는 아래를 비춘다 (M17)
+        void CreateLight(scene::LightType type);
+        // 확인용: 바닥 + Test Grid 위에 색이 다른 점광원 여러 개를 격자로 놓는다 (다중 광원, M17)
+        void CreateLightTest();
         // 컬링 / 인스턴싱 확인용: 큐브와 구를 10 x 10 격자로 100개 만든다. Command 하나라서 Undo 한 번에 사라진다
         void CreateTestGrid();
         // 확인용: 구 5x5. 가로로 metallic, 세로로 roughness가 커진다
@@ -52,6 +56,7 @@ namespace le::editor
         // Inspector 편집이 끝났을 때 한 번 부른다 (드래그 한 번 = Undo 한 번). 값이 같으면 기록하지 않는다
         void CommitTransform(core::ObjectId id, const scene::Transform& before, const scene::Transform& after);
         void CommitMaterial(core::ObjectId id, const scene::Material& before, const scene::Material& after);
+        void CommitLight(core::ObjectId id, const scene::Light& before, const scene::Light& after);
 
         // 모든 오브젝트를 지운다. 되돌릴 수 없어서 Undo 이력도 비운다 (File > New Scene)
         void NewScene();

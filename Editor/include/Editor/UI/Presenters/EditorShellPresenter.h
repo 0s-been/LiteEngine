@@ -3,6 +3,7 @@
 #include "Editor/Services/Shortcuts.h"
 
 #include "Core/Primitives.h"
+#include "Scene/Light.h"
 
 #include <string>
 #include <vector>
@@ -50,6 +51,8 @@ namespace le::editor
         const std::vector<core::PrimitiveInfo>& GetCreatableTypes() const;
         void OnCreatePrimitiveClicked(core::PrimitiveType type);
         void OnCreateEmptyClicked();
+        void OnCreateLightClicked(scene::LightType type);
+        void OnCreateLightTestClicked();
         void OnCreateTestGridClicked();
         void OnCreateMaterialTestClicked();
         void OnCreateTextureTestClicked();
