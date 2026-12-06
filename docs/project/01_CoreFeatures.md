@@ -345,7 +345,7 @@ sequenceDiagram
 
 ### 3.6 그래픽스 기술
 
-M6까지 만든 핵심 기능 위에 그래픽스 기술을 하나씩 얹고 있습니다. 기술마다 켜고 끄면서 차이를 볼 수 있게 하는 것이 목표입니다. M10까지 Render Settings 패널, 절두체 컬링, GPU 인스턴싱, 깊이맵 보기, 큐브맵 스카이박스, 섀도우맵, SSAO, MSAA, PBR, 노멀맵을 넣었습니다. M11에서는 HDR, 톤 매핑, 감마 보정을, M12에서는 IBL을, M13에서는 FXAA와 CSM을, M14에서는 알베도 텍스처와 시차 매핑을, M15에서는 알파 블렌딩을, M16에서는 GPU 컬링을 넣었습니다. M17부터는 조명 구조(F8)로 다중 광원, 디퍼드 렌더링을 넣었습니다.
+M6까지 만든 핵심 기능 위에 그래픽스 기술을 하나씩 얹고 있습니다. 기술마다 켜고 끄면서 차이를 볼 수 있게 하는 것이 목표입니다. M10까지 Render Settings 패널, 절두체 컬링, GPU 인스턴싱, 깊이맵 보기, 큐브맵 스카이박스, 섀도우맵, SSAO, MSAA, PBR, 노멀맵을 넣었습니다. M11에서는 HDR, 톤 매핑, 감마 보정을, M12에서는 IBL을, M13에서는 FXAA와 CSM을, M14에서는 알베도 텍스처와 시차 매핑을, M15에서는 알파 블렌딩을, M16에서는 GPU 컬링을 넣었습니다. M17부터는 조명 구조(F8)로 다중 광원, 디퍼드 렌더링, 포워드+를 넣었습니다.
 
 #### 동작 방식
 
@@ -420,6 +420,14 @@ GPU 컬링은 M16에서 넣었습니다. 지금까지의 절두체 컬링은 CPU
 - G-Buffer는 픽셀마다 표면 하나라서 MSAA와 같이 쓸 수 없습니다. Deferred를 고르면 MSAA는 꺼지고, 가장자리는 FXAA로 부드럽게 할 수 있습니다.
 - Stats 아래에 패스마다 GPU가 걸린 시간(밀리초)이 나옵니다. 렌더링 방식을 비교할 때 봅니다.
 
+포워드+(Forward+)는 M19에서 넣었고 Render Path에서 Forward+를 고릅니다. 포워드인데 "픽셀마다 모든 빛"을 "픽셀마다 근처 빛만"으로 줄인 방식입니다.
+1. 프리패스: 불투명 오브젝트의 깊이를 먼저 그립니다(SSAO가 쓰던 프리패스를 같이 씁니다).
+2. 빛 컬링(컴퓨트 셰이더): 화면을 16 x 16 픽셀 타일로 나눕니다. 타일마다 가장 가까운 깊이와 가장 먼 깊이로 "이 타일의 표면들이 있는 공간"을 상자로 만들고, 그 상자에 범위가 닿는 빛만 목록에 넣습니다.
+3. 메인 패스: 보통 포워드처럼 그리는데, 픽셀이 속한 타일의 목록에 있는 빛만 계산합니다.
+- 디퍼드와 달리 오브젝트를 그리면서 조명을 계산하는 포워드라서 MSAA를 그대로 쓸 수 있습니다.
+- Show Light Tiles를 켜면 타일마다 계산하는 빛 수가 색으로 보입니다(파랑 = 적음, 초록 = 8개쯤, 빨강 = 16개 이상).
+- 반투명 물체는 불투명 표면 앞에 떠 있어서 타일의 깊이 범위 밖일 수 있습니다. 그래서 포워드+에서도 반투명은 빛 전체를 계산합니다.
+
 #### 사용자 조작 흐름
 
 1. 아래쪽 Render Settings 탭을 엽니다. (안 보이면 Window > Reset Layout)
@@ -437,8 +445,9 @@ GPU 컬링은 M16에서 넣었습니다. 지금까지의 절두체 컬링은 CPU
 13. Create > Test Grid를 만들고 Optimization > GPU Culling을 켜고 끄며 화면이 같은지, Stats의 drawn / culled 수가 같은지 봅니다.
 14. Create > Light Test로 점광원 64개를 만들고, Light > Sun Intensity를 0으로 내리면 빛마다 색이 다른 둥근 빛이 바닥에 생깁니다. Local Lights > Point / Spot Lights로 켜고 끕니다.
 15. Render Path를 Deferred로 바꾸면 화면은 거의 그대로이고, Stats의 GPU time에서 G-Buffer 시간이 생기고 Main 시간이 바뀝니다.
-16. Image 구역에서 Tone Mapping (ACES), Gamma Correction (sRGB)을 껐다 켜며 비교합니다. 둘 다 끄면 M10까지의 화면입니다. Exposure를 +3까지 올려 보면, 톤 매핑이 켜져 있을 때는 밝은 곳이 부드럽게 눌리고 꺼져 있을 때는 하얗게 뭉칩니다.
-17. Reset to Default로 처음 설정으로 돌아갑니다. 설정은 껐다 켜도 남아 있습니다.
+16. Render Path를 Forward+로 바꾸고 Show Light Tiles를 켜면 화면이 16 x 16 타일로 나뉘어 빛이 많은 곳일수록 초록 → 빨강으로 보입니다.
+17. Image 구역에서 Tone Mapping (ACES), Gamma Correction (sRGB)을 껐다 켜며 비교합니다. 둘 다 끄면 M10까지의 화면입니다. Exposure를 +3까지 올려 보면, 톤 매핑이 켜져 있을 때는 밝은 곳이 부드럽게 눌리고 꺼져 있을 때는 하얗게 뭉칩니다.
+18. Reset to Default로 처음 설정으로 돌아갑니다. 설정은 껐다 켜도 남아 있습니다.
 
 #### 주요 모듈
 
@@ -471,6 +480,7 @@ GPU 컬링은 M16에서 넣었습니다. 지금까지의 절두체 컬링은 CPU
 | `CollectLights`, `LightData` | Renderer (내부) | 씬의 빛을 셰이더용 배열(t8)로 모으기 |
 | `GBufferPass` | Renderer (내부) | 디퍼드 G-Buffer 텍스처 4장과 Begin / End |
 | `GpuTimer` | Renderer (내부) | 타임스탬프 쿼리로 패스마다 GPU 시간 재기 |
+| `LightCullingPass` | Renderer (내부) | 포워드+ 타일 빛 컬링 (컴퓨트 셰이더, 결과 버퍼 t13) |
 | `ShaderCompiler` | Renderer (내부) | HLSL 컴파일 (파이프라인과 패스가 같이 씀) |
 | `RenderSettingsPresenter` / `RenderSettingsView` | Editor/UI | 패널 |
 | `RenderSettingsStore` | Editor/Services | `render_settings.ini` 읽기 / 쓰기 |
