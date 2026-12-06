@@ -345,7 +345,7 @@ sequenceDiagram
 
 ### 3.6 그래픽스 기술
 
-M6까지 만든 핵심 기능 위에 그래픽스 기술을 하나씩 얹고 있습니다. 기술마다 켜고 끄면서 차이를 볼 수 있게 하는 것이 목표입니다. M10까지 Render Settings 패널, 절두체 컬링, GPU 인스턴싱, 깊이맵 보기, 큐브맵 스카이박스, 섀도우맵, SSAO, MSAA, PBR, 노멀맵을 넣었습니다. M11에서는 HDR, 톤 매핑, 감마 보정을, M12에서는 IBL을, M13에서는 FXAA와 CSM을, M14에서는 알베도 텍스처와 시차 매핑을, M15에서는 알파 블렌딩을, M16에서는 GPU 컬링을 넣었습니다.
+M6까지 만든 핵심 기능 위에 그래픽스 기술을 하나씩 얹고 있습니다. 기술마다 켜고 끄면서 차이를 볼 수 있게 하는 것이 목표입니다. M10까지 Render Settings 패널, 절두체 컬링, GPU 인스턴싱, 깊이맵 보기, 큐브맵 스카이박스, 섀도우맵, SSAO, MSAA, PBR, 노멀맵을 넣었습니다. M11에서는 HDR, 톤 매핑, 감마 보정을, M12에서는 IBL을, M13에서는 FXAA와 CSM을, M14에서는 알베도 텍스처와 시차 매핑을, M15에서는 알파 블렌딩을, M16에서는 GPU 컬링을 넣었습니다. M17부터는 조명 구조(F8)로 다중 광원을 넣었습니다.
 
 #### 동작 방식
 
@@ -406,6 +406,12 @@ GPU 컬링은 M16에서 넣었습니다. 지금까지의 절두체 컬링은 CPU
 
 이렇게 하는 이유는 오브젝트가 아주 많을 때 CPU가 하나씩 비교하는 시간을 GPU의 수많은 스레드로 옮기기 위해서입니다. 이 프로젝트는 오브젝트가 많아야 수백 개라서 실제로 빨라지지는 않고, 구조를 직접 만들어 보는 것이 목적입니다. 그리고 GPU 결과를 CPU가 바로 읽을 수 없어서(GPU는 CPU보다 1 ~ 2프레임 늦게 돈다), Stats의 drawn / culled 수는 결과를 읽기용 버퍼에 복사해 두었다가 같은 프레임 버퍼가 다시 돌아왔을 때 읽은 2프레임 전 값입니다. 섀도우 패스(빛 절두체가 따로 있음)와 반투명(정렬이 필요함)은 지금처럼 CPU 경로로 그립니다. Optimization > GPU Culling은 Frustum Culling과 GPU Instancing이 둘 다 켜져 있어야 동작합니다.
 
+다중 광원(점광원, 스포트)은 M17에서 넣었습니다. Create > Light > Point Light / Spot Light로 만들고, 메시 없이 빛만 있는 오브젝트라 씬 뷰에는 빛 색의 작은 구(아이콘)로 보입니다. 아이콘을 클릭하면 선택되고, Inspector > Light에서 종류, 색, 세기(Intensity), 범위(Range), 스포트 각도를 바꿉니다(Undo 가능). 스포트는 오브젝트의 앞쪽(+Z)을 비추니까 Rotation으로 방향을 정합니다.
+- 거리 감쇠: 빛은 거리의 제곱에 반비례해서 약해지는데(1 / d²), 그대로 두면 아주 멀리까지 조금씩 남아서 모든 픽셀이 모든 빛을 계산해야 합니다. 그래서 Range에서 정확히 0이 되게 "창"을 곱했습니다.
+- 스포트: 원뿔 중심에서 벗어난 각도로 줄입니다. 안쪽 각도까지는 100%, 바깥 각도에서 0%이고 그 사이는 부드럽게 줄어듭니다.
+- 지금은 포워드 방식이라 오브젝트를 그리는 픽셀 셰이더가 픽셀마다 모든 빛을 돌면서 계산합니다. 빛이 많아질수록 느려지는 이 구조가 M18(디퍼드), M19(포워드+)에서 비교할 대상입니다.
+- 점광원 / 스포트는 그림자를 만들지 않습니다. 해(방향광)가 밝으면 점광원이 잘 안 보여서 Light > Sun Intensity로 해를 어둡게 할 수 있습니다.
+
 #### 사용자 조작 흐름
 
 1. 아래쪽 Render Settings 탭을 엽니다. (안 보이면 Window > Reset Layout)
@@ -421,8 +427,9 @@ GPU 컬링은 M16에서 넣었습니다. 지금까지의 절두체 컬링은 CPU
 11. 오브젝트를 골라 Inspector > Material에서 Normal Map을 고르고, Light > Normal Mapping 체크로 켜고 끄며 비교합니다. Create > Texture Test를 누르면 세 가지 무늬(알베도 + 노멀맵)를 붙인 큐브와 바닥 조각이 생깁니다. Light > Parallax Mapping을 껐다 켜고 Height Scale을 바꾸면서, 카메라를 낮춰 비스듬히 보면 차이가 잘 보입니다.
 12. Create > Transparency Test를 누르면 색이 다른 반투명 판 3장이 생깁니다. 카메라를 돌려 보면 판끼리 겹친 곳에서 색이 섞이고 뒤의 오브젝트가 비칩니다. 오브젝트의 Opacity를 낮추면 반투명이 됩니다.
 13. Create > Test Grid를 만들고 Optimization > GPU Culling을 켜고 끄며 화면이 같은지, Stats의 drawn / culled 수가 같은지 봅니다.
-14. Image 구역에서 Tone Mapping (ACES), Gamma Correction (sRGB)을 껐다 켜며 비교합니다. 둘 다 끄면 M10까지의 화면입니다. Exposure를 +3까지 올려 보면, 톤 매핑이 켜져 있을 때는 밝은 곳이 부드럽게 눌리고 꺼져 있을 때는 하얗게 뭉칩니다.
-15. Reset to Default로 처음 설정으로 돌아갑니다. 설정은 껐다 켜도 남아 있습니다.
+14. Create > Light Test로 점광원 64개를 만들고, Light > Sun Intensity를 0으로 내리면 빛마다 색이 다른 둥근 빛이 바닥에 생깁니다. Local Lights > Point / Spot Lights로 켜고 끕니다.
+15. Image 구역에서 Tone Mapping (ACES), Gamma Correction (sRGB)을 껐다 켜며 비교합니다. 둘 다 끄면 M10까지의 화면입니다. Exposure를 +3까지 올려 보면, 톤 매핑이 켜져 있을 때는 밝은 곳이 부드럽게 눌리고 꺼져 있을 때는 하얗게 뭉칩니다.
+16. Reset to Default로 처음 설정으로 돌아갑니다. 설정은 껐다 켜도 남아 있습니다.
 
 #### 주요 모듈
 
@@ -450,6 +457,9 @@ GPU 컬링은 M16에서 넣었습니다. 지금까지의 절두체 컬링은 CPU
 | `ShadowCascades` | Renderer (내부, 함수) | CSM 구간 나누기, 구간별 빛 행렬, 텍셀 스냅 (CPU 계산만) |
 | `ScenePipeline` | Renderer (내부) | 메시 PSO 18개 (Lit, 인스턴싱, 하이라이트, 반투명 앞면 / 뒷면, 색 유리 앞면 / 뒷면 x 1x / 4x, 섀도우 깊이 2개, 프리패스 2개) |
 | `GpuCullingPass` | Renderer (내부) | 컴퓨트 셰이더로 절두체 컬링, 결과 인스턴스 배열과 그리기 인자 버퍼, `ExecuteIndirect`, 통계용 읽기 버퍼 |
+| `Light`, `LightType` | Scene | 점광원 / 스포트의 값 (종류, 색, 세기, 범위, 각도). 위치 / 방향은 Transform |
+| `SetLightCommand` | Editor | 빛 편집 Undo / Redo |
+| `CollectLights`, `LightData` | Renderer (내부) | 씬의 빛을 셰이더용 배열(t8)로 모으기 |
 | `ShaderCompiler` | Renderer (내부) | HLSL 컴파일 (파이프라인과 패스가 같이 씀) |
 | `RenderSettingsPresenter` / `RenderSettingsView` | Editor/UI | 패널 |
 | `RenderSettingsStore` | Editor/Services | `render_settings.ini` 읽기 / 쓰기 |
