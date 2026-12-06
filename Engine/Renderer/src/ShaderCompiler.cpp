@@ -29,6 +29,9 @@ namespace le::renderer
 #ifdef _DEBUG
         // 디버그 빌드에서는 PIX / RenderDoc에서 셰이더 코드를 보기 쉽게 최적화를 끈다
         flags |= D3DCOMPILE_DEBUG | D3DCOMPILE_SKIP_OPTIMIZATION;
+        // 셰이더 경고는 빌드가 아니라 실행할 때 로그에만 나와서 놓치기 쉽다 (M8의 X4000).
+        // 디버그 빌드에서는 경고도 실패로 처리해서 시작하자마자 드러나게 한다
+        flags |= D3DCOMPILE_WARNINGS_ARE_ERRORS;
 #endif
 
         ComPtr<ID3DBlob> errors;
