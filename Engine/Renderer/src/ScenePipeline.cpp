@@ -415,6 +415,10 @@ namespace le::renderer
         {
             commandList->SetGraphicsRootShaderResourceView(kRootParamLights, bindings.lights);
         }
+        if (bindings.tileLights != 0)
+        {
+            commandList->SetGraphicsRootShaderResourceView(kRootParamTileLights, bindings.tileLights);
+        }
         if (bindings.gBufferAlbedo.ptr != 0)
         {
             commandList->SetGraphicsRootDescriptorTable(kRootParamGBufferAlbedo, bindings.gBufferAlbedo);
@@ -485,6 +489,7 @@ namespace le::renderer
         parameters[kRootParamGBufferGeometryNormal].InitAsDescriptorTable(1, &gBufferGeometryNormalRange,
                                                                           D3D12_SHADER_VISIBILITY_PIXEL);
         parameters[kRootParamGBufferDepth].InitAsDescriptorTable(1, &gBufferDepthRange, D3D12_SHADER_VISIBILITY_PIXEL);
+        parameters[kRootParamTileLights].InitAsShaderResourceView(13, 0, D3D12_SHADER_VISIBILITY_PIXEL);
 
         // s0: 그림자 비교 샘플러. 읽은 깊이와 넘긴 값을 하드웨어가 비교해서 0(그림자) / 1(빛)을 돌려준다
         //     섀도우맵 밖은 테두리 색(흰색 = 깊이 1)이 읽혀서 빛을 받는 것으로 나온다

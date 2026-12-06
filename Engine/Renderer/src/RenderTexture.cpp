@@ -105,7 +105,9 @@ namespace le::renderer
 
     void RenderTexture::EndWrite(ID3D12GraphicsCommandList* commandList)
     {
-        m_texture.Transition(commandList, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        // 픽셀 셰이더와 컴퓨트 셰이더 둘 다 읽을 수 있는 상태로 (포워드+ 빛 컬링이 프리패스 깊이를 읽는다, M19)
+        m_texture.Transition(commandList,
+                             D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
     }
 
     D3D12_CPU_DESCRIPTOR_HANDLE RenderTexture::GetTargetView() const

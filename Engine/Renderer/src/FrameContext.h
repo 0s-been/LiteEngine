@@ -63,6 +63,7 @@ namespace le::renderer
         // 5-1. 빛 목록 (M17): 점광원 / 스포트. 셰이더는 t8로 읽는다
         std::vector<LightData> lights;
         uint64_t lightsAddress = 0;
+        bool forwardPlus = false;   // 이번 프레임을 포워드+로 그리는지 (빛 컬링을 하고 타일 목록으로 계산, M19)
 
         // 6. GPU 컬링 (M16). gpuCulling이면 visibleObjects는 CPU 컬링 전(불투명 전부)이고,
         //    프리패스와 메인 패스는 gpuBatches를 GPU 컬링 결과로 그린다

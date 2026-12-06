@@ -37,6 +37,7 @@ namespace le::editor
         // View에서 들어오는 사용자 조작
         void OnDebugViewChanged(int index);
         void OnRenderPathChanged(int index);
+        void OnShowLightTilesChanged(bool enabled);
         void OnFrustumCullingChanged(bool enabled);
         void OnInstancingChanged(bool enabled);
         void OnGpuCullingChanged(bool enabled);

@@ -46,6 +46,8 @@ namespace le::renderer
         float sunIntensity;             // 방향광(해) 세기 배율 (M17, 예전 padding 자리)
         // M18 디퍼드: 화면 좌표 + 깊이 → 월드 위치로 되돌릴 때 쓰는 (view * projection)의 역행렬. 448 → 512바이트
         core::Mat4 inverseViewProjection;
+        // M19 포워드+: x = 1이면 타일 빛 목록(t13)만 계산, y = 가로 타일 수, z = 1이면 타일 빛 수를 색으로 표시, w 안 씀
+        float forwardPlus[4];
     };
 
     // t8: 점광원 / 스포트 하나 (M17). 프레임마다 씬의 빛을 모아 배열로 올린다 (StructuredBuffer, 루트 SRV)
@@ -76,7 +78,7 @@ namespace le::renderer
         float material[4];              // x = metallic, y = roughness, z / w는 안 씀
     };
 
-    static_assert(sizeof(FrameConstantData) == 512, "Mesh.hlsl의 FrameConstants 크기와 달라졌습니다");
+    static_assert(sizeof(FrameConstantData) == 528, "Mesh.hlsl의 FrameConstants 크기와 달라졌습니다");
     static_assert(sizeof(ObjectConstantData) == 160, "Mesh.hlsl의 ObjectConstants 크기와 달라졌습니다");
     static_assert(sizeof(LightData) == 64, "Mesh.hlsl의 PointLightData 크기와 달라졌습니다");
 }

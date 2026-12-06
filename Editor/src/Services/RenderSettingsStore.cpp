@@ -13,7 +13,7 @@ namespace le::editor
                   "DebugView를 추가하면 kDebugViewKeys에도 이름을 추가해야 한다");
 
     // 파일에 쓰는 RenderPath 이름. 순서는 RenderPath enum과 같다 (M18)
-    static const char* kRenderPathKeys[] = { "Forward", "Deferred" };
+    static const char* kRenderPathKeys[] = { "Forward", "Deferred", "ForwardPlus" };
     static_assert(sizeof(kRenderPathKeys) / sizeof(kRenderPathKeys[0]) == static_cast<size_t>(renderer::RenderPath::Count),
                   "RenderPath를 추가하면 kRenderPathKeys에도 이름을 추가해야 한다");
 
@@ -77,6 +77,10 @@ namespace le::editor
                         break;
                     }
                 }
+            }
+            else if (key == "showLightTiles")
+            {
+                outSettings.showLightTiles = ParseBool(value, outSettings.showLightTiles);
             }
             else if (key == "frustumCulling")
             {
@@ -237,6 +241,7 @@ namespace le::editor
 
         file << "debugView=" << kDebugViewKeys[static_cast<int>(settings.debugView)] << "\n";
         file << "renderPath=" << kRenderPathKeys[static_cast<int>(settings.renderPath)] << "\n";
+        file << "showLightTiles=" << (settings.showLightTiles ? 1 : 0) << "\n";
         file << "frustumCulling=" << (settings.frustumCulling ? 1 : 0) << "\n";
         file << "instancing=" << (settings.instancing ? 1 : 0) << "\n";
         file << "gpuCulling=" << (settings.gpuCulling ? 1 : 0) << "\n";

@@ -30,6 +30,7 @@ cbuffer FrameConstants : register(b0)
     float lightCount;             // t8 빛 목록에서 읽을 개수 (M17)
     float sunIntensity;           // 방향광(해) 세기 배율. 0이면 밤 (M17)
     float4x4 inverseViewProjection; // 화면 좌표 + 깊이 → 월드 위치 (디퍼드 조명 패스, M18)
+    float4 forwardPlus;           // x = 1이면 타일 빛 목록만 계산, y = 가로 타일 수, z = 1이면 타일 빛 수 표시 (M19)
 };
 
 cbuffer ObjectConstants : register(b1)
@@ -64,6 +65,12 @@ struct PointLightData
     float2 padding;
 };
 StructuredBuffer<PointLightData> pointLights : register(t8);
+
+// 포워드+ (M19): 타일마다 [빛 수, 빛 번호...]. LightCulling.hlsl이 만든다
+// [주의] kTileSize, kTileStride는 LightCulling.hlsl, C++ LightCullingPass.h와 같아야 한다
+static const uint kTileSize = 16;
+static const uint kTileStride = 128;
+StructuredBuffer<uint> tileLights : register(t13);
 
 // 섀도우맵(빛 시점 깊이) 배열과 비교 샘플러. 구간마다 한 장.
 // SampleCmp는 "넘긴 값 <= 저장된 깊이"면 1(빛), 아니면 0(그림자)
@@ -302,55 +309,105 @@ float ComputeDistanceAttenuation(float distance, float range)
     return (window * window) / (distance * distance + 1.0f);
 }
 
-// 점광원 / 스포트 전부의 직접광 (M17). 그림자는 없다
-// pbr: 1이면 PBR, 0이면 Lambert (방향광과 같은 방식을 따른다)
-float3 ComputeLocalLights(float3 worldPosition, float3 normal, float3 toCamera, float3 albedo, float metallic,
-                          float roughness)
+// 점광원 / 스포트 하나의 직접광 (M17, M19에서 빛 하나 계산을 따로 뺐다). 그림자는 없다
+float3 ComputeOneLight(PointLightData light, float3 worldPosition, float3 normal, float3 toCamera, float3 albedo,
+                       float metallic, float roughness)
 {
     float3 result = float3(0.0f, 0.0f, 0.0f);
-    int count = (int)lightCount;
-    for (int i = 0; i < count; ++i)
+
+    // 1. 빛까지의 거리. 범위 밖이면 0 그대로
+    float3 toLightVector = light.position - worldPosition;
+    float distance = length(toLightVector);
+    if (distance < light.range)
     {
-        PointLightData light = pointLights[i];
+        float3 toLight = toLightVector / max(distance, 0.0001f);
+        float attenuation = ComputeDistanceAttenuation(distance, light.range);
 
-        // 1. 빛까지의 거리. 범위 밖이면 건너뛴다
-        float3 toLightVector = light.position - worldPosition;
-        float distance = length(toLightVector);
-        if (distance < light.range)
+        // 2. 스포트: 원뿔 중심에서 벗어난 각도로 줄인다 (안쪽 각도까지 1, 바깥 각도에서 0)
+        if (light.type > 0.5f)
         {
-            float3 toLight = toLightVector / max(distance, 0.0001f);
-            float attenuation = ComputeDistanceAttenuation(distance, light.range);
+            float cosAngle = dot(-toLight, light.direction);
+            float cone = saturate((cosAngle - light.spotCosOuter) /
+                                  max(light.spotCosInner - light.spotCosOuter, 0.0001f));
+            attenuation = attenuation * cone * cone;
+        }
 
-            // 2. 스포트: 원뿔 중심에서 벗어난 각도로 줄인다 (안쪽 각도까지 1, 바깥 각도에서 0)
-            if (light.type > 0.5f)
-            {
-                float cosAngle = dot(-toLight, light.direction);
-                float cone = saturate((cosAngle - light.spotCosOuter) /
-                                      max(light.spotCosInner - light.spotCosOuter, 0.0001f));
-                attenuation = attenuation * cone * cone;
-            }
+        // 3. 빛 색과 세기. 색 선택기의 색이라 감마 보정을 켜면 선형으로
+        float3 lightColor = light.color;
+        if (gammaCorrection > 0.5f)
+        {
+            lightColor = SrgbToLinear(lightColor);
+        }
+        float3 radiance = lightColor * light.intensity * attenuation;
 
-            // 3. 빛 색과 세기. 색 선택기의 색이라 감마 보정을 켜면 선형으로
-            float3 lightColor = light.color;
-            if (gammaCorrection > 0.5f)
-            {
-                lightColor = SrgbToLinear(lightColor);
-            }
-            float3 radiance = lightColor * light.intensity * attenuation;
-
-            // 4. 반사: PBR이면 방향광과 같은 BRDF, 아니면 Lambert. π를 곱해 세기 1이 방향광 1과 비슷하게
-            if (pbrEnabled > 0.5f)
-            {
-                result += ComputePbrReflectance(normal, toCamera, toLight, albedo, metallic, roughness) * radiance *
-                          kPi;
-            }
-            else
-            {
-                result += albedo * saturate(dot(normal, toLight)) * radiance;
-            }
+        // 4. 반사: PBR이면 방향광과 같은 BRDF, 아니면 Lambert. π를 곱해 세기 1이 방향광 1과 비슷하게
+        if (pbrEnabled > 0.5f)
+        {
+            result = ComputePbrReflectance(normal, toCamera, toLight, albedo, metallic, roughness) * radiance * kPi;
+        }
+        else
+        {
+            result = albedo * saturate(dot(normal, toLight)) * radiance;
         }
     }
     return result;
+}
+
+// 이 픽셀이 속한 타일의 빛 목록이 시작하는 칸 (포워드+)
+uint GetTileBaseIndex(float2 pixelPosition)
+{
+    uint tileX = (uint)pixelPosition.x / kTileSize;
+    uint tileY = (uint)pixelPosition.y / kTileSize;
+    uint tileCountX = (uint)forwardPlus.y;
+    return (tileY * tileCountX + tileX) * kTileStride;
+}
+
+// 점광원 / 스포트 전부의 직접광
+//   포워드 / 디퍼드: 빛 목록 전체를 돈다
+//   포워드+: 이 픽셀 타일의 빛 목록만 돈다 (컴퓨트 셰이더가 미리 골라 둔 것)
+float3 ComputeLocalLights(float3 worldPosition, float3 normal, float3 toCamera, float3 albedo, float metallic,
+                          float roughness, float2 pixelPosition)
+{
+    float3 result = float3(0.0f, 0.0f, 0.0f);
+    if (forwardPlus.x > 0.5f)
+    {
+        uint baseIndex = GetTileBaseIndex(pixelPosition);
+        uint tileCount = tileLights[baseIndex];
+        for (uint t = 0; t < tileCount; ++t)
+        {
+            uint lightIndex = tileLights[baseIndex + 1 + t];
+            result += ComputeOneLight(pointLights[lightIndex], worldPosition, normal, toCamera, albedo, metallic,
+                                      roughness);
+        }
+    }
+    else
+    {
+        int count = (int)lightCount;
+        for (int i = 0; i < count; ++i)
+        {
+            result += ComputeOneLight(pointLights[i], worldPosition, normal, toCamera, albedo, metallic, roughness);
+        }
+    }
+    return result;
+}
+
+// 포워드+ 디버그: 타일 빛 수를 색으로 (0 = 파랑 → 8 = 초록 → 16 이상 = 빨강)
+float3 GetTileHeatColor(float2 pixelPosition)
+{
+    uint count = tileLights[GetTileBaseIndex(pixelPosition)];
+    float amount = saturate((float)count / 16.0f);
+    float3 color = lerp(float3(0.0f, 0.2f, 1.0f), float3(0.0f, 1.0f, 0.2f), saturate(amount * 2.0f));
+    if (amount > 0.5f)
+    {
+        color = lerp(float3(0.0f, 1.0f, 0.2f), float3(1.0f, 0.1f, 0.0f), (amount - 0.5f) * 2.0f);
+    }
+    // 타일 경계에 얇은 선을 그어서 타일이 보이게 한다
+    uint2 inTile = uint2(pixelPosition) % kTileSize;
+    if (inTile.x == 0 || inTile.y == 0)
+    {
+        color = color * 0.5f;
+    }
+    return color;
 }
 
 // Fresnel인데 거칠수록 비스듬한 곳의 반사가 덜 세지게 한 버전 (간접광용. 빛 방향이 하나가 아니라서 H 대신 N·V를 쓴다)
@@ -609,7 +666,13 @@ float3 LightSurface(SurfaceData surface)
 
     // 3-1. 점광원 / 스포트 (M17)
     litColor += ComputeLocalLights(surface.worldPosition, normal, toCamera, albedo, surface.metallic,
-                                   surface.roughness);
+                                   surface.roughness, surface.pixelPosition);
+
+    // 3-2. 포워드+ 디버그: 타일마다 계산하는 빛 수를 반쯤 덮어 보여 준다
+    if (forwardPlus.z > 0.5f)
+    {
+        litColor = lerp(litColor, GetTileHeatColor(surface.pixelPosition), 0.5f);
+    }
 
     // 4. 디버그: 구간마다 색을 섞는다 (0 빨강, 1 초록, 2 파랑, 그림자 거리 밖은 그대로)
     if (showCascades > 0.5f && shadowEnabled > 0.5f && cascade >= 0)

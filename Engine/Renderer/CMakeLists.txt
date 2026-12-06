@@ -35,6 +35,8 @@ add_library(Renderer STATIC
     src/GBufferPass.cpp
     src/GpuTimer.h
     src/GpuTimer.cpp
+    src/LightCullingPass.h
+    src/LightCullingPass.cpp
     src/RenderTexture.h
     src/RenderTexture.cpp
     src/SsaoPass.h

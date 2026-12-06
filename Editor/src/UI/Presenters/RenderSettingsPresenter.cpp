@@ -34,7 +34,7 @@ namespace le::editor
     static_assert(sizeof(kDebugViewNames) / sizeof(kDebugViewNames[0]) == static_cast<size_t>(renderer::DebugView::Count),
                   "DebugView를 추가하면 kDebugViewNames에도 이름을 추가해야 한다");
 
-    static const char* kRenderPathNames[] = { "Forward", "Deferred" };
+    static const char* kRenderPathNames[] = { "Forward", "Deferred", "Forward+" };
     static_assert(sizeof(kRenderPathNames) / sizeof(kRenderPathNames[0]) ==
                       static_cast<size_t>(renderer::RenderPath::Count),
                   "RenderPath를 추가하면 kRenderPathNames에도 이름을 추가해야 한다");
@@ -106,6 +106,12 @@ namespace le::editor
             return;
         }
         m_settings.renderPath = static_cast<renderer::RenderPath>(index);
+        SaveSettings();
+    }
+
+    void RenderSettingsPresenter::OnShowLightTilesChanged(bool enabled)
+    {
+        m_settings.showLightTiles = enabled;
         SaveSettings();
     }
 

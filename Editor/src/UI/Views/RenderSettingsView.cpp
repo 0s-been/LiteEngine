@@ -57,6 +57,15 @@ namespace le::editor
             ImGui::EndCombo();
         }
 
+        if (settings.renderPath == renderer::RenderPath::ForwardPlus)
+        {
+            bool showLightTiles = settings.showLightTiles;
+            if (ImGui::Checkbox("Show Light Tiles", &showLightTiles))
+            {
+                m_presenter.OnShowLightTilesChanged(showLightTiles);
+            }
+        }
+
         // 1-1. 이미지: HDR 색을 화면 색으로 바꾸는 방법 (톤 매핑 패스)
         ImGui::SeparatorText("Image");
         bool toneMapping = settings.toneMapping;
@@ -340,10 +349,12 @@ namespace le::editor
         if (stats.gpuTimes)
         {
             // GPU가 실제로 명령을 실행한 시간 (타임스탬프, 2프레임 전 값). 렌더링 경로를 비교할 때 본다
-            float total = stats.gpuShadowMs + stats.gpuPrepassMs + stats.gpuGBufferMs + stats.gpuMainMs + stats.gpuPostMs;
+            float total = stats.gpuShadowMs + stats.gpuPrepassMs + stats.gpuLightCullingMs + stats.gpuGBufferMs +
+                          stats.gpuMainMs + stats.gpuPostMs;
             ImGui::Text("GPU time    %.2f ms", total);
             ImGui::Text("  Shadow %.2f  Prepass/SSAO %.2f", stats.gpuShadowMs, stats.gpuPrepassMs);
-            ImGui::Text("  G-Buffer %.2f  Main %.2f  Post %.2f", stats.gpuGBufferMs, stats.gpuMainMs, stats.gpuPostMs);
+            ImGui::Text("  Light Culling %.2f  G-Buffer %.2f", stats.gpuLightCullingMs, stats.gpuGBufferMs);
+            ImGui::Text("  Main %.2f  Post %.2f", stats.gpuMainMs, stats.gpuPostMs);
         }
         if (stats.gpuCulling)
         {

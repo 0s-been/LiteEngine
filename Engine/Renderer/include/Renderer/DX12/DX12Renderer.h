@@ -22,6 +22,7 @@ namespace le::renderer
     class NormalDepthPass;
     class GBufferPass;
     class GpuTimer;
+    class LightCullingPass;
     class SsaoPass;
     class SkyboxPass;
     class TextureCache;
@@ -113,6 +114,9 @@ namespace le::renderer
         bool UseDeferred() const;
         // 이번 프레임에 씬 뷰를 MSAA로 그리는지 (디퍼드면 끈다)
         bool UseMsaa() const;
+        // 이번 프레임을 포워드+로 그리는지 (설정 + 빛 컬링 / 프리패스 준비됨, M19)
+        bool UseForwardPlus() const;
+        void RunLightCulling(FrameContext& frame);
         void RenderGBufferPass(FrameContext& frame);
         void DrawDeferredLighting(FrameContext& frame, const ScenePassBindings& bindings);
         // Debug View가 Final이 아니면 씬 뷰 컬러를 디버그 화면으로 덮어쓴다
@@ -134,6 +138,7 @@ namespace le::renderer
         std::unique_ptr<NormalDepthPass> m_normalDepthPass;
         std::unique_ptr<GBufferPass> m_gBufferPass;
         std::unique_ptr<GpuTimer> m_gpuTimer;
+        std::unique_ptr<LightCullingPass> m_lightCullingPass;
         std::unique_ptr<SsaoPass> m_ssaoPass;
         std::unique_ptr<ShadowMapPass> m_shadowMapPass;
         std::unique_ptr<SkyboxPass> m_skyboxPass;

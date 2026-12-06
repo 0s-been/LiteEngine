@@ -20,6 +20,7 @@ namespace le::renderer
     {
         Forward,  // 오브젝트를 그리면서 바로 조명까지 계산한다 (픽셀마다 모든 빛)
         Deferred, // G-Buffer에 표면 정보만 그리고, 화면 전체에서 한 번에 조명을 계산한다 (MSAA 없음)
+        ForwardPlus, // 포워드인데, 화면 타일마다 닿는 빛만 계산한다 (프리패스 깊이 + 컴퓨트 빛 컬링, M19)
         Count
     };
 
@@ -30,6 +31,7 @@ namespace le::renderer
     {
         DebugView debugView = DebugView::Final;
         RenderPath renderPath = RenderPath::Forward;
+        bool showLightTiles = false; // 포워드+: 타일마다 계산하는 빛 수를 색으로 덮어 보여 준다 (디버그, M19)
         bool frustumCulling = true;
         bool instancing = true;
         bool gpuCulling = false;     // 절두체 컬링을 컴퓨트 셰이더로 (Frustum Culling + Instancing이 켜져 있을 때만, M16)
@@ -81,6 +83,7 @@ namespace le::renderer
         bool gpuTimes = false;        // 아래 값이 채워졌는지 (처음 두 프레임은 결과가 없다)
         float gpuShadowMs = 0.0f;     // 섀도우 패스
         float gpuPrepassMs = 0.0f;    // GPU 컬링 + 프리패스 + SSAO + 환경 준비
+        float gpuLightCullingMs = 0.0f; // 타일 빛 컬링 (포워드+만, M19)
         float gpuGBufferMs = 0.0f;    // G-Buffer 패스 (디퍼드만)
         float gpuMainMs = 0.0f;       // 메인 패스 (불투명 조명 또는 디퍼드 조명 + 하늘 + 반투명 + 하이라이트)
         float gpuPostMs = 0.0f;       // 톤 매핑 + FXAA

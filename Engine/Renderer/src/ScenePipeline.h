@@ -26,7 +26,8 @@ namespace le::renderer
     const UINT kRootParamGBufferNormal = 12;
     const UINT kRootParamGBufferGeometryNormal = 13;
     const UINT kRootParamGBufferDepth = 14;
-    const UINT kRootParamCount = 15;
+    const UINT kRootParamTileLights = 15;     // t13 (포워드+ 타일마다 빛 목록, 루트 SRV, M19)
+    const UINT kRootParamCount = 16;
 
     // 어떤 방식으로 그릴지
     enum class ScenePipelineKind
@@ -67,6 +68,7 @@ namespace le::renderer
         D3D12_GPU_DESCRIPTOR_HANDLE gBufferNormal = {};
         D3D12_GPU_DESCRIPTOR_HANDLE gBufferGeometryNormal = {};
         D3D12_GPU_DESCRIPTOR_HANDLE gBufferDepth = {};
+        uint64_t tileLights = 0;                 // t13 타일 빛 목록의 GPU 주소. 0이면 넣지 않는다 (메인 패스만 읽는다)
     };
 
     // 샘플 수별 PSO 배열의 번호

@@ -12,6 +12,7 @@
 #include "NormalDepthPass.h"
 #include "GBufferPass.h"
 #include "GpuTimer.h"
+#include "LightCullingPass.h"
 #include "SsaoPass.h"
 #include "TextureCache.h"
 #include "SceneDrawing.h"
@@ -134,6 +135,11 @@ namespace le::renderer
         m_normalDepthPass = std::make_unique<NormalDepthPass>(*m_device, *m_rtvAllocator, *m_dsvAllocator,
                                                               *m_srvAllocator, *m_deferredRelease);
         if (!m_normalDepthPass->Init())
+        {
+            return false;
+        }
+        m_lightCullingPass = std::make_unique<LightCullingPass>(*m_device, *m_deferredRelease);
+        if (!m_lightCullingPass->Init(shaderDirectory))
         {
             return false;
         }
@@ -266,6 +272,11 @@ namespace le::renderer
             m_gpuTimer->Shutdown();
         }
         m_gpuTimer.reset();
+        if (m_lightCullingPass != nullptr)
+        {
+            m_lightCullingPass->Shutdown();
+        }
+        m_lightCullingPass.reset();
         if (m_normalDepthPass != nullptr)
         {
             m_normalDepthPass->Shutdown();
@@ -349,15 +360,16 @@ namespace le::renderer
         }
         // 1-1. GPU 시간 (M18): 같은 프레임 번호로 지난번에 잰 결과를 통계에 넣고, 이번 프레임의 첫 시각을 찍는다.
         //      아래 Mark 사이사이가 Stats에 나오는 패스별 시간이다
-        float gpuMilliseconds[5] = {};
-        if (m_gpuTimer->ReadMilliseconds(m_frameIndex, gpuMilliseconds, 5))
+        float gpuMilliseconds[6] = {};
+        if (m_gpuTimer->ReadMilliseconds(m_frameIndex, gpuMilliseconds, 6))
         {
             m_stats.gpuTimes = true;
             m_stats.gpuShadowMs = gpuMilliseconds[0];
             m_stats.gpuPrepassMs = gpuMilliseconds[1];
-            m_stats.gpuGBufferMs = gpuMilliseconds[2];
-            m_stats.gpuMainMs = gpuMilliseconds[3];
-            m_stats.gpuPostMs = gpuMilliseconds[4];
+            m_stats.gpuLightCullingMs = gpuMilliseconds[2];
+            m_stats.gpuGBufferMs = gpuMilliseconds[3];
+            m_stats.gpuMainMs = gpuMilliseconds[4];
+            m_stats.gpuPostMs = gpuMilliseconds[5];
         }
         m_gpuTimer->Mark(frame.commandList, m_frameIndex, 0);
 
@@ -371,17 +383,20 @@ namespace le::renderer
         // 3-1. 환경: 하늘 큐브맵 올리기, IBL 텍스처 계산 (둘 다 처음 한 번만)
         PrepareEnvironment(frame);
         m_gpuTimer->Mark(frame.commandList, m_frameIndex, 2);
-        // 3-2. G-Buffer 패스: 불투명 오브젝트의 표면 정보 → G-Buffer (디퍼드일 때만, M18)
-        RenderGBufferPass(frame);
+        // 3-2. 빛 컬링: 프리패스 깊이 + 빛 목록 → 타일마다 빛 목록 (포워드+일 때만, M19)
+        RunLightCulling(frame);
         m_gpuTimer->Mark(frame.commandList, m_frameIndex, 3);
+        // 3-3. G-Buffer 패스: 불투명 오브젝트의 표면 정보 → G-Buffer (디퍼드일 때만, M18)
+        RenderGBufferPass(frame);
+        m_gpuTimer->Mark(frame.commandList, m_frameIndex, 4);
         // 4. 메인 패스: 오브젝트, 스카이박스, 디버그 화면, 하이라이트 → HDR 씬 텍스처 (MSAA면 resolve까지)
         //    디퍼드면 오브젝트 대신 G-Buffer를 읽는 조명 패스를 그린다
         RenderMainPass(frame);
-        m_gpuTimer->Mark(frame.commandList, m_frameIndex, 4);
+        m_gpuTimer->Mark(frame.commandList, m_frameIndex, 5);
         // 5. 후처리: HDR 씬 텍스처 → 톤 매핑 → 표시용 텍스처 (Scene 패널이 보여 주는 것)
         RenderPostProcess(frame);
-        m_gpuTimer->Mark(frame.commandList, m_frameIndex, 5);
-        m_gpuTimer->Resolve(frame.commandList, m_frameIndex, 6);
+        m_gpuTimer->Mark(frame.commandList, m_frameIndex, 6);
+        m_gpuTimer->Resolve(frame.commandList, m_frameIndex, 7);
 
         // 6. 이 다음에 ImGui가 백버퍼에 그리기 때문에 렌더 타깃을 백버퍼로 되돌려 둔다
         D3D12_CPU_DESCRIPTOR_HANDLE rtv = m_swapChain->GetRtv(m_frameIndex);
@@ -514,6 +529,10 @@ namespace le::renderer
         baseData.lightCount = 0.0f;
         baseData.sunIntensity = 0.0f;
         baseData.inverseViewProjection = core::Mat4::Transpose(core::Mat4::Inverse(frame.viewProjection));
+        for (int i = 0; i < 4; ++i)
+        {
+            baseData.forwardPlus[i] = 0.0f;
+        }
 
         // 2. 섀도우 패스용: 구간마다 viewProjection 자리에 그 구간의 빛 행렬을 넣는다
         for (uint32_t i = 0; i < cascades.count; ++i)
@@ -549,6 +568,11 @@ namespace le::renderer
         frameData.parallaxScale = m_settings.parallaxScale;
         frameData.lightCount = static_cast<float>(frame.lights.size());
         frameData.sunIntensity = m_settings.sunIntensity;
+        // 포워드+ (M19): 빛 컬링 결과(타일 목록)를 쓸지, 한 줄에 타일이 몇 개인지
+        frame.forwardPlus = UseForwardPlus();
+        frameData.forwardPlus[0] = frame.forwardPlus ? 1.0f : 0.0f;
+        frameData.forwardPlus[1] = static_cast<float>(LightCullingPass::GetTileCountX(m_sceneView->GetWidth()));
+        frameData.forwardPlus[2] = (frame.forwardPlus && m_settings.showLightTiles) ? 1.0f : 0.0f;
 
         frame.frameAddress = m_frameConstants->Push(&frameData, sizeof(frameData));
         if (frame.frameAddress == 0)
@@ -575,6 +599,10 @@ namespace le::renderer
         // 4. 반투명 패스용: SSAO만 끈다. AO 텍스처에는 반투명 물체 "뒤"의 가림이 들어 있어서 그대로 읽으면 틀린다
         FrameConstantData transparentFrameData = frameData;
         transparentFrameData.ssaoEnabled = 0.0f;
+        // 타일 빛 목록은 불투명 표면의 깊이 범위로 골라서, 그 앞에 떠 있는 반투명 물체에는 빠진 빛이 있을 수 있다.
+        // 그래서 반투명은 포워드+에서도 빛 전체를 계산한다
+        transparentFrameData.forwardPlus[0] = 0.0f;
+        transparentFrameData.forwardPlus[2] = 0.0f;
         frame.transparentFrameAddress = m_frameConstants->Push(&transparentFrameData, sizeof(transparentFrameData));
         if (frame.transparentFrameAddress == 0)
         {
@@ -793,6 +821,7 @@ namespace le::renderer
         bindings.prefilteredMap = m_iblPass->GetPrefilteredSrv();
         bindings.brdfLut = m_iblPass->GetBrdfLutSrv();
         bindings.lights = frame.lightsAddress;
+        bindings.tileLights = m_lightCullingPass->GetTileLightsAddress(); // 포워드+가 아니면 셰이더가 읽지 않는다
         m_textureCache->UploadIfNeeded(commandList);  // 첫 프레임에만 실제로 올린다 (씬 뷰 렌더 타깃을 묶기 전에)
 
         // 1. 오브젝트 (인스턴싱이 켜져 있으면 메시 + 노멀맵별로 묶어서)
@@ -998,6 +1027,31 @@ namespace le::renderer
         return false;
     }
 
+    bool DX12Renderer::UseForwardPlus() const
+    {
+        if (m_settings.renderPath == RenderPath::ForwardPlus && m_lightCullingPass->IsReady() &&
+            m_normalDepthPass->IsReady())
+        {
+            return true;
+        }
+        return false;
+    }
+
+    // 빛 컬링 (포워드+일 때만, M19)
+    //   읽기: 프리패스 깊이, 빛 목록(t8과 같은 버퍼)
+    //   쓰기: 타일마다 빛 목록 (메인 패스가 t13으로 읽는다)
+    void DX12Renderer::RunLightCulling(FrameContext& frame)
+    {
+        if (!frame.forwardPlus)
+        {
+            return;
+        }
+        const Camera& camera = *frame.camera;
+        m_lightCullingPass->Cull(frame.commandList, m_normalDepthPass->GetDepthSrv(), frame.lightsAddress,
+                                 static_cast<uint32_t>(frame.lights.size()), camera.view, frame.projection,
+                                 camera.nearPlane, camera.farPlane, m_sceneView->GetWidth(), m_sceneView->GetHeight());
+    }
+
     // G-Buffer 패스 (디퍼드일 때만, M18)
     //   읽기: visibleObjects (또는 GPU 컬링 결과), frameAddress, 노멀맵 / 알베도(t3, t7)
     //   쓰기: G-Buffer 3장 + G-Buffer 깊이 (끝나면 셰이더가 읽을 수 있는 상태)
@@ -1062,6 +1116,11 @@ namespace le::renderer
             return true;
         }
         if (m_settings.debugView == DebugView::Depth || m_settings.debugView == DebugView::Normal)
+        {
+            return true;
+        }
+        // 포워드+는 빛 컬링에 프리패스 깊이가 필요하다
+        if (m_settings.renderPath == RenderPath::ForwardPlus)
         {
             return true;
         }
