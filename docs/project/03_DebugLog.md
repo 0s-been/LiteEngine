@@ -25,6 +25,7 @@
 | #2 | IsMinimized를 정의했는데 IsIconic이 없다는 에러가 남 | [빌드] | | M1 | 측정 안 함 |
 | #3 | 셰이더에서 UV를 읽기 시작하자 Debug 빌드가 시작하자마자 꺼짐 | [렌더링] | | M10 | 측정 안 함 |
 | #4 | 구의 명암 경계에 그림자 점박이(acne)가 남고, bias를 올리면 그림자가 떨어짐 | [렌더링] | | M10 | 측정 안 함 |
+| #5 | 포워드+ 셰이더를 넣자 Debug 실행이 셰이더 컴파일 에러로 시작하지 못함 | [렌더링] | | M19 | 측정 안 함 |
 
 ## 2. 디버깅 기록
 
@@ -246,6 +247,69 @@ float3 offsetPosition = worldPosition + geometryNormal * (shadowNormalOffset * (
 #### 배운 점
 acne와 peter-panning이 동시에 문제가 되면 bias 값을 바꿀 문제가 아니라 "각도에 따라 다른 값이 필요한" 문제입니다. 어디에 생기는지 먼저 확대해서 보면 각도와 관련이 있는지 바로 알 수 있었습니다.
 
+### #5. 포워드+ 셰이더를 넣자 Debug 실행이 셰이더 컴파일 에러로 시작하지 못함
+
+- 분류: [렌더링]
+- 날짜:
+- 마일스톤: M19
+- 소요 시간: 측정 안 함
+
+#### 증상
+포워드+를 넣고 빌드는 경고 0, 에러 0으로 끝났는데, 실행하면 바로 꺼졌습니다. 로그에는 이렇게 남았습니다.
+```
+Mesh.hlsl(322,5): error X3129: warning treated as error
+Mesh.hlsl(322,5): error X4000: use of potentially uninitialized variable (ComputeOneLight)
+```
+
+#### 재현 방법
+1. Mesh.hlsl의 `ComputeOneLight`를 "범위 밖이면 `return float3(0, 0, 0);`" 하고 중간에 끝나게 쓴다.
+2. 함수 끝도 PBR / Lambert 분기마다 따로 `return` 하게 쓴다.
+3. Debug 빌드로 실행한다 (Debug에서는 셰이더 경고를 에러로 처리한다).
+
+#### 분석 과정
+셰이더는 C++ 빌드 때가 아니라 프로그램이 시작할 때 컴파일되기 때문에 빌드 결과에는 아무것도 나오지 않았습니다. 로그의 줄 번호(322)가 새로 만든 `ComputeOneLight` 함수 안이었고, 바꾸기 전 코드(M17의 `ComputeLocalLights` 안의 같은 계산)는 `if (distance < light.range) { ... }` 안에서 결과에 더하기만 하고 `return`은 함수 끝에 하나만 있었습니다. 이번에 바뀐 점은 `return`이 여러 군데라는 것뿐이라서 그쪽을 의심했습니다.
+
+#### 원인
+함수 중간에 `return`이 여러 개 있는 모양을 컴파일러(FXC)가 "어떤 경로에서는 값이 정해지지 않을 수 있다"고 보고 경고 X4000을 냈고, Debug 빌드의 셰이더 컴파일 옵션이 경고를 에러로 바꿔서 실패했습니다. 코드를 보면 모든 경로에서 값을 돌려주기 때문에, 컴파일러가 정확히 왜 그렇게 판단했는지는 확인하지 못했습니다.
+
+#### 해결
+고치기 전 (요약):
+```hlsl
+if (distance >= light.range)
+{
+    return float3(0.0f, 0.0f, 0.0f);
+}
+...
+if (pbrEnabled > 0.5f)
+{
+    return ComputePbrReflectance(...) * radiance * kPi;
+}
+return albedo * saturate(dot(normal, toLight)) * radiance;
+```
+고친 후 (요약):
+```hlsl
+float3 result = float3(0.0f, 0.0f, 0.0f);
+if (distance < light.range)
+{
+    ...
+    if (pbrEnabled > 0.5f)
+    {
+        result = ComputePbrReflectance(...) * radiance * kPi;
+    }
+    else
+    {
+        result = albedo * saturate(dot(normal, toLight)) * radiance;
+    }
+}
+return result;
+```
+
+#### 확인 방법
+Debug 빌드로 다시 실행해서 로그에 Error가 없는 것을 확인했습니다. 그다음 같은 장면을 포워드와 포워드+로 캡처해서 픽셀이 똑같은 것(차이 0)까지 확인했습니다.
+
+#### 배운 점
+셰이더는 C++ 빌드가 통과해도 실행할 때 처음 컴파일되므로, 셰이더를 고친 뒤에는 한 번 실행해서 로그를 봐야 합니다. 셰이더 경고를 에러로 처리하게 해 둔 덕분에(이슈 정리 때 넣은 설정) 경고를 놓치지 않았습니다. 셰이더 함수는 결과 변수 하나에 담고 끝에서 한 번만 돌려주게 쓰면 이런 경고를 피할 수 있었습니다.
+
 ## 3. 자주 쓴 디버깅 방법
 
 컴파일 에러를 볼 때는 출력 창 맨 위의 첫 에러부터 봤습니다. 에러가 100개 넘게 나와도 원인은 첫 몇 줄에 있었습니다(#1).
@@ -255,3 +319,5 @@ acne와 peter-panning이 동시에 문제가 되면 bias 값을 바꿀 문제가
 Debug Layer에서 멈춘 경우: Debug 빌드만 바로 꺼지면 Windows 이벤트 로그(응용 프로그램, ID 1000)의 예외 코드를 봤습니다. 0x87A면 D3D12 에러에서 멈춘 것이라, 멈춤 설정을 잠깐 끄고 로그로 메시지를 확인했습니다(#3).
 
 확대해서 보기: 그림자처럼 작은 화면 문제는 캡처를 확대해서 어디에 생기는지부터 봤습니다(#4).
+
+캡처 비교: 렌더링 방식만 바꾼 두 캡처의 픽셀 차이를 세어서, 결과가 같아야 하는 기능(GPU 컬링, 디퍼드, 포워드+)이 정말 같은지 확인했습니다. 셰이더를 고친 뒤에는 실행 로그에 셰이더 컴파일 에러가 없는지도 같이 봤습니다(#5).

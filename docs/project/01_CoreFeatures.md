@@ -428,6 +428,16 @@ GPU 컬링은 M16에서 넣었습니다. 지금까지의 절두체 컬링은 CPU
 - Show Light Tiles를 켜면 타일마다 계산하는 빛 수가 색으로 보입니다(파랑 = 적음, 초록 = 8개쯤, 빨강 = 16개 이상).
 - 반투명 물체는 불투명 표면 앞에 떠 있어서 타일의 깊이 범위 밖일 수 있습니다. 그래서 포워드+에서도 반투명은 빛 전체를 계산합니다.
 
+세 방식은 Render Path만 바꾸면 화면이 거의 같고, 비용이 드는 곳만 다릅니다(M20에서 같은 장면으로 비교, 자세한 숫자는 04_ArchitectureReview 6.5절).
+
+| | Forward | Deferred | Forward+ |
+|---|---|---|---|
+| 빛 계산 횟수 | 그린 픽셀(겹친 곳 포함) x 빛 전체 | 화면 픽셀 x 빛 전체 | 그린 픽셀 x 타일의 빛 |
+| 더 하는 일 | 없음 | G-Buffer 패스 (텍스처 4장) | 프리패스 깊이 + 빛 컬링 |
+| MSAA | 됨 | 안 됨 (FXAA) | 됨 (가장자리 일부 샘플은 빛이 빠질 수 있음) |
+| 반투명 | 포워드 | 포워드 (따로 그림) | 포워드, 빛 전체 |
+| 빛 256개 장면 (불투명 조명) | 약 2.1ms | 약 1.8ms | 약 0.6 ~ 0.9ms |
+
 #### 사용자 조작 흐름
 
 1. 아래쪽 Render Settings 탭을 엽니다. (안 보이면 Window > Reset Layout)
@@ -446,8 +456,9 @@ GPU 컬링은 M16에서 넣었습니다. 지금까지의 절두체 컬링은 CPU
 14. Create > Light Test로 점광원 64개를 만들고, Light > Sun Intensity를 0으로 내리면 빛마다 색이 다른 둥근 빛이 바닥에 생깁니다. Local Lights > Point / Spot Lights로 켜고 끕니다.
 15. Render Path를 Deferred로 바꾸면 화면은 거의 그대로이고, Stats의 GPU time에서 G-Buffer 시간이 생기고 Main 시간이 바뀝니다.
 16. Render Path를 Forward+로 바꾸고 Show Light Tiles를 켜면 화면이 16 x 16 타일로 나뉘어 빛이 많은 곳일수록 초록 → 빨강으로 보입니다.
-17. Image 구역에서 Tone Mapping (ACES), Gamma Correction (sRGB)을 껐다 켜며 비교합니다. 둘 다 끄면 M10까지의 화면입니다. Exposure를 +3까지 올려 보면, 톤 매핑이 켜져 있을 때는 밝은 곳이 부드럽게 눌리고 꺼져 있을 때는 하얗게 뭉칩니다.
-18. Reset to Default로 처음 설정으로 돌아갑니다. 설정은 껐다 켜도 남아 있습니다.
+17. Create > Light Stress Test로 빛 256개를 만들고 Render Path를 바꿔 가며 Stats의 GPU time을 보면, 빛이 많을수록 Forward+의 Main 시간이 가장 적게 늘어납니다.
+18. Image 구역에서 Tone Mapping (ACES), Gamma Correction (sRGB)을 껐다 켜며 비교합니다. 둘 다 끄면 M10까지의 화면입니다. Exposure를 +3까지 올려 보면, 톤 매핑이 켜져 있을 때는 밝은 곳이 부드럽게 눌리고 꺼져 있을 때는 하얗게 뭉칩니다.
+19. Reset to Default로 처음 설정으로 돌아갑니다. 설정은 껐다 켜도 남아 있습니다.
 
 #### 주요 모듈
 
