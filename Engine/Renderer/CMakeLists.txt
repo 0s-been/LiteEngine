@@ -44,6 +44,8 @@ add_library(Renderer STATIC
     src/ShadowMapPass.h
     src/ShadowMapPass.cpp
     src/SkyboxPass.h
+    src/SrgbAverage.h
+    src/SrgbAverage.cpp
     src/SkyboxPass.cpp
     src/SceneDrawing.h
     src/SceneDrawing.cpp

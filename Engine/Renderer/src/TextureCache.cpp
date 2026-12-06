@@ -3,6 +3,7 @@
 #include "DX12Device.h"
 #include "DeferredReleaseQueue.h"
 #include "DescriptorAllocator.h"
+#include "SrgbAverage.h"
 #include "TextureLoader.h"
 
 #include "Core/Log.h"
@@ -88,23 +89,28 @@ namespace le::renderer
         {
             for (uint32_t x = 0; x < outWidth; ++x)
             {
-                uint32_t sum[4] = { 0, 0, 0, 0 };
-                for (uint32_t dy = 0; dy < 2; ++dy)
-                {
-                    for (uint32_t dx = 0; dx < 2; ++dx)
-                    {
-                        size_t offset = GetSourceOffset(x, y, dx, dy, sourceWidth, sourceHeight);
-                        for (int c = 0; c < 4; ++c)
-                        {
-                            sum[c] = sum[c] + source[offset + c];
-                        }
-                    }
-                }
+                // 1. 2 x 2 픽셀 위치
+                size_t offsets[4];
+                offsets[0] = GetSourceOffset(x, y, 0, 0, sourceWidth, sourceHeight);
+                offsets[1] = GetSourceOffset(x, y, 1, 0, sourceWidth, sourceHeight);
+                offsets[2] = GetSourceOffset(x, y, 0, 1, sourceWidth, sourceHeight);
+                offsets[3] = GetSourceOffset(x, y, 1, 1, sourceWidth, sourceHeight);
+
+                // 2. RGB는 linear로 바꿔서 평균 (sRGB 값 그대로 평균 내면 어두워진다)
                 size_t outOffset = (static_cast<size_t>(y) * outWidth + x) * 4;
-                for (int c = 0; c < 4; ++c)
+                for (int c = 0; c < 3; ++c)
                 {
-                    outPixels[outOffset + c] = static_cast<uint8_t>((sum[c] + 2) / 4);
+                    outPixels[outOffset + c] = AverageSrgb4(source[offsets[0] + c], source[offsets[1] + c],
+                                                            source[offsets[2] + c], source[offsets[3] + c]);
                 }
+
+                // 3. 알파는 그냥 평균
+                uint32_t alphaSum = 0;
+                for (int i = 0; i < 4; ++i)
+                {
+                    alphaSum = alphaSum + source[offsets[i] + 3];
+                }
+                outPixels[outOffset + 3] = static_cast<uint8_t>((alphaSum + 2) / 4);
             }
         }
     }

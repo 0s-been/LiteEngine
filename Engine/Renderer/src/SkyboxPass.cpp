@@ -4,6 +4,7 @@
 #include "DeferredReleaseQueue.h"
 #include "DescriptorAllocator.h"
 #include "ShaderCompiler.h"
+#include "SrgbAverage.h"
 #include "TextureLoader.h"
 
 #include "Core/Log.h"
@@ -428,6 +429,7 @@ namespace le::renderer
             }
 
             // 2. 밉 1부터: 앞 단계의 2 x 2 픽셀 평균 (면 경계는 넘지 않아서 큐브 모서리가 아주 조금 다를 수 있다)
+            //    RGB는 linear로 바꿔서 평균 낸다 (AverageSrgb4). 알파는 그냥 평균
             uint32_t previousSize = faceSize;
             for (uint32_t mip = 1; mip < mipCount; ++mip)
             {
@@ -439,12 +441,20 @@ namespace le::renderer
                     {
                         for (uint32_t c = 0; c < 4; ++c)
                         {
-                            uint32_t sum = 0;
-                            sum += previous[((y * 2) * previousSize + (x * 2)) * 4 + c];
-                            sum += previous[((y * 2) * previousSize + (x * 2 + 1)) * 4 + c];
-                            sum += previous[((y * 2 + 1) * previousSize + (x * 2)) * 4 + c];
-                            sum += previous[((y * 2 + 1) * previousSize + (x * 2 + 1)) * 4 + c];
-                            current[(static_cast<size_t>(y) * size + x) * 4 + c] = static_cast<uint8_t>((sum + 2) / 4);
+                            uint8_t topLeft = previous[((y * 2) * previousSize + (x * 2)) * 4 + c];
+                            uint8_t topRight = previous[((y * 2) * previousSize + (x * 2 + 1)) * 4 + c];
+                            uint8_t bottomLeft = previous[((y * 2 + 1) * previousSize + (x * 2)) * 4 + c];
+                            uint8_t bottomRight = previous[((y * 2 + 1) * previousSize + (x * 2 + 1)) * 4 + c];
+                            size_t outIndex = (static_cast<size_t>(y) * size + x) * 4 + c;
+                            if (c < 3)
+                            {
+                                current[outIndex] = AverageSrgb4(topLeft, topRight, bottomLeft, bottomRight);
+                            }
+                            else
+                            {
+                                uint32_t sum = topLeft + topRight + bottomLeft + bottomRight;
+                                current[outIndex] = static_cast<uint8_t>((sum + 2) / 4);
+                            }
                         }
                     }
                 }
