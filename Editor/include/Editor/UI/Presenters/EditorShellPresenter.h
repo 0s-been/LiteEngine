@@ -52,7 +52,7 @@ namespace le::editor
         void OnCreatePrimitiveClicked(core::PrimitiveType type);
         void OnCreateEmptyClicked();
         void OnCreateLightClicked(scene::LightType type);
-        void OnCreateLightTestClicked();
+        void OnCreateLightTestClicked(int gridSize);
         void OnCreateTestGridClicked();
         void OnCreateMaterialTestClicked();
         void OnCreateTextureTestClicked();

@@ -109,34 +109,45 @@ namespace le::editor
         CreateAndSelect(object, commandName.c_str());
     }
 
-    void ObjectActions::CreateLightTest()
+    void ObjectActions::CreateLightTest(int gridSize)
     {
-        // 1. 넓은 바닥 (Plane 기본 크기 10 x 10)
+        // 0. 격자 크기는 1 ~ 16 (16 x 16 = 256개 = 렌더러가 한 프레임에 계산하는 빛의 최대 개수)
+        int lightGridSize = gridSize;
+        if (lightGridSize < 1)
+        {
+            lightGridSize = 1;
+        }
+        if (lightGridSize > 16)
+        {
+            lightGridSize = 16;
+        }
+        const float kSpacing = 3.5f;
+
+        // 1. 넓은 바닥 (Plane 기본 크기 10 x 10). 빛 격자보다 한 칸씩 더 크게
         std::vector<scene::SceneObject> objects;
         scene::SceneObject floor;
         floor.name = "Light Test Floor";
         floor.hasMeshRenderer = true;
         floor.meshRenderer.mesh = m_meshes.GetPrimitiveMesh(core::PrimitiveType::Plane);
-        floor.transform.SetScale(core::Vec3(3.0f, 1.0f, 3.0f));
+        float floorScale = kSpacing * static_cast<float>(lightGridSize + 1) / 10.0f;
+        floor.transform.SetScale(core::Vec3(floorScale, 1.0f, floorScale));
         floor.meshRenderer.material.baseColor = scene::Color{ 0.7f, 0.7f, 0.7f, 1.0f };
         floor.meshRenderer.material.roughness = 0.6f;
         objects.push_back(floor);
 
-        // 2. 점광원 격자 (kCount x kCount). 색은 무지개 6가지를 돌려 쓴다
+        // 2. 점광원 격자 (lightGridSize x lightGridSize). 색은 무지개 6가지를 돌려 쓴다
         //    빛이 많을 때의 비용을 보려고 일부러 많이 놓는다 (디퍼드 / 포워드+ 비교에도 쓴다)
-        const int kCount = 8;
-        const float kSpacing = 3.5f;
-        float start = -kSpacing * static_cast<float>(kCount - 1) * 0.5f;
+        float start = -kSpacing * static_cast<float>(lightGridSize - 1) * 0.5f;
         scene::Color colors[6] = { scene::Color{ 1.0f, 0.3f, 0.3f, 1.0f }, scene::Color{ 1.0f, 0.7f, 0.2f, 1.0f },
                                    scene::Color{ 0.9f, 1.0f, 0.3f, 1.0f }, scene::Color{ 0.3f, 1.0f, 0.4f, 1.0f },
                                    scene::Color{ 0.3f, 0.6f, 1.0f, 1.0f }, scene::Color{ 0.8f, 0.4f, 1.0f, 1.0f } };
         int colorIndex = 0;
-        for (int row = 0; row < kCount; ++row)
+        for (int row = 0; row < lightGridSize; ++row)
         {
-            for (int column = 0; column < kCount; ++column)
+            for (int column = 0; column < lightGridSize; ++column)
             {
                 scene::SceneObject lightObject;
-                lightObject.name = "Light " + std::to_string(row * kCount + column);
+                lightObject.name = "Light " + std::to_string(row * lightGridSize + column);
                 lightObject.hasLight = true;
                 lightObject.light.color = colors[colorIndex % 6];
                 lightObject.light.intensity = 3.0f;
@@ -149,7 +160,7 @@ namespace le::editor
         }
 
         m_history.Execute(std::make_unique<CreateObjectCommand>(m_scene, objects, "Create Light Test"));
-        core::Log::Info("Light Test: 점광원 %d개", kCount * kCount);
+        core::Log::Info("Light Test: 점광원 %d개", lightGridSize * lightGridSize);
     }
 
     void ObjectActions::CreateMaterialTest()

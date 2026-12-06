@@ -36,8 +36,9 @@ namespace le::editor
         void CreateEmpty();
         // 빛 오브젝트 (메시 없음). 위치는 바닥 조금 위, 스포트는 아래를 비춘다 (M17)
         void CreateLight(scene::LightType type);
-        // 확인용: 바닥 + Test Grid 위에 색이 다른 점광원 여러 개를 격자로 놓는다 (다중 광원, M17)
-        void CreateLightTest();
+        // 확인용: 바닥 위에 색이 다른 점광원을 gridSize x gridSize 격자로 놓는다 (다중 광원, M17)
+        // 16이면 256개라서 렌더링 경로(포워드 / 디퍼드 / 포워드+) 비교용 스트레스 테스트로 쓴다 (M20)
+        void CreateLightTest(int gridSize);
         // 컬링 / 인스턴싱 확인용: 큐브와 구를 10 x 10 격자로 100개 만든다. Command 하나라서 Undo 한 번에 사라진다
         void CreateTestGrid();
         // 확인용: 구 5x5. 가로로 metallic, 세로로 roughness가 커진다

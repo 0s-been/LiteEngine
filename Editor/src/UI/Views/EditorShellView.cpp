@@ -159,7 +159,11 @@ namespace le::editor
             }
             if (ImGui::MenuItem("Light Test (8x8 point lights)"))
             {
-                m_presenter.OnCreateLightTestClicked();
+                m_presenter.OnCreateLightTestClicked(8);
+            }
+            if (ImGui::MenuItem("Light Stress Test (16x16 point lights)"))
+            {
+                m_presenter.OnCreateLightTestClicked(16);
             }
             ImGui::EndMenu();
         }

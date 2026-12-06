@@ -143,8 +143,8 @@ namespace le::editor
         m_actions.CreateLight(type);
     }
 
-    void EditorShellPresenter::OnCreateLightTestClicked()
+    void EditorShellPresenter::OnCreateLightTestClicked(int gridSize)
     {
-        m_actions.CreateLightTest();
+        m_actions.CreateLightTest(gridSize);
     }
 }
