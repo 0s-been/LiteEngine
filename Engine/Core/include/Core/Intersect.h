@@ -9,6 +9,9 @@ namespace le::core
     bool IntersectRayAABB(const Ray& ray, const AABB& box, float& outT);
 
     // 레이와 삼각형이 만나면 true. outT는 만나는 t
-    // 방식: Möller–Trumbore. 앞면 / 뒷면을 구분하지 않는다
-    bool IntersectRayTriangle(const Ray& ray, const Vec3& a, const Vec3& b, const Vec3& c, float& outT);
+    // 방식: Möller–Trumbore.
+    // frontFaceOnly: true면 앞면(a → b → c가 시계 방향으로 보이는 쪽, 렌더링과 같은 기준)으로 들어올 때만 맞은 것으로 친다.
+    //                렌더링은 뒷면을 그리지 않아서, 안 보이는 면을 클릭해도 선택되는 일을 막는다
+    bool IntersectRayTriangle(const Ray& ray, const Vec3& a, const Vec3& b, const Vec3& c, bool frontFaceOnly,
+                              float& outT);
 }

@@ -282,7 +282,8 @@ namespace le::scene
                 const core::Vec3& c = mesh->vertices[mesh->indices[index + 2]].position;
 
                 float t = 0.0f;
-                if (core::IntersectRayTriangle(localRay, a, b, c, t) && t < closestT)
+                // 앞면만: 렌더링이 뒷면을 그리지 않으니 안 보이는 면(Plane 아래쪽 등)은 클릭되지 않게
+                if (core::IntersectRayTriangle(localRay, a, b, c, true, t) && t < closestT)
                 {
                     closestT = t;
                     outHit.id = id;

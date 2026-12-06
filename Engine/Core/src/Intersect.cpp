@@ -61,7 +61,8 @@ namespace le::core
         return true;
     }
 
-    bool IntersectRayTriangle(const Ray& ray, const Vec3& a, const Vec3& b, const Vec3& c, float& outT)
+    bool IntersectRayTriangle(const Ray& ray, const Vec3& a, const Vec3& b, const Vec3& c, bool frontFaceOnly,
+                              float& outT)
     {
         // 삼각형 위의 점 = a + u * (b - a) + v * (c - a) 와 레이를 같다고 놓고 t, u, v를 푼다
         Vec3 edge1 = b - a;
@@ -71,6 +72,13 @@ namespace le::core
         Vec3 p = Cross(ray.direction, edge2);
         float determinant = Dot(edge1, p);
         if (std::fabs(determinant) < kParallelEpsilon)
+        {
+            return false;
+        }
+
+        // 1-1. 앞면 판정: 앞면 법선 = cross(b - a, c - a)이고, determinant = -dot(레이 방향, 앞면 법선)이다.
+        //      레이가 법선과 반대로(= 앞면 쪽에서) 들어오면 determinant가 양수다
+        if (frontFaceOnly && determinant < 0.0f)
         {
             return false;
         }

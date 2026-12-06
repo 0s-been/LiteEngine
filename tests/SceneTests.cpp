@@ -161,6 +161,43 @@ static void TestRaycast(tests::TestCounter& counter)
     LE_CHECK(counter, std::fabs(hit.t - 9.5f) < 0.001f); // 윗면 y = 0.5
     ray.origin = core::Vec3(1.2f, 10.0f, 1.2f);     // AABB 안이지만 짧은 축 방향으로 1.7만큼 떨어짐 -> 안 맞음
     LE_CHECK(counter, !scene.Raycast(ray, meshes, hit));
+    scene.DestroyAllObjects();
+    scene.FlushDestroyed();
+
+    // 4. Plane은 위쪽만 앞면이다. 위에서 쏘면 맞고, 아래에서 쏘면(뒷면, 화면에 안 그려짐) 안 맞아야 한다
+    scene.CreateObject(MakeMeshObject(meshes, core::PrimitiveType::Plane, "Plane", core::Vec3(0.0f, 0.0f, 0.0f)));
+    ray.origin = core::Vec3(0.1f, 5.0f, 0.1f);
+    ray.direction = core::Vec3(0.0f, -1.0f, 0.0f);
+    LE_CHECK(counter, scene.Raycast(ray, meshes, hit));
+    ray.origin = core::Vec3(0.1f, -5.0f, 0.1f);
+    ray.direction = core::Vec3(0.0f, 1.0f, 0.0f);
+    LE_CHECK(counter, !scene.Raycast(ray, meshes, hit));
+}
+
+// 삼각형 하나: frontFaceOnly를 끄면 양쪽 다 맞고, 켜면 앞면 쪽에서만 맞는다
+static void TestRayTriangleFace(tests::TestCounter& counter)
+{
+    counter.BeginSection("레이-삼각형: 앞면 / 뒷면 구분");
+
+    // cross(b - a, c - a) = (0, 0, -1) 방향이 앞면 법선 (-z 쪽에서 보면 시계 방향)
+    core::Vec3 a(0.0f, 0.0f, 0.0f);
+    core::Vec3 b(0.0f, 1.0f, 0.0f);
+    core::Vec3 c(1.0f, 0.0f, 0.0f);
+    LE_CHECK(counter, core::Dot(core::Cross(b - a, c - a), core::Vec3(0.0f, 0.0f, -1.0f)) > 0.0f);
+
+    core::Ray fromFront;
+    fromFront.origin = core::Vec3(0.2f, 0.2f, -5.0f);
+    fromFront.direction = core::Vec3(0.0f, 0.0f, 1.0f);
+    core::Ray fromBack;
+    fromBack.origin = core::Vec3(0.2f, 0.2f, 5.0f);
+    fromBack.direction = core::Vec3(0.0f, 0.0f, -1.0f);
+
+    float t = 0.0f;
+    LE_CHECK(counter, core::IntersectRayTriangle(fromFront, a, b, c, false, t));
+    LE_CHECK(counter, core::IntersectRayTriangle(fromBack, a, b, c, false, t));
+    LE_CHECK(counter, core::IntersectRayTriangle(fromFront, a, b, c, true, t));
+    LE_CHECK(counter, std::fabs(t - 5.0f) < 0.001f);
+    LE_CHECK(counter, !core::IntersectRayTriangle(fromBack, a, b, c, true, t));
 }
 
 // 모든 기본 도형의 삼각형이 바깥을 앞면으로 하는지 (CW 앞면 = cross(b - a, c - a)가 바깥 방향)
@@ -326,6 +363,7 @@ int main()
     TestRestore(counter);
     TestEventBus(counter);
     TestRaycast(counter);
+    TestRayTriangleFace(counter);
     TestPrimitiveWinding(counter);
     TestPrimitiveTangents(counter);
     TestFrustum(counter);
