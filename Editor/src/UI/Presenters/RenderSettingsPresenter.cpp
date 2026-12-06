@@ -34,6 +34,11 @@ namespace le::editor
     static_assert(sizeof(kDebugViewNames) / sizeof(kDebugViewNames[0]) == static_cast<size_t>(renderer::DebugView::Count),
                   "DebugView를 추가하면 kDebugViewNames에도 이름을 추가해야 한다");
 
+    static const char* kRenderPathNames[] = { "Forward", "Deferred" };
+    static_assert(sizeof(kRenderPathNames) / sizeof(kRenderPathNames[0]) ==
+                      static_cast<size_t>(renderer::RenderPath::Count),
+                  "RenderPath를 추가하면 kRenderPathNames에도 이름을 추가해야 한다");
+
     RenderSettingsPresenter::RenderSettingsPresenter(RenderSettingsStore& store, EditorCamera& camera)
         : m_store(store)
         , m_camera(camera)
@@ -78,6 +83,30 @@ namespace le::editor
             return "";
         }
         return kDebugViewNames[index];
+    }
+
+    int RenderSettingsPresenter::GetRenderPathCount() const
+    {
+        return static_cast<int>(renderer::RenderPath::Count);
+    }
+
+    const char* RenderSettingsPresenter::GetRenderPathName(int index) const
+    {
+        if (index < 0 || index >= GetRenderPathCount())
+        {
+            return "";
+        }
+        return kRenderPathNames[index];
+    }
+
+    void RenderSettingsPresenter::OnRenderPathChanged(int index)
+    {
+        if (index < 0 || index >= GetRenderPathCount())
+        {
+            return;
+        }
+        m_settings.renderPath = static_cast<renderer::RenderPath>(index);
+        SaveSettings();
     }
 
     float RenderSettingsPresenter::GetFarPlane() const

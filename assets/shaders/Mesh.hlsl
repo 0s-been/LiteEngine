@@ -29,6 +29,7 @@ cbuffer FrameConstants : register(b0)
     float parallaxScale;          // 가장 깊은 곳의 깊이 (UV 단위)
     float lightCount;             // t8 빛 목록에서 읽을 개수 (M17)
     float sunIntensity;           // 방향광(해) 세기 배율. 0이면 밤 (M17)
+    float4x4 inverseViewProjection; // 화면 좌표 + 깊이 → 월드 위치 (디퍼드 조명 패스, M18)
 };
 
 cbuffer ObjectConstants : register(b1)
@@ -465,10 +466,23 @@ float2 ApplyParallax(float3 normal, float3 tangent, float3 toCamera, float2 uv)
     return lerp(currentUv, previousUv, saturate(weight));
 }
 
-// 표면 하나의 조명 결과 (그림자, SSAO, PBR / Lambert, IBL, 디버그 색까지). PSMain과 PSTintedGlass가 같이 쓴다
+// 표면 정보: 조명 계산에 필요한 값만 모은 것 (M18에서 ShadeSurface를 둘로 나눴다)
+//   포워드: GetSurface → LightSurface를 한 픽셀 셰이더 안에서 바로 이어서 한다
+//   디퍼드: GetSurface 결과를 G-Buffer에 저장했다가, 조명 패스가 읽어서 LightSurface를 한다
+struct SurfaceData
+{
+    float3 worldPosition;
+    float3 normal;          // 노멀맵까지 적용한 노멀 (정규화됨)
+    float3 geometryNormal;  // 노멀맵 적용 전 노멀 (그림자 normal offset에 쓴다)
+    float3 albedo;          // 계산 공간의 색 (감마 보정을 켜면 선형)
+    float metallic;
+    float roughness;
+    float2 pixelPosition;   // SV_POSITION.xy (SSAO 결과를 읽을 픽셀)
+};
+
+// 머티리얼, 텍스처, 노멀맵, 시차 매핑으로 표면 정보를 만든다 (빛은 아직 계산하지 않는다)
 // isFrontFace: 이 픽셀이 삼각형 앞면에서 왔는지. 반투명 물체의 안쪽 면(뒷면)을 그릴 때만 false다
-// outAlbedo: 빛 계산에 쓴 선형 색 (색 유리가 뒤 색을 거를 때 쓴다)
-float3 ShadeSurface(PSInput input, bool isFrontFace, out float3 outAlbedo)
+SurfaceData GetSurface(PSInput input, bool isFrontFace)
 {
     // 안쪽 면은 법선이 카메라 반대쪽(바깥)을 봐서 빛 계산이 뒤집힌다. 법선과 탄젠트를 같이 뒤집어서 안쪽을 보게 한다
     // (둘 다 뒤집으면 노멀맵의 bitangent = cross(N, T) 방향은 그대로다)
@@ -478,30 +492,57 @@ float3 ShadeSurface(PSInput input, bool isFrontFace, out float3 outAlbedo)
         input.tangent = -input.tangent;
     }
     float3 normal = normalize(input.normal);
-    float3 geometryNormal = normal; // 그림자 normal offset은 노멀맵 적용 전 노멀로
     float3 toCamera = normalize(cameraPosition - input.worldPosition);
 
-    // 0. 시차 매핑: 색과 노멀을 읽을 UV를 시선 방향으로 민다 (노멀맵이 있는 오브젝트만. 알파에 높이가 있다)
+    SurfaceData surface;
+    surface.worldPosition = input.worldPosition;
+    surface.geometryNormal = normal;
+    surface.metallic = input.material.x;
+    surface.roughness = input.material.y;
+    surface.pixelPosition = input.position.xy;
+
+    // 1. 시차 매핑: 색과 노멀을 읽을 UV를 시선 방향으로 민다 (노멀맵이 있는 오브젝트만. 알파에 높이가 있다)
     float2 uv = input.uv;
     if (parallaxEnabled > 0.5f && input.material.z > 0.5f)
     {
         uv = ApplyParallax(normal, input.tangent, toCamera, input.uv);
     }
 
+    // 2. 노멀맵
     if (normalMapping > 0.5f && input.material.z > 0.5f)
     {
         normal = ApplyNormalMap(normal, input.tangent, uv);
     }
+    surface.normal = normal;
+
+    // 3. 색. 색 선택기에서 고른 색과 알베도 텍스처는 "화면에 보이는 색"(sRGB)이라서, 빛 계산 전에 선형 값으로 바꾼다
+    //    둘을 먼저 곱하고 바꿔도 결과가 같다 (pow(a * b) = pow(a) * pow(b))
+    float3 albedo = input.color.rgb * albedoMapTexture.Sample(textureSampler, uv).rgb;
+    if (gammaCorrection > 0.5f)
+    {
+        albedo = SrgbToLinear(albedo);
+    }
+    surface.albedo = albedo;
+    return surface;
+}
+
+// 표면 하나의 조명 결과 (그림자, SSAO, PBR / Lambert, IBL, 점광원 / 스포트, 디버그 색까지)
+// 포워드(PSMain, PSTintedGlass)와 디퍼드(PSDeferredLighting)가 같이 쓴다
+float3 LightSurface(SurfaceData surface)
+{
+    float3 normal = surface.normal;
+    float3 albedo = surface.albedo;
+    float3 toCamera = normalize(cameraPosition - surface.worldPosition);
     float3 toLight = -lightDirection; // 빛을 "향하는" 방향
 
     // 1. 그림자: 그림자 안이면 직접광만 줄인다. ambient는 그대로 남아서 완전히 검게 되지 않는다
     //    CSM: 카메라에서 먼 곳일수록 넓게 덮는(덜 선명한) 구간의 섀도우맵을 읽는다
-    float viewDepth = mul(float4(input.worldPosition, 1.0f), view).z;
+    float viewDepth = mul(float4(surface.worldPosition, 1.0f), view).z;
     int cascade = SelectCascade(viewDepth);
     float shadow = 1.0f;
     if (shadowEnabled > 0.5f && cascade >= 0)
     {
-        shadow = ComputeShadow(input.worldPosition, geometryNormal, cascade);
+        shadow = ComputeShadow(surface.worldPosition, surface.geometryNormal, cascade);
 
         // 구간 경계 섞기: 구간 끝 10%에서는 다음 구간 그림자와 섞는다.
         // 구간마다 섀도우맵 선명도가 달라서, 섞지 않으면 경계에서 그림자 선명도가 갑자기 바뀌는 줄이 보인다
@@ -514,9 +555,9 @@ float3 ShadeSurface(PSInput input, bool isFrontFace, out float3 outAlbedo)
             }
             float cascadeEnd = cascadeSplits[cascade];
             float blendStart = cascadeEnd - (cascadeEnd - cascadeStart) * kCascadeBlendRatio;
-            if (viewDepth > blendStart && IsInsideCascade(input.worldPosition, cascade + 1))
+            if (viewDepth > blendStart && IsInsideCascade(surface.worldPosition, cascade + 1))
             {
-                float nextShadow = ComputeShadow(input.worldPosition, geometryNormal, cascade + 1);
+                float nextShadow = ComputeShadow(surface.worldPosition, surface.geometryNormal, cascade + 1);
                 float blend = saturate((viewDepth - blendStart) / (cascadeEnd - blendStart));
                 shadow = lerp(shadow, nextShadow, blend);
             }
@@ -536,27 +577,19 @@ float3 ShadeSurface(PSInput input, bool isFrontFace, out float3 outAlbedo)
     float occlusion = 1.0f;
     if (ssaoEnabled > 0.5f)
     {
-        occlusion = aoMap.Load(int3(input.position.xy, 0));
+        occlusion = aoMap.Load(int3(surface.pixelPosition, 0));
     }
     float ambientLight = ambient * occlusion;
 
     // 3. 조명. 간접광은 IBL을 켜면 하늘에서 계산한 값, 끄면 예전처럼 "ambient * 색"
-    //    색 선택기에서 고른 색과 알베도 텍스처는 "화면에 보이는 색"(sRGB)이라서, 빛 계산 전에 선형 값으로 바꾼다
-    //    둘을 먼저 곱하고 바꿔도 결과가 같다 (pow(a * b) = pow(a) * pow(b))
-    float3 albedo = input.color.rgb * albedoMapTexture.Sample(textureSampler, uv).rgb;
-    if (gammaCorrection > 0.5f)
-    {
-        albedo = SrgbToLinear(albedo);
-    }
-    outAlbedo = albedo;
     float3 litColor = float3(0.0f, 0.0f, 0.0f);
     if (pbrEnabled > 0.5f)
     {
-        float3 direct = ComputeDirectPbr(normal, toCamera, toLight, albedo, input.material.x, input.material.y, shadow);
+        float3 direct = ComputeDirectPbr(normal, toCamera, toLight, albedo, surface.metallic, surface.roughness, shadow);
         float3 indirect = albedo * ambientLight;
         if (iblEnabled > 0.5f)
         {
-            indirect = ComputeIndirectPbr(normal, toCamera, albedo, input.material.x, input.material.y) *
+            indirect = ComputeIndirectPbr(normal, toCamera, albedo, surface.metallic, surface.roughness) *
                        iblIntensity * occlusion;
         }
         litColor = direct + indirect;
@@ -575,9 +608,10 @@ float3 ShadeSurface(PSInput input, bool isFrontFace, out float3 outAlbedo)
     }
 
     // 3-1. 점광원 / 스포트 (M17)
-    litColor += ComputeLocalLights(input.worldPosition, normal, toCamera, albedo, input.material.x, input.material.y);
+    litColor += ComputeLocalLights(surface.worldPosition, normal, toCamera, albedo, surface.metallic,
+                                   surface.roughness);
 
-    // 3. 디버그: 구간마다 색을 섞는다 (0 빨강, 1 초록, 2 파랑, 그림자 거리 밖은 그대로)
+    // 4. 디버그: 구간마다 색을 섞는다 (0 빨강, 1 초록, 2 파랑, 그림자 거리 밖은 그대로)
     if (showCascades > 0.5f && shadowEnabled > 0.5f && cascade >= 0)
     {
         float3 tint = float3(1.0f, 0.25f, 0.25f);
@@ -593,6 +627,15 @@ float3 ShadeSurface(PSInput input, bool isFrontFace, out float3 outAlbedo)
     }
 
     return litColor;
+}
+
+// 포워드: 표면 정보를 만들고 바로 조명까지. PSMain과 PSTintedGlass가 같이 쓴다
+// outAlbedo: 빛 계산에 쓴 선형 색 (색 유리가 뒤 색을 거를 때 쓴다)
+float3 ShadeSurface(PSInput input, bool isFrontFace, out float3 outAlbedo)
+{
+    SurfaceData surface = GetSurface(input, isFrontFace);
+    outAlbedo = surface.albedo;
+    return LightSurface(surface);
 }
 
 // 불투명, 그리고 보통 반투명(알파 블렌딩): 결과 = 내 색 x 알파 + 뒤 색 x (1 - 알파)
@@ -652,4 +695,97 @@ float4 PSNormal(PSInput input) : SV_TARGET
     float3 worldNormal = normalize(input.normal);
     float3 viewNormal = normalize(mul(float4(worldNormal, 0.0f), view).xyz);
     return float4(viewNormal, 1.0f);
+}
+
+// ---------------- 디퍼드 렌더링 (M18) ----------------
+// G-Buffer: GBufferPass가 만드는 텍스처들. 조명 패스만 읽는다
+Texture2D gBufferAlbedo : register(t9);          // rgb = 알베도 (sRGB 포맷이라 읽으면 다시 선형), a = metallic
+Texture2D gBufferNormal : register(t10);         // xyz = 노멀 (노멀맵 적용), w = roughness
+Texture2D gBufferGeometryNormal : register(t11); // xyz = 노멀맵 적용 전 노멀 (그림자용)
+Texture2D<float> gBufferDepth : register(t12);   // 깊이 (0 ~ 1. 1이면 아무것도 안 그려진 곳)
+
+// G-Buffer 패스: 빛 계산 없이 표면 정보만 세 장에 나눠 쓴다 (깊이는 깊이 버퍼에 자동으로 써진다)
+struct GBufferOutput
+{
+    float4 albedo : SV_Target0;
+    float4 normal : SV_Target1;
+    float4 geometryNormal : SV_Target2;
+};
+
+GBufferOutput PSGBuffer(PSInput input, bool isFrontFace : SV_IsFrontFace)
+{
+    SurfaceData surface = GetSurface(input, isFrontFace);
+
+    GBufferOutput output;
+    output.albedo = float4(surface.albedo, surface.metallic);
+    output.normal = float4(surface.normal, surface.roughness);
+    output.geometryNormal = float4(surface.geometryNormal, 1.0f);
+    return output;
+}
+
+// 화면 전체를 덮는 삼각형 하나 (정점 버퍼 없음)
+// 정점 0, 1, 2 → 화면 왼쪽 위, 오른쪽으로 두 배, 아래로 두 배. 화면 밖으로 나간 부분은 잘려서 사각형 하나가 채워진다
+struct FullscreenOutput
+{
+    float4 position : SV_POSITION;
+    float2 uv : TEXCOORD0;   // (0, 0) = 왼쪽 위, (1, 1) = 오른쪽 아래
+};
+
+FullscreenOutput VSFullscreen(uint vertexId : SV_VertexID)
+{
+    float2 uv = float2(0.0f, 0.0f);
+    if (vertexId == 1)
+    {
+        uv = float2(2.0f, 0.0f);
+    }
+    else if (vertexId == 2)
+    {
+        uv = float2(0.0f, 2.0f);
+    }
+
+    FullscreenOutput output;
+    // uv (0 ~ 1) → 클립 공간 (-1 ~ 1). 텍스처는 아래로 갈수록 v가 커지고, 클립 공간은 위로 갈수록 y가 커져서 y를 뒤집는다
+    output.position = float4(uv.x * 2.0f - 1.0f, 1.0f - uv.y * 2.0f, 0.0f, 1.0f);
+    output.uv = uv;
+    return output;
+}
+
+// 디퍼드 조명 패스: G-Buffer에서 표면 정보를 다시 모아서 포워드와 같은 LightSurface로 계산한다
+struct DeferredLightingOutput
+{
+    float4 color : SV_Target0;
+    float depth : SV_Depth;  // G-Buffer 깊이를 씬 뷰 깊이 버퍼로 옮긴다 (하늘, 반투명, 하이라이트가 이 깊이로 검사한다)
+};
+
+DeferredLightingOutput PSDeferredLighting(FullscreenOutput input)
+{
+    // 1. 이 픽셀의 깊이. 1이면 아무것도 안 그려진 곳이라 건너뛴다 (나중에 하늘이 그려진다)
+    int3 pixel = int3(input.position.xy, 0);
+    float depth = gBufferDepth.Load(pixel);
+    if (depth >= 1.0f)
+    {
+        discard;
+    }
+
+    // 2. 깊이 → 월드 위치: 화면 좌표(-1 ~ 1)와 깊이로 클립 공간 점을 만들고 (view * projection)의 역행렬을 곱한다
+    //    원근 투영이라 곱한 뒤 w로 나눠야 한다
+    float2 ndc = float2(input.uv.x * 2.0f - 1.0f, 1.0f - input.uv.y * 2.0f);
+    float4 world = mul(float4(ndc, depth, 1.0f), inverseViewProjection);
+
+    // 3. 나머지 표면 정보는 G-Buffer에서 그대로 읽는다
+    float4 albedoMetallic = gBufferAlbedo.Load(pixel);
+    float4 normalRoughness = gBufferNormal.Load(pixel);
+    SurfaceData surface;
+    surface.worldPosition = world.xyz / world.w;
+    surface.normal = normalize(normalRoughness.xyz);
+    surface.geometryNormal = normalize(gBufferGeometryNormal.Load(pixel).xyz);
+    surface.albedo = albedoMetallic.rgb;
+    surface.metallic = albedoMetallic.a;
+    surface.roughness = normalRoughness.w;
+    surface.pixelPosition = input.position.xy;
+
+    DeferredLightingOutput output;
+    output.color = float4(LightSurface(surface), 1.0f);
+    output.depth = depth;
+    return output;
 }

@@ -36,6 +36,9 @@ namespace le::renderer
         ComPtr<ID3DBlob> unlitPixelShader;
         ComPtr<ID3DBlob> normalPixelShader;
         ComPtr<ID3DBlob> tintedGlassPixelShader;
+        ComPtr<ID3DBlob> gBufferPixelShader;
+        ComPtr<ID3DBlob> fullscreenVertexShader;
+        ComPtr<ID3DBlob> deferredLightingPixelShader;
         if (!CompileShaderFromFile(shaderPath, "VSMain", "vs_5_1", vertexShader))
         {
             return false;
@@ -57,6 +60,18 @@ namespace le::renderer
             return false;
         }
         if (!CompileShaderFromFile(shaderPath, "PSTintedGlass", "ps_5_1", tintedGlassPixelShader))
+        {
+            return false;
+        }
+        if (!CompileShaderFromFile(shaderPath, "PSGBuffer", "ps_5_1", gBufferPixelShader))
+        {
+            return false;
+        }
+        if (!CompileShaderFromFile(shaderPath, "VSFullscreen", "vs_5_1", fullscreenVertexShader))
+        {
+            return false;
+        }
+        if (!CompileShaderFromFile(shaderPath, "PSDeferredLighting", "ps_5_1", deferredLightingPixelShader))
         {
             return false;
         }
@@ -128,7 +143,26 @@ namespace le::renderer
         }
         if (!CreatePipelineState(instancedVertexShader.Get(), normalPixelShader.Get(),
                                  ScenePipelineKind::NormalDepthInstanced, 1, L"MeshNormalInstancedPSO",
-                                 m_normalInstancedPipelineState))
+                                     m_normalInstancedPipelineState))
+        {
+            return false;
+        }
+
+        // 5. 디퍼드 PSO (항상 1x, M18)
+        if (!CreatePipelineState(vertexShader.Get(), gBufferPixelShader.Get(), ScenePipelineKind::GBuffer, 1,
+                                 L"MeshGBufferPSO", m_gBufferPipelineState))
+        {
+            return false;
+        }
+        if (!CreatePipelineState(instancedVertexShader.Get(), gBufferPixelShader.Get(),
+                                 ScenePipelineKind::GBufferInstanced, 1, L"MeshGBufferInstancedPSO",
+                                 m_gBufferInstancedPipelineState))
+        {
+            return false;
+        }
+        if (!CreatePipelineState(fullscreenVertexShader.Get(), deferredLightingPixelShader.Get(),
+                                 ScenePipelineKind::DeferredLighting, 1, L"DeferredLightingPSO",
+                                 m_deferredLightingPipelineState))
         {
             return false;
         }
@@ -200,6 +234,14 @@ namespace le::renderer
             depthStencil.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
         }
 
+        if (kind == ScenePipelineKind::DeferredLighting)
+        {
+            // 디퍼드 조명: 화면을 덮는 삼각형 하나. 앞뒤 구분이 필요 없고,
+            // 깊이는 검사하지 않고(ALWAYS) G-Buffer의 깊이를 그대로 써 넣는다 (뒤에 그릴 하늘 / 반투명이 이 깊이로 검사한다)
+            rasterizer.CullMode = D3D12_CULL_MODE_NONE;
+            depthStencil.DepthFunc = D3D12_COMPARISON_FUNC_ALWAYS;
+        }
+
         // 3. PSO
         D3D12_GRAPHICS_PIPELINE_STATE_DESC desc = {};
         desc.pRootSignature = m_rootSignature.Get();
@@ -231,6 +273,20 @@ namespace le::renderer
             // 프리패스: 컬러 대신 노멀 텍스처에 쓴다
             desc.RTVFormats[0] = kSceneNormalFormat;
         }
+        if (kind == ScenePipelineKind::GBuffer || kind == ScenePipelineKind::GBufferInstanced)
+        {
+            // G-Buffer: 컬러 3장 (GBufferPass::Begin에서 묶는 순서와 같다)
+            desc.NumRenderTargets = 3;
+            desc.RTVFormats[0] = kGBufferAlbedoFormat;
+            desc.RTVFormats[1] = kGBufferNormalFormat;
+            desc.RTVFormats[2] = kGBufferNormalFormat;
+        }
+        if (kind == ScenePipelineKind::DeferredLighting)
+        {
+            // 정점 버퍼 없이 SV_VertexID로 위치를 만든다 (입력 레이아웃 없음)
+            desc.InputLayout.pInputElementDescs = nullptr;
+            desc.InputLayout.NumElements = 0;
+        }
 
         HRESULT hr = m_device.GetDevice()->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(&outPipelineState));
         if (FAILED(hr))
@@ -244,6 +300,9 @@ namespace le::renderer
 
     void ScenePipeline::Shutdown()
     {
+        m_deferredLightingPipelineState.Reset();
+        m_gBufferInstancedPipelineState.Reset();
+        m_gBufferPipelineState.Reset();
         m_normalInstancedPipelineState.Reset();
         m_normalPipelineState.Reset();
         m_shadowInstancedPipelineState.Reset();
@@ -296,6 +355,18 @@ namespace le::renderer
         {
             commandList->SetPipelineState(m_lightIconPipelineState[variant].Get());
         }
+        else if (kind == ScenePipelineKind::GBuffer)
+        {
+            commandList->SetPipelineState(m_gBufferPipelineState.Get());
+        }
+        else if (kind == ScenePipelineKind::GBufferInstanced)
+        {
+            commandList->SetPipelineState(m_gBufferInstancedPipelineState.Get());
+        }
+        else if (kind == ScenePipelineKind::DeferredLighting)
+        {
+            commandList->SetPipelineState(m_deferredLightingPipelineState.Get());
+        }
         else if (kind == ScenePipelineKind::LitInstanced)
         {
             commandList->SetPipelineState(m_litInstancedPipelineState[variant].Get());
@@ -344,6 +415,22 @@ namespace le::renderer
         {
             commandList->SetGraphicsRootShaderResourceView(kRootParamLights, bindings.lights);
         }
+        if (bindings.gBufferAlbedo.ptr != 0)
+        {
+            commandList->SetGraphicsRootDescriptorTable(kRootParamGBufferAlbedo, bindings.gBufferAlbedo);
+        }
+        if (bindings.gBufferNormal.ptr != 0)
+        {
+            commandList->SetGraphicsRootDescriptorTable(kRootParamGBufferNormal, bindings.gBufferNormal);
+        }
+        if (bindings.gBufferGeometryNormal.ptr != 0)
+        {
+            commandList->SetGraphicsRootDescriptorTable(kRootParamGBufferGeometryNormal, bindings.gBufferGeometryNormal);
+        }
+        if (bindings.gBufferDepth.ptr != 0)
+        {
+            commandList->SetGraphicsRootDescriptorTable(kRootParamGBufferDepth, bindings.gBufferDepth);
+        }
         if (bindings.brdfLut.ptr != 0)
         {
             commandList->SetGraphicsRootDescriptorTable(kRootParamBrdfLut, bindings.brdfLut);
@@ -370,6 +457,15 @@ namespace le::renderer
         brdfLutRange.Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 6);
         CD3DX12_DESCRIPTOR_RANGE albedoMapRange;
         albedoMapRange.Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 7);
+        // G-Buffer 네 장 (t9 ~ t12, M18)
+        CD3DX12_DESCRIPTOR_RANGE gBufferAlbedoRange;
+        gBufferAlbedoRange.Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 9);
+        CD3DX12_DESCRIPTOR_RANGE gBufferNormalRange;
+        gBufferNormalRange.Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 10);
+        CD3DX12_DESCRIPTOR_RANGE gBufferGeometryNormalRange;
+        gBufferGeometryNormalRange.Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 11);
+        CD3DX12_DESCRIPTOR_RANGE gBufferDepthRange;
+        gBufferDepthRange.Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 12);
 
         CD3DX12_ROOT_PARAMETER parameters[kRootParamCount];
         parameters[kRootParamFrameConstants].InitAsConstantBufferView(0);
@@ -384,6 +480,11 @@ namespace le::renderer
         parameters[kRootParamAlbedoMap].InitAsDescriptorTable(1, &albedoMapRange, D3D12_SHADER_VISIBILITY_PIXEL);
         // t8 빛 목록: 인스턴스 배열처럼 StructuredBuffer라서 루트 SRV로 주소만 넘긴다
         parameters[kRootParamLights].InitAsShaderResourceView(8, 0, D3D12_SHADER_VISIBILITY_PIXEL);
+        parameters[kRootParamGBufferAlbedo].InitAsDescriptorTable(1, &gBufferAlbedoRange, D3D12_SHADER_VISIBILITY_PIXEL);
+        parameters[kRootParamGBufferNormal].InitAsDescriptorTable(1, &gBufferNormalRange, D3D12_SHADER_VISIBILITY_PIXEL);
+        parameters[kRootParamGBufferGeometryNormal].InitAsDescriptorTable(1, &gBufferGeometryNormalRange,
+                                                                          D3D12_SHADER_VISIBILITY_PIXEL);
+        parameters[kRootParamGBufferDepth].InitAsDescriptorTable(1, &gBufferDepthRange, D3D12_SHADER_VISIBILITY_PIXEL);
 
         // s0: 그림자 비교 샘플러. 읽은 깊이와 넘긴 값을 하드웨어가 비교해서 0(그림자) / 1(빛)을 돌려준다
         //     섀도우맵 밖은 테두리 색(흰색 = 깊이 1)이 읽혀서 빛을 받는 것으로 나온다

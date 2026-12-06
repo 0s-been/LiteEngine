@@ -12,6 +12,11 @@ namespace le::editor
     static_assert(sizeof(kDebugViewKeys) / sizeof(kDebugViewKeys[0]) == static_cast<size_t>(renderer::DebugView::Count),
                   "DebugView를 추가하면 kDebugViewKeys에도 이름을 추가해야 한다");
 
+    // 파일에 쓰는 RenderPath 이름. 순서는 RenderPath enum과 같다 (M18)
+    static const char* kRenderPathKeys[] = { "Forward", "Deferred" };
+    static_assert(sizeof(kRenderPathKeys) / sizeof(kRenderPathKeys[0]) == static_cast<size_t>(renderer::RenderPath::Count),
+                  "RenderPath를 추가하면 kRenderPathKeys에도 이름을 추가해야 한다");
+
     static bool ParseBool(const std::string& text, bool fallback)
     {
         if (text == "1")
@@ -58,6 +63,17 @@ namespace le::editor
                     if (value == kDebugViewKeys[i])
                     {
                         outSettings.debugView = static_cast<renderer::DebugView>(i);
+                        break;
+                    }
+                }
+            }
+            else if (key == "renderPath")
+            {
+                for (int i = 0; i < static_cast<int>(renderer::RenderPath::Count); ++i)
+                {
+                    if (value == kRenderPathKeys[i])
+                    {
+                        outSettings.renderPath = static_cast<renderer::RenderPath>(i);
                         break;
                     }
                 }
@@ -220,6 +236,7 @@ namespace le::editor
         }
 
         file << "debugView=" << kDebugViewKeys[static_cast<int>(settings.debugView)] << "\n";
+        file << "renderPath=" << kRenderPathKeys[static_cast<int>(settings.renderPath)] << "\n";
         file << "frustumCulling=" << (settings.frustumCulling ? 1 : 0) << "\n";
         file << "instancing=" << (settings.instancing ? 1 : 0) << "\n";
         file << "gpuCulling=" << (settings.gpuCulling ? 1 : 0) << "\n";

@@ -10,6 +10,8 @@
 #include "FrameConstants.h"
 #include "MeshBufferCache.h"
 #include "NormalDepthPass.h"
+#include "GBufferPass.h"
+#include "GpuTimer.h"
 #include "SsaoPass.h"
 #include "TextureCache.h"
 #include "SceneDrawing.h"
@@ -135,6 +137,17 @@ namespace le::renderer
         {
             return false;
         }
+        m_gpuTimer = std::make_unique<GpuTimer>(*m_device);
+        if (!m_gpuTimer->Init())
+        {
+            return false;
+        }
+        m_gBufferPass = std::make_unique<GBufferPass>(*m_device, *m_rtvAllocator, *m_dsvAllocator, *m_srvAllocator,
+                                                      *m_deferredRelease);
+        if (!m_gBufferPass->Init())
+        {
+            return false;
+        }
         m_ssaoPass = std::make_unique<SsaoPass>(*m_device, *m_rtvAllocator, *m_srvAllocator, *m_deferredRelease);
         if (!m_ssaoPass->Init(shaderDirectory))
         {
@@ -243,6 +256,16 @@ namespace le::renderer
             m_ssaoPass->Shutdown();
         }
         m_ssaoPass.reset();
+        if (m_gBufferPass != nullptr)
+        {
+            m_gBufferPass->Shutdown();
+        }
+        m_gBufferPass.reset();
+        if (m_gpuTimer != nullptr)
+        {
+            m_gpuTimer->Shutdown();
+        }
+        m_gpuTimer.reset();
         if (m_normalDepthPass != nullptr)
         {
             m_normalDepthPass->Shutdown();
@@ -324,18 +347,41 @@ namespace le::renderer
         {
             return;
         }
+        // 1-1. GPU 시간 (M18): 같은 프레임 번호로 지난번에 잰 결과를 통계에 넣고, 이번 프레임의 첫 시각을 찍는다.
+        //      아래 Mark 사이사이가 Stats에 나오는 패스별 시간이다
+        float gpuMilliseconds[5] = {};
+        if (m_gpuTimer->ReadMilliseconds(m_frameIndex, gpuMilliseconds, 5))
+        {
+            m_stats.gpuTimes = true;
+            m_stats.gpuShadowMs = gpuMilliseconds[0];
+            m_stats.gpuPrepassMs = gpuMilliseconds[1];
+            m_stats.gpuGBufferMs = gpuMilliseconds[2];
+            m_stats.gpuMainMs = gpuMilliseconds[3];
+            m_stats.gpuPostMs = gpuMilliseconds[4];
+        }
+        m_gpuTimer->Mark(frame.commandList, m_frameIndex, 0);
+
         // 2. 섀도우 패스: 빛 시점 깊이 → 섀도우맵
         RenderShadowPass(frame);
+        m_gpuTimer->Mark(frame.commandList, m_frameIndex, 1);
         // 2-1. GPU 컬링: 불투명 묶음 → 보인 인스턴스 배열 + 그리기 인자 (켜져 있을 때만)
         RunGpuCulling(frame);
         // 3. 프리패스 + SSAO: 뷰 공간 노멀 / 깊이 → AO (필요할 때만)
         RenderPrepass(frame);
         // 3-1. 환경: 하늘 큐브맵 올리기, IBL 텍스처 계산 (둘 다 처음 한 번만)
         PrepareEnvironment(frame);
+        m_gpuTimer->Mark(frame.commandList, m_frameIndex, 2);
+        // 3-2. G-Buffer 패스: 불투명 오브젝트의 표면 정보 → G-Buffer (디퍼드일 때만, M18)
+        RenderGBufferPass(frame);
+        m_gpuTimer->Mark(frame.commandList, m_frameIndex, 3);
         // 4. 메인 패스: 오브젝트, 스카이박스, 디버그 화면, 하이라이트 → HDR 씬 텍스처 (MSAA면 resolve까지)
+        //    디퍼드면 오브젝트 대신 G-Buffer를 읽는 조명 패스를 그린다
         RenderMainPass(frame);
+        m_gpuTimer->Mark(frame.commandList, m_frameIndex, 4);
         // 5. 후처리: HDR 씬 텍스처 → 톤 매핑 → 표시용 텍스처 (Scene 패널이 보여 주는 것)
         RenderPostProcess(frame);
+        m_gpuTimer->Mark(frame.commandList, m_frameIndex, 5);
+        m_gpuTimer->Resolve(frame.commandList, m_frameIndex, 6);
 
         // 6. 이 다음에 ImGui가 백버퍼에 그리기 때문에 렌더 타깃을 백버퍼로 되돌려 둔다
         D3D12_CPU_DESCRIPTOR_HANDLE rtv = m_swapChain->GetRtv(m_frameIndex);
@@ -467,6 +513,7 @@ namespace le::renderer
         baseData.parallaxScale = 0.0f;
         baseData.lightCount = 0.0f;
         baseData.sunIntensity = 0.0f;
+        baseData.inverseViewProjection = core::Mat4::Transpose(core::Mat4::Inverse(frame.viewProjection));
 
         // 2. 섀도우 패스용: 구간마다 viewProjection 자리에 그 구간의 빛 행렬을 넣는다
         for (uint32_t i = 0; i < cascades.count; ++i)
@@ -737,7 +784,8 @@ namespace le::renderer
         ScenePassBindings bindings;
         bindings.frameAddress = frame.frameAddress;
         bindings.shadowMap = m_shadowMapPass->GetSrv();
-        bindings.msaa = m_settings.msaa;
+        bool msaa = UseMsaa();
+        bindings.msaa = msaa;
         bindings.aoMap = m_ssaoPass->GetResultSrv(); // 셰이더가 읽는 테이블은 항상 채운다 (SSAO를 끄면 상수로 건너뛴다)
         bindings.surfaceTextures = m_textureCache.get(); // 노멀맵 / 알베도는 메인 패스만 읽는다
         // IBL 텍스처는 Init에서 만들어 두어서 테이블은 항상 채운다 (계산 전에는 iblEnabled = 0이라 읽지 않는다)
@@ -748,8 +796,13 @@ namespace le::renderer
         m_textureCache->UploadIfNeeded(commandList);  // 첫 프레임에만 실제로 올린다 (씬 뷰 렌더 타깃을 묶기 전에)
 
         // 1. 오브젝트 (인스턴싱이 켜져 있으면 메시 + 노멀맵별로 묶어서)
-        m_sceneView->BeginRender(commandList, m_settings.msaa);
-        if (frame.gpuCulling)
+        //    디퍼드면 이미 G-Buffer에 그렸으니 화면 전체 조명 패스 한 번으로 대신한다
+        m_sceneView->BeginRender(commandList, msaa);
+        if (UseDeferred())
+        {
+            DrawDeferredLighting(frame, bindings);
+        }
+        else if (frame.gpuCulling)
         {
             DrawGpuCulledBatches(frame, ScenePipelineKind::LitInstanced, bindings, m_stats);
         }
@@ -766,7 +819,7 @@ namespace le::renderer
         // 2. 스카이박스: 오브젝트 뒤(깊이가 1로 남은 곳)에만 하늘을 그린다
         if (m_settings.skybox)
         {
-            m_skyboxPass->Draw(commandList, frame.camera->view, frame.projection, m_settings.msaa,
+            m_skyboxPass->Draw(commandList, frame.camera->view, frame.projection, msaa,
                                m_settings.gammaCorrection);
         }
 
@@ -926,6 +979,73 @@ namespace le::renderer
         }
     }
 
+    bool DX12Renderer::UseDeferred() const
+    {
+        if (m_settings.renderPath == RenderPath::Deferred && m_gBufferPass->IsReady())
+        {
+            return true;
+        }
+        return false;
+    }
+
+    bool DX12Renderer::UseMsaa() const
+    {
+        // G-Buffer는 픽셀마다 표면 하나만 저장해서, 디퍼드에서는 MSAA를 쓰지 않는다
+        if (m_settings.msaa && !UseDeferred())
+        {
+            return true;
+        }
+        return false;
+    }
+
+    // G-Buffer 패스 (디퍼드일 때만, M18)
+    //   읽기: visibleObjects (또는 GPU 컬링 결과), frameAddress, 노멀맵 / 알베도(t3, t7)
+    //   쓰기: G-Buffer 3장 + G-Buffer 깊이 (끝나면 셰이더가 읽을 수 있는 상태)
+    void DX12Renderer::RenderGBufferPass(FrameContext& frame)
+    {
+        if (!UseDeferred())
+        {
+            return;
+        }
+
+        ScenePassBindings bindings;
+        bindings.frameAddress = frame.frameAddress;
+        bindings.msaa = false;
+        bindings.surfaceTextures = m_textureCache.get();
+        m_textureCache->UploadIfNeeded(frame.commandList); // 첫 프레임에만 실제로 올린다 (렌더 타깃을 묶기 전에)
+
+        // 메인 패스(포워드)와 같은 목록을 같은 방식(인스턴싱 / GPU 컬링)으로 그린다. PSO만 G-Buffer용
+        m_gBufferPass->Begin(frame.commandList);
+        if (frame.gpuCulling)
+        {
+            DrawGpuCulledBatches(frame, ScenePipelineKind::GBufferInstanced, bindings, m_stats);
+        }
+        else
+        {
+            DrawObjectList(frame.commandList, *m_pipeline, ScenePipelineKind::GBuffer,
+                           ScenePipelineKind::GBufferInstanced, bindings, *m_meshCache, *m_frameConstants,
+                           *frame.meshes, frame.visibleObjects, m_settings.instancing, m_stats);
+        }
+        m_gBufferPass->End(frame.commandList);
+    }
+
+    // 디퍼드 조명 패스 (M18)
+    //   읽기: G-Buffer 4장(t9 ~ t12), 섀도우맵, AO, IBL, 빛 목록
+    //   쓰기: 씬 뷰 컬러 + 깊이 (G-Buffer 깊이를 그대로 옮겨 써서 뒤의 하늘 / 반투명 / 하이라이트가 깊이 검사를 한다)
+    void DX12Renderer::DrawDeferredLighting(FrameContext& frame, const ScenePassBindings& bindings)
+    {
+        ScenePassBindings lightingBindings = bindings;
+        lightingBindings.gBufferAlbedo = m_gBufferPass->GetAlbedoSrv();
+        lightingBindings.gBufferNormal = m_gBufferPass->GetNormalSrv();
+        lightingBindings.gBufferGeometryNormal = m_gBufferPass->GetGeometryNormalSrv();
+        lightingBindings.gBufferDepth = m_gBufferPass->GetDepthSrv();
+        m_pipeline->Bind(frame.commandList, ScenePipelineKind::DeferredLighting, lightingBindings);
+
+        // 정점 버퍼 없이 정점 3개 (셰이더가 SV_VertexID로 화면을 덮는 삼각형을 만든다)
+        frame.commandList->DrawInstanced(3, 1, 0, 0);
+        m_stats.drawCalls = m_stats.drawCalls + 1;
+    }
+
     bool DX12Renderer::NeedsSsao() const
     {
         if (m_settings.ssao || m_settings.debugView == DebugView::Ssao)
@@ -950,7 +1070,7 @@ namespace le::renderer
 
     void DX12Renderer::DrawDebugView(ID3D12GraphicsCommandList* commandList, const Camera& camera, uint32_t cascadeCount)
     {
-        m_debugViewPass->SetMsaa(m_settings.msaa);
+        m_debugViewPass->SetMsaa(UseMsaa());
 
         // 프리패스 텍스처를 읽는 화면인데 아직 텍스처가 없으면(첫 프레임) 건너뛴다
         if (NeedsPrepass() && !m_normalDepthPass->IsReady())
@@ -1004,6 +1124,7 @@ namespace le::renderer
         if (m_sceneView->Resize(width, height))
         {
             m_normalDepthPass->Resize(m_sceneView->GetWidth(), m_sceneView->GetHeight());
+            m_gBufferPass->Resize(m_sceneView->GetWidth(), m_sceneView->GetHeight());
             m_ssaoPass->Resize(m_sceneView->GetWidth(), m_sceneView->GetHeight());
             m_fxaaPass->Resize(m_sceneView->GetWidth(), m_sceneView->GetHeight());
         }

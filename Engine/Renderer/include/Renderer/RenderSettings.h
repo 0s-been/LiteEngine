@@ -15,12 +15,21 @@ namespace le::renderer
         Count
     };
 
+    // 불투명 오브젝트의 조명을 어떻게 계산할지 (M18)
+    enum class RenderPath
+    {
+        Forward,  // 오브젝트를 그리면서 바로 조명까지 계산한다 (픽셀마다 모든 빛)
+        Deferred, // G-Buffer에 표면 정보만 그리고, 화면 전체에서 한 번에 조명을 계산한다 (MSAA 없음)
+        Count
+    };
+
     // 그래픽스 기술 켜기 / 끄기. Render Settings 패널이 바꾸고 렌더러가 읽는다.
     // [설계] Editor와 Renderer가 주고받는 값은 이 파일의 구조체뿐이다. DX12 타입이 없어서 Editor가 include 해도 된다.
     //        기술을 추가하는 마일스톤에서 필드를 하나씩 늘린다. (아직 없는 기술의 필드는 미리 만들지 않는다)
     struct RenderSettings
     {
         DebugView debugView = DebugView::Final;
+        RenderPath renderPath = RenderPath::Forward;
         bool frustumCulling = true;
         bool instancing = true;
         bool gpuCulling = false;     // 절두체 컬링을 컴퓨트 셰이더로 (Frustum Culling + Instancing이 켜져 있을 때만, M16)
@@ -68,6 +77,13 @@ namespace le::renderer
         uint32_t prepassDrawCalls = 0; // 노멀 + 깊이 프리패스의 드로우콜 수 (필요할 때만 그린다)
         uint32_t transparentObjects = 0; // 반투명으로 그린 오브젝트 (drawnObjects에도 들어간다)
         uint32_t lightCount = 0;      // 이번 프레임에 계산한 점광원 / 스포트 수 (M17)
+        // GPU 시간 (밀리초, M18). 타임스탬프 쿼리로 재고, 2프레임 전 값이다
+        bool gpuTimes = false;        // 아래 값이 채워졌는지 (처음 두 프레임은 결과가 없다)
+        float gpuShadowMs = 0.0f;     // 섀도우 패스
+        float gpuPrepassMs = 0.0f;    // GPU 컬링 + 프리패스 + SSAO + 환경 준비
+        float gpuGBufferMs = 0.0f;    // G-Buffer 패스 (디퍼드만)
+        float gpuMainMs = 0.0f;       // 메인 패스 (불투명 조명 또는 디퍼드 조명 + 하늘 + 반투명 + 하이라이트)
+        float gpuPostMs = 0.0f;       // 톤 매핑 + FXAA
         bool gpuCulling = false;      // 이번 프레임에 GPU 컬링을 썼는지. 쓰면 불투명 drawn / culled는 같은 버퍼를 썼던 프레임의 값이다
     };
 }

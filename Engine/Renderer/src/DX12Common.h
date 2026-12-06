@@ -34,6 +34,12 @@ namespace le::renderer
     // 노멀 + 깊이 프리패스(M9)의 노멀 텍스처. 뷰 공간 노멀(-1 ~ 1)을 그대로 담으려고 부호 있는 float를 쓴다
     const DXGI_FORMAT kSceneNormalFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
 
+    // 디퍼드 렌더링 G-Buffer (M18)
+    // 알베도: 8비트 sRGB. 셰이더는 선형 값을 쓰고 읽고, 저장할 때만 하드웨어가 sRGB로 바꿔서 어두운 색의 단계가 덜 보인다
+    const DXGI_FORMAT kGBufferAlbedoFormat = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+    // 노멀: -1 ~ 1을 그대로 담으려고 부호 있는 float
+    const DXGI_FORMAT kGBufferNormalFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
+
     // HRESULT 실패를 로그로 남기고 멈춘다. LE_HR 매크로에서만 호출한다.
     void ReportHResultFailure(HRESULT hr, const char* expression, const char* file, int line);
 }

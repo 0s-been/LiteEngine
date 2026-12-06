@@ -27,6 +27,8 @@ namespace le::editor
         // View가 읽는 값
         const renderer::RenderStats& GetStats() const;
         int GetDebugViewCount() const;
+        int GetRenderPathCount() const;
+        const char* GetRenderPathName(int index) const;
         const char* GetDebugViewName(int index) const;
         float GetFarPlane() const;
         float GetMinFarPlane() const;
@@ -34,6 +36,7 @@ namespace le::editor
 
         // View에서 들어오는 사용자 조작
         void OnDebugViewChanged(int index);
+        void OnRenderPathChanged(int index);
         void OnFrustumCullingChanged(bool enabled);
         void OnInstancingChanged(bool enabled);
         void OnGpuCullingChanged(bool enabled);

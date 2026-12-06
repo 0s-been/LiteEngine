@@ -21,7 +21,12 @@ namespace le::renderer
     const UINT kRootParamBrdfLut = 8;         // t6 (IBL BRDF LUT)
     const UINT kRootParamAlbedoMap = 9;       // t7 (알베도, 디스크립터 테이블. 오브젝트마다 바뀐다, M14)
     const UINT kRootParamLights = 10;         // t8 (점광원 / 스포트 목록, 루트 SRV, M17)
-    const UINT kRootParamCount = 11;
+    // t9 ~ t12: G-Buffer (디퍼드 조명 패스만 읽는다, M18). 힙에서 붙어 있지 않아서 하나씩 테이블로
+    const UINT kRootParamGBufferAlbedo = 11;
+    const UINT kRootParamGBufferNormal = 12;
+    const UINT kRootParamGBufferGeometryNormal = 13;
+    const UINT kRootParamGBufferDepth = 14;
+    const UINT kRootParamCount = 15;
 
     // 어떤 방식으로 그릴지
     enum class ScenePipelineKind
@@ -34,6 +39,9 @@ namespace le::renderer
         TintedGlass,         // 색 유리 반투명: 듀얼 소스 블렌딩 (뒤 색 x 통과색 + 표면 빛), 깊이는 검사만
         TintedGlassBackFace, // TintedGlass의 뒷면만
         LightIcon,           // 빛 아이콘: 면을 채우고 조명 없이 단색 (PSUnlit), 깊이 검사 / 쓰기 (M17)
+        GBuffer,             // 디퍼드: 표면 정보를 G-Buffer 3장 + 깊이에 쓴다 (항상 1x, M18)
+        GBufferInstanced,    // GBuffer의 인스턴싱 버전
+        DeferredLighting,    // 디퍼드: 화면 전체 삼각형 하나로 G-Buffer를 읽어 조명 계산 (항상 1x, M18)
         ShadowDepth,          // 섀도우맵: 빛 시점 깊이만 쓴다 (픽셀 셰이더, 컬러 없음)
         ShadowDepthInstanced, // ShadowDepth의 인스턴싱 버전
         NormalDepth,          // 노멀 + 깊이 프리패스: 뷰 공간 노멀을 노멀 텍스처에, 깊이를 프리패스 깊이에
@@ -54,6 +62,11 @@ namespace le::renderer
         D3D12_GPU_DESCRIPTOR_HANDLE prefilteredMap = {};
         D3D12_GPU_DESCRIPTOR_HANDLE brdfLut = {};
         uint64_t lights = 0;                     // t8 빛 목록의 GPU 주소. 0이면 넣지 않는다 (메인 패스만 읽는다)
+        // t9 ~ t12 G-Buffer. ptr이 0이면 넣지 않는다 (디퍼드 조명 패스만 읽는다)
+        D3D12_GPU_DESCRIPTOR_HANDLE gBufferAlbedo = {};
+        D3D12_GPU_DESCRIPTOR_HANDLE gBufferNormal = {};
+        D3D12_GPU_DESCRIPTOR_HANDLE gBufferGeometryNormal = {};
+        D3D12_GPU_DESCRIPTOR_HANDLE gBufferDepth = {};
     };
 
     // 샘플 수별 PSO 배열의 번호
@@ -102,5 +115,9 @@ namespace le::renderer
         ComPtr<ID3D12PipelineState> m_shadowInstancedPipelineState;
         ComPtr<ID3D12PipelineState> m_normalPipelineState;
         ComPtr<ID3D12PipelineState> m_normalInstancedPipelineState;
+        // 디퍼드 (M18): G-Buffer는 MSAA 없이 1x만
+        ComPtr<ID3D12PipelineState> m_gBufferPipelineState;
+        ComPtr<ID3D12PipelineState> m_gBufferInstancedPipelineState;
+        ComPtr<ID3D12PipelineState> m_deferredLightingPipelineState;
     };
 }

@@ -20,6 +20,8 @@ namespace le::renderer
     class DeferredReleaseQueue;
     class DebugViewPass;
     class NormalDepthPass;
+    class GBufferPass;
+    class GpuTimer;
     class SsaoPass;
     class SkyboxPass;
     class TextureCache;
@@ -107,6 +109,12 @@ namespace le::renderer
         bool NeedsSsao() const;
         // 노멀 + 깊이 프리패스가 필요한지 (SSAO, 또는 프리패스 텍스처를 보여 주는 디버그 화면)
         bool NeedsPrepass() const;
+        // 이번 프레임을 디퍼드로 그리는지 (설정 + G-Buffer 준비됨, M18)
+        bool UseDeferred() const;
+        // 이번 프레임에 씬 뷰를 MSAA로 그리는지 (디퍼드면 끈다)
+        bool UseMsaa() const;
+        void RenderGBufferPass(FrameContext& frame);
+        void DrawDeferredLighting(FrameContext& frame, const ScenePassBindings& bindings);
         // Debug View가 Final이 아니면 씬 뷰 컬러를 디버그 화면으로 덮어쓴다
         // cascadeCount: 이번 프레임 섀도우맵 장 수 (섀도우맵 보기에서 몇 장을 보여 줄지)
         void DrawDebugView(ID3D12GraphicsCommandList* commandList, const Camera& camera, uint32_t cascadeCount);
@@ -124,6 +132,8 @@ namespace le::renderer
         std::unique_ptr<ScenePipeline> m_pipeline;
         std::unique_ptr<DebugViewPass> m_debugViewPass;
         std::unique_ptr<NormalDepthPass> m_normalDepthPass;
+        std::unique_ptr<GBufferPass> m_gBufferPass;
+        std::unique_ptr<GpuTimer> m_gpuTimer;
         std::unique_ptr<SsaoPass> m_ssaoPass;
         std::unique_ptr<ShadowMapPass> m_shadowMapPass;
         std::unique_ptr<SkyboxPass> m_skyboxPass;

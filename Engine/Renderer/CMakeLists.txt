@@ -31,6 +31,10 @@ add_library(Renderer STATIC
     src/MeshBufferCache.cpp
     src/NormalDepthPass.h
     src/NormalDepthPass.cpp
+    src/GBufferPass.h
+    src/GBufferPass.cpp
+    src/GpuTimer.h
+    src/GpuTimer.cpp
     src/RenderTexture.h
     src/RenderTexture.cpp
     src/SsaoPass.h

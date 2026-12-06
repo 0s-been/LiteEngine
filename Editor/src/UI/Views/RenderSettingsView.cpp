@@ -42,6 +42,21 @@ namespace le::editor
             ImGui::EndCombo();
         }
 
+        // 1-0. 렌더링 경로 (M18)
+        int currentPath = static_cast<int>(settings.renderPath);
+        if (ImGui::BeginCombo("Render Path", m_presenter.GetRenderPathName(currentPath)))
+        {
+            for (int i = 0; i < m_presenter.GetRenderPathCount(); ++i)
+            {
+                bool isSelected = (i == currentPath);
+                if (ImGui::Selectable(m_presenter.GetRenderPathName(i), isSelected))
+                {
+                    m_presenter.OnRenderPathChanged(i);
+                }
+            }
+            ImGui::EndCombo();
+        }
+
         // 1-1. 이미지: HDR 색을 화면 색으로 바꾸는 방법 (톤 매핑 패스)
         ImGui::SeparatorText("Image");
         bool toneMapping = settings.toneMapping;
@@ -110,6 +125,11 @@ namespace le::editor
         if (ImGui::Checkbox("MSAA 4x", &msaa))
         {
             m_presenter.OnMsaaChanged(msaa);
+        }
+        if (settings.renderPath == renderer::RenderPath::Deferred)
+        {
+            // G-Buffer는 픽셀마다 표면 하나만 저장해서 MSAA를 같이 쓸 수 없다
+            ImGui::TextDisabled("(Deferred에서는 MSAA가 꺼집니다. FXAA를 쓰세요)");
         }
         bool fxaa = settings.fxaa;
         if (ImGui::Checkbox("FXAA", &fxaa))
@@ -317,6 +337,14 @@ namespace le::editor
         ImGui::Text("Prepass     %u draw calls", stats.prepassDrawCalls);
         ImGui::Text("Transparent %u objects", stats.transparentObjects);
         ImGui::Text("Lights      %u point / spot", stats.lightCount);
+        if (stats.gpuTimes)
+        {
+            // GPU가 실제로 명령을 실행한 시간 (타임스탬프, 2프레임 전 값). 렌더링 경로를 비교할 때 본다
+            float total = stats.gpuShadowMs + stats.gpuPrepassMs + stats.gpuGBufferMs + stats.gpuMainMs + stats.gpuPostMs;
+            ImGui::Text("GPU time    %.2f ms", total);
+            ImGui::Text("  Shadow %.2f  Prepass/SSAO %.2f", stats.gpuShadowMs, stats.gpuPrepassMs);
+            ImGui::Text("  G-Buffer %.2f  Main %.2f  Post %.2f", stats.gpuGBufferMs, stats.gpuMainMs, stats.gpuPostMs);
+        }
         if (stats.gpuCulling)
         {
             // GPU가 고른 결과는 같은 버퍼를 쓰는 프레임이 다시 돌아왔을 때 읽어서, 2프레임 전 값이다
