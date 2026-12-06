@@ -69,6 +69,15 @@ namespace le::app
 
     bool EditorApp::Init()
     {
+        // 0. 작업 폴더를 실행 파일 폴더로 고정한다.
+        //    render_settings.ini와 imgui.ini는 작업 폴더에 저장되는데, Visual Studio에서 실행하면 작업 폴더가
+        //    프로젝트 폴더가 되고 exe를 직접 실행하면 exe 폴더가 돼서 설정 파일이 두 군데로 나뉘었다
+        std::wstring executableDirectory = GetExecutableDirectory();
+        if (!executableDirectory.empty())
+        {
+            SetCurrentDirectoryW(executableDirectory.c_str());
+        }
+
         // 1. Console Presenter를 Log에 등록 (이후 로그가 Console 패널에도 나온다)
         m_consolePresenter = std::make_unique<editor::ConsolePresenter>();
         core::Log::AddSink(m_consolePresenter.get());
