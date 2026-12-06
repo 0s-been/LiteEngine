@@ -380,8 +380,16 @@ float2 ApplyParallax(float3 normal, float3 tangent, float3 toCamera, float2 uv)
     return lerp(currentUv, previousUv, saturate(weight));
 }
 
-float4 PSMain(PSInput input) : SV_TARGET
+// isFrontFace: 이 픽셀이 삼각형 앞면에서 왔는지. 반투명 물체의 안쪽 면(뒷면)을 그릴 때만 false다
+float4 PSMain(PSInput input, bool isFrontFace : SV_IsFrontFace) : SV_TARGET
 {
+    // 안쪽 면은 법선이 카메라 반대쪽(바깥)을 봐서 빛 계산이 뒤집힌다. 법선과 탄젠트를 같이 뒤집어서 안쪽을 보게 한다
+    // (둘 다 뒤집으면 노멀맵의 bitangent = cross(N, T) 방향은 그대로다)
+    if (!isFrontFace)
+    {
+        input.normal = -input.normal;
+        input.tangent = -input.tangent;
+    }
     float3 normal = normalize(input.normal);
     float3 geometryNormal = normal; // 그림자 normal offset은 노멀맵 적용 전 노멀로
     float3 toCamera = normalize(cameraPosition - input.worldPosition);

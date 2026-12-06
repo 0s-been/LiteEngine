@@ -80,6 +80,12 @@ namespace le::renderer
             {
                 return false;
             }
+            if (!CreatePipelineState(vertexShader.Get(), litPixelShader.Get(), ScenePipelineKind::TransparentBackFace,
+                                     sampleCounts[i], L"MeshTransparentBackFacePSO",
+                                     m_transparentBackFacePipelineState[i]))
+            {
+                return false;
+            }
         }
 
         // 4. 섀도우 / 프리패스 PSO (항상 1x). 섀도우 PSO는 정점 셰이더를 그대로 쓰고 픽셀 셰이더가 없다
@@ -140,7 +146,12 @@ namespace le::renderer
         }
 
         CD3DX12_BLEND_DESC blend(D3D12_DEFAULT);
-        if (kind == ScenePipelineKind::Transparent)
+        if (kind == ScenePipelineKind::TransparentBackFace)
+        {
+            // 안쪽 면: 앞면을 버리고 뒷면만 그린다 (블렌딩, 깊이 설정은 아래 Transparent와 같다)
+            rasterizer.CullMode = D3D12_CULL_MODE_FRONT;
+        }
+        if (kind == ScenePipelineKind::Transparent || kind == ScenePipelineKind::TransparentBackFace)
         {
             // 반투명: 결과 = 내 색 x 알파 + 이미 그려진 색 x (1 - 알파)
             // 깊이는 검사만 한다. 쓰면 뒤에 그릴 반투명 물체가 가려져서 안 보인다
@@ -206,6 +217,7 @@ namespace le::renderer
         {
             m_highlightPipelineState[i].Reset();
             m_transparentPipelineState[i].Reset();
+            m_transparentBackFacePipelineState[i].Reset();
             m_litInstancedPipelineState[i].Reset();
             m_litPipelineState[i].Reset();
         }
@@ -229,6 +241,10 @@ namespace le::renderer
         else if (kind == ScenePipelineKind::Transparent)
         {
             commandList->SetPipelineState(m_transparentPipelineState[variant].Get());
+        }
+        else if (kind == ScenePipelineKind::TransparentBackFace)
+        {
+            commandList->SetPipelineState(m_transparentBackFacePipelineState[variant].Get());
         }
         else if (kind == ScenePipelineKind::LitInstanced)
         {

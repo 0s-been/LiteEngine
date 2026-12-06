@@ -742,17 +742,28 @@ namespace le::renderer
         }
 
         // 3. 반투명: 불투명과 하늘을 다 그린 뒤에, 먼 것부터 하나씩 (인스턴싱으로 묶으면 순서가 깨진다)
-        if (!frame.transparentObjects.empty())
+        //    오브젝트마다 뒷면(안쪽 면)을 먼저, 앞면을 나중에 그린다. 안쪽 면도 "앞면보다 뒤"라서 먼저 그려야 비친다.
+        //    [주의] 모든 오브젝트의 뒷면을 먼저 다 그리면, 가까운 물체의 뒷면이 먼 물체의 앞면보다 먼저 그려져서 순서가 깨진다
+        ScenePassBindings transparentBindings = bindings;
+        transparentBindings.frameAddress = frame.transparentFrameAddress;
+        for (size_t i = 0; i < frame.transparentObjects.size(); ++i)
         {
-            ScenePassBindings transparentBindings = bindings;
-            transparentBindings.frameAddress = frame.transparentFrameAddress;
-            RenderStats transparentStats;
+            std::vector<const scene::SceneObject*> oneObject;
+            oneObject.push_back(frame.transparentObjects[i]);
+
+            RenderStats backFaceStats;
+            DrawObjectList(commandList, *m_pipeline, ScenePipelineKind::TransparentBackFace,
+                           ScenePipelineKind::TransparentBackFace, transparentBindings, *m_meshCache,
+                           *m_frameConstants, *frame.meshes, oneObject, false, backFaceStats);
+            RenderStats frontFaceStats;
             DrawObjectList(commandList, *m_pipeline, ScenePipelineKind::Transparent, ScenePipelineKind::Transparent,
-                           transparentBindings, *m_meshCache, *m_frameConstants, *frame.meshes,
-                           frame.transparentObjects, false, transparentStats);
-            m_stats.drawnObjects = m_stats.drawnObjects + transparentStats.drawnObjects;
-            m_stats.drawCalls = m_stats.drawCalls + transparentStats.drawCalls;
-            m_stats.transparentObjects = transparentStats.drawnObjects;
+                           transparentBindings, *m_meshCache, *m_frameConstants, *frame.meshes, oneObject, false,
+                           frontFaceStats);
+
+            // 오브젝트 수는 한 번만 센다. 드로우콜은 두 번
+            m_stats.drawnObjects = m_stats.drawnObjects + frontFaceStats.drawnObjects;
+            m_stats.drawCalls = m_stats.drawCalls + backFaceStats.drawCalls + frontFaceStats.drawCalls;
+            m_stats.transparentObjects = m_stats.transparentObjects + frontFaceStats.drawnObjects;
         }
 
         // 4. 디버그 화면: 하이라이트는 그다음에 그려서 디버그 화면에서도 무엇을 골랐는지 보이게 한다

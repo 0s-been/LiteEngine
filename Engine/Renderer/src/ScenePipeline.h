@@ -29,6 +29,7 @@ namespace le::renderer
         LitInstanced,   // Lit과 같지만 행렬 / 색을 인스턴스 배열(t0)에서 읽는다
         Highlight,      // 선택 하이라이트: 와이어프레임, 조명 없이 단색, 면보다 살짝 앞에 그려진다
         Transparent,    // 반투명 (M15): Lit과 같은 셰이더, 알파 블렌딩 켜고 깊이는 검사만 (쓰지 않음)
+        TransparentBackFace, // 반투명의 뒷면(안쪽 면)만: Transparent와 같고 앞면을 컬링한다
         ShadowDepth,          // 섀도우맵: 빛 시점 깊이만 쓴다 (픽셀 셰이더, 컬러 없음)
         ShadowDepthInstanced, // ShadowDepth의 인스턴싱 버전
         NormalDepth,          // 노멀 + 깊이 프리패스: 뷰 공간 노멀을 노멀 텍스처에, 깊이를 프리패스 깊이에
@@ -87,6 +88,7 @@ namespace le::renderer
         ComPtr<ID3D12PipelineState> m_litInstancedPipelineState[kPipelineSampleVariants];
         ComPtr<ID3D12PipelineState> m_highlightPipelineState[kPipelineSampleVariants];
         ComPtr<ID3D12PipelineState> m_transparentPipelineState[kPipelineSampleVariants];
+        ComPtr<ID3D12PipelineState> m_transparentBackFacePipelineState[kPipelineSampleVariants];
         // 섀도우맵 / 프리패스는 항상 1x
         ComPtr<ID3D12PipelineState> m_shadowPipelineState;
         ComPtr<ID3D12PipelineState> m_shadowInstancedPipelineState;
