@@ -356,6 +356,41 @@ static void TestTransformCache(tests::TestCounter& counter)
     LE_CHECK(counter, transform.GetWorldMatrix().m[3][0] == 5.0f);
 }
 
+// 빛 오브젝트(메시 없음)도 아이콘 크기의 구로 클릭할 수 있다 (M17)
+static void TestLightPicking(tests::TestCounter& counter)
+{
+    counter.BeginSection("Raycast: 빛 아이콘 구");
+
+    core::EventBus events;
+    scene::MeshLibrary meshes;
+    meshes.CreatePrimitiveMeshes();
+    scene::Scene scene(events);
+
+    scene::SceneObject lightObject;
+    lightObject.name = "Point Light";
+    lightObject.hasLight = true;
+    lightObject.transform.SetPosition(core::Vec3(0.0f, 2.0f, 0.0f));
+    core::ObjectId lightId = scene.CreateObject(lightObject);
+
+    core::Ray ray;
+    ray.origin = core::Vec3(0.0f, 2.0f, -10.0f);
+    ray.direction = core::Vec3(0.0f, 0.0f, 1.0f);
+    scene::RaycastHit hit;
+    LE_CHECK(counter, scene.Raycast(ray, meshes, hit));
+    LE_CHECK(counter, hit.id == lightId);
+    LE_CHECK(counter, std::fabs(hit.t - (10.0f - scene::kLightIconRadius)) < 0.001f);
+
+    // 아이콘 반지름 밖은 안 맞는다
+    ray.origin = core::Vec3(0.0f, 2.0f + scene::kLightIconRadius * 2.0f, -10.0f);
+    LE_CHECK(counter, !scene.Raycast(ray, meshes, hit));
+
+    // 빛 뒤에 큐브가 있으면 앞의 빛이 맞는다
+    scene.CreateObject(MakeMeshObject(meshes, core::PrimitiveType::Cube, "Cube", core::Vec3(0.0f, 2.0f, 3.0f)));
+    ray.origin = core::Vec3(0.0f, 2.0f, -10.0f);
+    LE_CHECK(counter, scene.Raycast(ray, meshes, hit));
+    LE_CHECK(counter, hit.id == lightId);
+}
+
 int main()
 {
     tests::TestCounter counter;
@@ -364,6 +399,7 @@ int main()
     TestEventBus(counter);
     TestRaycast(counter);
     TestRayTriangleFace(counter);
+    TestLightPicking(counter);
     TestPrimitiveWinding(counter);
     TestPrimitiveTangents(counter);
     TestFrustum(counter);

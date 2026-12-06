@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Scene/Light.h"
 #include "Scene/Material.h"
 #include "Scene/MeshLibrary.h"
 #include "Scene/Transform.h"
@@ -21,6 +22,7 @@ namespace le::scene
     // [설계] 범용 컴포넌트 시스템은 만들지 않는다. 지금 필요한 데이터는 Transform과 MeshRenderer뿐이라서
     //        멤버로 바로 들고 있는 게 가장 읽기 쉽다. (01_Architecture.md 2절)
     //        Empty 오브젝트는 hasMeshRenderer가 false다.
+    //        M17에서 빛(Light)을 같은 방식으로 추가했다. 빛 오브젝트는 메시 없이 hasLight만 true다
     struct SceneObject
     {
         std::string name;
@@ -28,5 +30,10 @@ namespace le::scene
         Transform transform;
         bool hasMeshRenderer = false;
         MeshRenderer meshRenderer;
+        bool hasLight = false;
+        Light light;
     };
+
+    // 씬 뷰에서 빛 오브젝트를 클릭으로 고를 때 쓰는 구의 반지름 (렌더러가 그리는 빛 아이콘과 같은 크기)
+    const float kLightIconRadius = 0.15f;
 }

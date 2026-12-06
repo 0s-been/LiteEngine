@@ -242,7 +242,25 @@ namespace le::scene
             }
 
             const SceneObject& object = slot->object;
-            if (!object.active || !object.hasMeshRenderer || !object.meshRenderer.visible)
+            if (!object.active)
+            {
+                continue;
+            }
+
+            // 0. 빛 오브젝트: 메시가 없어서 빛 아이콘 크기의 구로 검사한다 (M17)
+            if (object.hasLight)
+            {
+                float lightT = 0.0f;
+                if (core::IntersectRaySphere(worldRay, object.transform.GetPosition(), kLightIconRadius, lightT) &&
+                    lightT < closestT)
+                {
+                    closestT = lightT;
+                    outHit.id = id;
+                    found = true;
+                }
+            }
+
+            if (!object.hasMeshRenderer || !object.meshRenderer.visible)
             {
                 continue;
             }

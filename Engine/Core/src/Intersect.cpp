@@ -61,6 +61,43 @@ namespace le::core
         return true;
     }
 
+    bool IntersectRaySphere(const Ray& ray, const Vec3& center, float radius, float& outT)
+    {
+        // a t² + b t + c = 0 (방향이 정규화되어 있지 않아도 되게 a도 계산한다)
+        Vec3 offset = ray.origin - center;
+        float a = Dot(ray.direction, ray.direction);
+        float b = 2.0f * Dot(offset, ray.direction);
+        float c = Dot(offset, offset) - radius * radius;
+        if (a < kParallelEpsilon)
+        {
+            return false;
+        }
+
+        // 1. 판별식이 음수면 안 만난다
+        float discriminant = b * b - 4.0f * a * c;
+        if (discriminant < 0.0f)
+        {
+            return false;
+        }
+
+        // 2. 두 근 중 작은 것이 들어가는 t, 큰 것이 나오는 t
+        float root = std::sqrt(discriminant);
+        float tEnter = (-b - root) / (2.0f * a);
+        float tExit = (-b + root) / (2.0f * a);
+
+        // 3. 구가 통째로 레이 뒤에 있으면 안 만난다. 시작점이 구 안이면 0
+        if (tExit < 0.0f)
+        {
+            return false;
+        }
+        if (tEnter < 0.0f)
+        {
+            tEnter = 0.0f;
+        }
+        outT = tEnter;
+        return true;
+    }
+
     bool IntersectRayTriangle(const Ray& ray, const Vec3& a, const Vec3& b, const Vec3& c, bool frontFaceOnly,
                               float& outT)
     {
