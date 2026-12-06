@@ -251,6 +251,17 @@ namespace le::editor
         {
             m_presenter.OnAlphaBlendingChanged(alphaBlending);
         }
+        // 블렌딩 방식: 0 = Alpha(색을 섞음), 1 = Tinted Glass(뒤 색을 유리 색으로 거름)
+        const char* blendModeNames[2] = { "Alpha", "Tinted Glass" };
+        int blendMode = 0;
+        if (settings.tintedGlass)
+        {
+            blendMode = 1;
+        }
+        if (ImGui::Combo("Blend Mode", &blendMode, blendModeNames, 2))
+        {
+            m_presenter.OnTintedGlassChanged(blendMode == 1);
+        }
 
         // 8. 최적화 기술
         ImGui::SeparatorText("Optimization");

@@ -58,6 +58,7 @@ namespace le::editor
         void OnNormalMappingChanged(bool enabled);
         void OnParallaxChanged(bool enabled);
         void OnAlphaBlendingChanged(bool enabled);
+        void OnTintedGlassChanged(bool enabled);
         // 시차 깊이 슬라이더. 드래그 중에는 값만 바꾸고 놓을 때 저장한다
         void OnParallaxScaleChanged(float scale);
         void OnParallaxScaleEditFinished();

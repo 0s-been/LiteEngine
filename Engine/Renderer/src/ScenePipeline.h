@@ -30,6 +30,8 @@ namespace le::renderer
         Highlight,      // 선택 하이라이트: 와이어프레임, 조명 없이 단색, 면보다 살짝 앞에 그려진다
         Transparent,    // 반투명 (M15): Lit과 같은 셰이더, 알파 블렌딩 켜고 깊이는 검사만 (쓰지 않음)
         TransparentBackFace, // 반투명의 뒷면(안쪽 면)만: Transparent와 같고 앞면을 컬링한다
+        TintedGlass,         // 색 유리 반투명: 듀얼 소스 블렌딩 (뒤 색 x 통과색 + 표면 빛), 깊이는 검사만
+        TintedGlassBackFace, // TintedGlass의 뒷면만
         ShadowDepth,          // 섀도우맵: 빛 시점 깊이만 쓴다 (픽셀 셰이더, 컬러 없음)
         ShadowDepthInstanced, // ShadowDepth의 인스턴싱 버전
         NormalDepth,          // 노멀 + 깊이 프리패스: 뷰 공간 노멀을 노멀 텍스처에, 깊이를 프리패스 깊이에
@@ -89,6 +91,8 @@ namespace le::renderer
         ComPtr<ID3D12PipelineState> m_highlightPipelineState[kPipelineSampleVariants];
         ComPtr<ID3D12PipelineState> m_transparentPipelineState[kPipelineSampleVariants];
         ComPtr<ID3D12PipelineState> m_transparentBackFacePipelineState[kPipelineSampleVariants];
+        ComPtr<ID3D12PipelineState> m_tintedGlassPipelineState[kPipelineSampleVariants];
+        ComPtr<ID3D12PipelineState> m_tintedGlassBackFacePipelineState[kPipelineSampleVariants];
         // 섀도우맵 / 프리패스는 항상 1x
         ComPtr<ID3D12PipelineState> m_shadowPipelineState;
         ComPtr<ID3D12PipelineState> m_shadowInstancedPipelineState;

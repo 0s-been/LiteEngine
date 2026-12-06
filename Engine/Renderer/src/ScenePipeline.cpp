@@ -35,6 +35,7 @@ namespace le::renderer
         ComPtr<ID3DBlob> litPixelShader;
         ComPtr<ID3DBlob> unlitPixelShader;
         ComPtr<ID3DBlob> normalPixelShader;
+        ComPtr<ID3DBlob> tintedGlassPixelShader;
         if (!CompileShaderFromFile(shaderPath, "VSMain", "vs_5_1", vertexShader))
         {
             return false;
@@ -52,6 +53,10 @@ namespace le::renderer
             return false;
         }
         if (!CompileShaderFromFile(shaderPath, "PSNormal", "ps_5_1", normalPixelShader))
+        {
+            return false;
+        }
+        if (!CompileShaderFromFile(shaderPath, "PSTintedGlass", "ps_5_1", tintedGlassPixelShader))
         {
             return false;
         }
@@ -83,6 +88,17 @@ namespace le::renderer
             if (!CreatePipelineState(vertexShader.Get(), litPixelShader.Get(), ScenePipelineKind::TransparentBackFace,
                                      sampleCounts[i], L"MeshTransparentBackFacePSO",
                                      m_transparentBackFacePipelineState[i]))
+            {
+                return false;
+            }
+            if (!CreatePipelineState(vertexShader.Get(), tintedGlassPixelShader.Get(), ScenePipelineKind::TintedGlass,
+                                     sampleCounts[i], L"MeshTintedGlassPSO", m_tintedGlassPipelineState[i]))
+            {
+                return false;
+            }
+            if (!CreatePipelineState(vertexShader.Get(), tintedGlassPixelShader.Get(),
+                                     ScenePipelineKind::TintedGlassBackFace, sampleCounts[i],
+                                     L"MeshTintedGlassBackFacePSO", m_tintedGlassBackFacePipelineState[i]))
             {
                 return false;
             }
@@ -146,7 +162,7 @@ namespace le::renderer
         }
 
         CD3DX12_BLEND_DESC blend(D3D12_DEFAULT);
-        if (kind == ScenePipelineKind::TransparentBackFace)
+        if (kind == ScenePipelineKind::TransparentBackFace || kind == ScenePipelineKind::TintedGlassBackFace)
         {
             // 안쪽 면: 앞면을 버리고 뒷면만 그린다 (블렌딩, 깊이 설정은 아래 Transparent와 같다)
             rasterizer.CullMode = D3D12_CULL_MODE_FRONT;
@@ -161,6 +177,20 @@ namespace le::renderer
             blend.RenderTarget[0].BlendOp = D3D12_BLEND_OP_ADD;
             blend.RenderTarget[0].SrcBlendAlpha = D3D12_BLEND_ONE;
             blend.RenderTarget[0].DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
+            blend.RenderTarget[0].BlendOpAlpha = D3D12_BLEND_OP_ADD;
+            depthStencil.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
+        }
+        if (kind == ScenePipelineKind::TintedGlass || kind == ScenePipelineKind::TintedGlassBackFace)
+        {
+            // 색 유리: 결과 = 픽셀 셰이더 출력 0 x 1 + 이미 그려진 색 x 픽셀 셰이더 출력 1 (색마다 따로)
+            // 출력 1(SV_Target1)은 렌더 타깃이 아니라 블렌드 계수로만 쓰인다 (듀얼 소스 블렌딩).
+            // 알파 채널은 쓰지 않아서 그대로 둔다
+            blend.RenderTarget[0].BlendEnable = TRUE;
+            blend.RenderTarget[0].SrcBlend = D3D12_BLEND_ONE;
+            blend.RenderTarget[0].DestBlend = D3D12_BLEND_SRC1_COLOR;
+            blend.RenderTarget[0].BlendOp = D3D12_BLEND_OP_ADD;
+            blend.RenderTarget[0].SrcBlendAlpha = D3D12_BLEND_ZERO;
+            blend.RenderTarget[0].DestBlendAlpha = D3D12_BLEND_ONE;
             blend.RenderTarget[0].BlendOpAlpha = D3D12_BLEND_OP_ADD;
             depthStencil.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
         }
@@ -218,6 +248,8 @@ namespace le::renderer
             m_highlightPipelineState[i].Reset();
             m_transparentPipelineState[i].Reset();
             m_transparentBackFacePipelineState[i].Reset();
+            m_tintedGlassPipelineState[i].Reset();
+            m_tintedGlassBackFacePipelineState[i].Reset();
             m_litInstancedPipelineState[i].Reset();
             m_litPipelineState[i].Reset();
         }
@@ -245,6 +277,14 @@ namespace le::renderer
         else if (kind == ScenePipelineKind::TransparentBackFace)
         {
             commandList->SetPipelineState(m_transparentBackFacePipelineState[variant].Get());
+        }
+        else if (kind == ScenePipelineKind::TintedGlass)
+        {
+            commandList->SetPipelineState(m_tintedGlassPipelineState[variant].Get());
+        }
+        else if (kind == ScenePipelineKind::TintedGlassBackFace)
+        {
+            commandList->SetPipelineState(m_tintedGlassBackFacePipelineState[variant].Get());
         }
         else if (kind == ScenePipelineKind::LitInstanced)
         {

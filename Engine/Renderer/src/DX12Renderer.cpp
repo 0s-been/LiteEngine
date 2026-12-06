@@ -744,21 +744,27 @@ namespace le::renderer
         // 3. 반투명: 불투명과 하늘을 다 그린 뒤에, 먼 것부터 하나씩 (인스턴싱으로 묶으면 순서가 깨진다)
         //    오브젝트마다 뒷면(안쪽 면)을 먼저, 앞면을 나중에 그린다. 안쪽 면도 "앞면보다 뒤"라서 먼저 그려야 비친다.
         //    [주의] 모든 오브젝트의 뒷면을 먼저 다 그리면, 가까운 물체의 뒷면이 먼 물체의 앞면보다 먼저 그려져서 순서가 깨진다
+        //    블렌딩 방식: 알파(색을 섞음) 또는 색 유리(뒤 색을 거름). 그리는 순서는 둘이 같다
         ScenePassBindings transparentBindings = bindings;
         transparentBindings.frameAddress = frame.transparentFrameAddress;
+        ScenePipelineKind frontFaceKind = ScenePipelineKind::Transparent;
+        ScenePipelineKind backFaceKind = ScenePipelineKind::TransparentBackFace;
+        if (m_settings.tintedGlass)
+        {
+            frontFaceKind = ScenePipelineKind::TintedGlass;
+            backFaceKind = ScenePipelineKind::TintedGlassBackFace;
+        }
         for (size_t i = 0; i < frame.transparentObjects.size(); ++i)
         {
             std::vector<const scene::SceneObject*> oneObject;
             oneObject.push_back(frame.transparentObjects[i]);
 
             RenderStats backFaceStats;
-            DrawObjectList(commandList, *m_pipeline, ScenePipelineKind::TransparentBackFace,
-                           ScenePipelineKind::TransparentBackFace, transparentBindings, *m_meshCache,
+            DrawObjectList(commandList, *m_pipeline, backFaceKind, backFaceKind, transparentBindings, *m_meshCache,
                            *m_frameConstants, *frame.meshes, oneObject, false, backFaceStats);
             RenderStats frontFaceStats;
-            DrawObjectList(commandList, *m_pipeline, ScenePipelineKind::Transparent, ScenePipelineKind::Transparent,
-                           transparentBindings, *m_meshCache, *m_frameConstants, *frame.meshes, oneObject, false,
-                           frontFaceStats);
+            DrawObjectList(commandList, *m_pipeline, frontFaceKind, frontFaceKind, transparentBindings, *m_meshCache,
+                           *m_frameConstants, *frame.meshes, oneObject, false, frontFaceStats);
 
             // 오브젝트 수는 한 번만 센다. 드로우콜은 두 번
             m_stats.drawnObjects = m_stats.drawnObjects + frontFaceStats.drawnObjects;

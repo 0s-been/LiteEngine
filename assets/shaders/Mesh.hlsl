@@ -380,8 +380,10 @@ float2 ApplyParallax(float3 normal, float3 tangent, float3 toCamera, float2 uv)
     return lerp(currentUv, previousUv, saturate(weight));
 }
 
+// 표면 하나의 조명 결과 (그림자, SSAO, PBR / Lambert, IBL, 디버그 색까지). PSMain과 PSTintedGlass가 같이 쓴다
 // isFrontFace: 이 픽셀이 삼각형 앞면에서 왔는지. 반투명 물체의 안쪽 면(뒷면)을 그릴 때만 false다
-float4 PSMain(PSInput input, bool isFrontFace : SV_IsFrontFace) : SV_TARGET
+// outAlbedo: 빛 계산에 쓴 선형 색 (색 유리가 뒤 색을 거를 때 쓴다)
+float3 ShadeSurface(PSInput input, bool isFrontFace, out float3 outAlbedo)
 {
     // 안쪽 면은 법선이 카메라 반대쪽(바깥)을 봐서 빛 계산이 뒤집힌다. 법선과 탄젠트를 같이 뒤집어서 안쪽을 보게 한다
     // (둘 다 뒤집으면 노멀맵의 bitangent = cross(N, T) 방향은 그대로다)
@@ -461,6 +463,7 @@ float4 PSMain(PSInput input, bool isFrontFace : SV_IsFrontFace) : SV_TARGET
     {
         albedo = SrgbToLinear(albedo);
     }
+    outAlbedo = albedo;
     float3 litColor = float3(0.0f, 0.0f, 0.0f);
     if (pbrEnabled > 0.5f)
     {
@@ -501,7 +504,45 @@ float4 PSMain(PSInput input, bool isFrontFace : SV_IsFrontFace) : SV_TARGET
         litColor = litColor * tint;
     }
 
+    return litColor;
+}
+
+// 불투명, 그리고 보통 반투명(알파 블렌딩): 결과 = 내 색 x 알파 + 뒤 색 x (1 - 알파)
+float4 PSMain(PSInput input, bool isFrontFace : SV_IsFrontFace) : SV_TARGET
+{
+    float3 albedo = float3(0.0f, 0.0f, 0.0f);
+    float3 litColor = ShadeSurface(input, isFrontFace, albedo);
     return float4(litColor, input.color.a);
+}
+
+// 색 유리 반투명: 듀얼 소스 블렌딩으로 결과 = 뒤 색 x transmittance + color
+// (PSO 블렌드: Src = ONE, Dest = SRC1_COLOR. SV_Target1은 렌더 타깃에 써지지 않고 블렌드 계수로만 쓰인다)
+struct TintedGlassOutput
+{
+    float4 color : SV_Target0;         // 더할 값: 유리 표면에서 보이는 빛 x 불투명도
+    float4 transmittance : SV_Target1; // 곱할 값: 뒤에서 오는 빛 중 통과하는 비율 (색마다 다르다)
+};
+
+TintedGlassOutput PSTintedGlass(PSInput input, bool isFrontFace : SV_IsFrontFace)
+{
+    float3 albedo = float3(0.0f, 0.0f, 0.0f);
+    float3 litColor = ShadeSurface(input, isFrontFace, albedo);
+    float opacity = input.color.a;
+
+    // 1. 통과하는 빛: 뒤 색을 유리 색으로 거른다. 빨간 유리는 빨간 빛만 통과시켜서,
+    //    빨강 + 초록 유리를 겹치면 거의 아무 빛도 통과하지 못해 어두워진다 (알파 블렌딩은 섞어서 노랗게 된다)
+    //    - 거르는 색: 불투명도만큼 흰색(그대로 통과) → 유리 색으로
+    //    - 막는 양: 불투명도의 제곱. 0.5면 25%만 막아서 뒤가 잘 보이고, 1에 가까워질수록 빠르게 불투명해진다
+    //      (불투명도 1이면 다 막고 표면 빛만 남아서, 불투명으로 그릴 때와 이어진다)
+    //    [주의] 얇은 판도 안쪽 면 + 바깥 면으로 두 번 걸러진다. 그래서 한 번에 많이 막으면 판이 너무 진해진다
+    float3 filterColor = lerp(float3(1.0f, 1.0f, 1.0f), albedo, opacity);
+    float blocked = opacity * opacity;
+
+    TintedGlassOutput output;
+    output.transmittance = float4(filterColor * (1.0f - blocked), 1.0f);
+    // 2. 더하는 빛: 유리 표면이 반사 / 산란하는 빛. 막은 양만큼 표면 색이 보인다
+    output.color = float4(litColor * blocked, 1.0f);
+    return output;
 }
 
 // 조명 없이 색 그대로. 선택 하이라이트(와이어프레임)에 쓴다

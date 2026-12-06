@@ -445,6 +445,12 @@ namespace le::editor
         SaveSettings();
     }
 
+    void RenderSettingsPresenter::OnTintedGlassChanged(bool enabled)
+    {
+        m_settings.tintedGlass = enabled;
+        SaveSettings();
+    }
+
     void RenderSettingsPresenter::OnParallaxChanged(bool enabled)
     {
         m_settings.parallax = enabled;
